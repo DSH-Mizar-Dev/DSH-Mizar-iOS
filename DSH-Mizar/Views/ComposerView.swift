@@ -159,6 +159,15 @@ struct ComposerView: View {
     /// The scene's phase, for stopping a rewrite and a recording that nobody is
     /// waiting for any more.
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(ShellLayerContext.self) private var shellLayers: ShellLayerContext?
+    /// Width of the composer row. Written only when it actually changes, so a
+    /// focus spring does not publish a new value every frame.
+    @State private var appleContainerWidth: CGFloat = 0
+    /// Keyboard animation captured from the will-change notification. The
+    /// bottom spacer uses it; the island spring does not.
+    @State private var keyboardBottomAnimation: Animation = .interpolatingSpring(mass: 3, stiffness: 1000, damping: 500)
+    @State private var morphHandoffToken = 0
     /// Whether an input method is mid-composition. A rewrite started now would
     /// be a rewrite of a draft that is still being chosen between.
     @State private var isComposing = false
@@ -188,8 +197,9 @@ struct ComposerView: View {
 
     /// The height the resting field is laid out at.
     ///
-    /// Classic keeps its 37pt floor. Apple Design's capsule is the 44pt island,
-    /// so one line is centered inside that instead of shrinking the rail.
+    /// Classic keeps its 37pt floor. Apple Design keeps one line at 24pt
+    /// (`island - fieldVerticalInset * 2`) inside either footprint, so the
+    /// editor does not remeasure when the capsule springs from 42 to 44.
     private var restingFieldHeight: CGFloat {
         let floor = composerStyle == .classic
             ? restingFieldFloor
@@ -412,13 +422,47 @@ struct ComposerView: View {
         }
     }
 
+    private var appleDictating: Bool { onDevice.dictation.phase != .idle }
+
+    private var appleBottomSafeArea: CGFloat { shellLayers?.screenInsets?.bottom ?? 0 }
+
+    private var appleSharesPhysicalEdge: Bool {
+        AppleComposerMetrics.sharesPhysicalEdge(
+            compact: shellLayers?.compact ?? false,
+            bottomSafeArea: appleBottomSafeArea,
+        )
+    }
+
+    private var appleFootprint: AppleComposerFootprint {
+        AppleComposerMetrics.footprint(
+            containerWidth: appleContainerWidth > 1 ? appleContainerWidth : 402,
+            bottomSafeArea: appleBottomSafeArea,
+            compact: shellLayers?.compact ?? false,
+            focused: focused,
+            expanded: expanded,
+            dictating: appleDictating,
+            dynamicType: dynamicType,
+        )
+    }
+
+    private var appleLayoutBottom: CGFloat {
+        AppleComposerMetrics.layoutBottomInset(
+            footprint: appleFootprint,
+            sharesPhysicalEdge: appleSharesPhysicalEdge,
+            keyboardCoversSafeArea: bridge.keyboardCoversSafeArea,
+        )
+    }
+
     private var appleShell: some View {
         let quiet = AppleComposerMetrics.quietMark(
             contextPercent: stats?.context?.percent,
             permission: applePermissionPreset,
         )
-        let isDictating = onDevice.dictation.phase != .idle
-        return AppleComposerChrome(
+        let isDictating = appleDictating
+        let footprint = appleFootprint
+        return VStack(spacing: 0) {
+        AppleComposerChrome(
+            footprint: footprint,
             expanded: expanded,
             showsRail: (focused || expanded) && !isDictating,
             commandsOpen: showingCommands,
@@ -452,10 +496,34 @@ struct ComposerView: View {
                     ComposerGeometry.shared.field = frame
                 }
         }
-        .padding(.horizontal, AppleComposerMetrics.horizontalMargin)
-        .padding(.bottom, AppleComposerMetrics.bottomPadding)
+        .padding(.horizontal, footprint.horizontalMargin)
+        .animation(Motion.pick(.mizarComposerExpand), value: footprint.horizontalMargin)
+        // Sibling of the chrome, driven strictly by UIKit's curve-7 keyboard
+        // spring so the bar never falls behind the rising keyboard.
+        Color.clear
+            .frame(height: appleLayoutBottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .animation(keyboardBottomAnimation, value: appleLayoutBottom)
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            guard width > 1, abs(width - appleContainerWidth) > 0.5 else { return }
+            appleContainerWidth = width
+        }
+        .onChange(of: (focused || expanded) && !isDictating) { _, showsRail in
+            if !showsRail {
+                bridge.anchors.clearRailFrames()
+            }
+        }
         .animation(Motion.pick(.mizarSmooth), value: attachments.isEmpty)
-        .animation(Motion.pick(.mizarSmooth), value: focused)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            adoptKeyboard(note, hiding: false)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
+            adoptKeyboard(note, hiding: true)
+        }
         .onChange(of: attachmentError, initial: true) { _, error in
             guard composerStyle == .appleDesign, let onAppleAttachmentErrorChanged else { return }
             onAppleAttachmentErrorChanged(error)
@@ -800,7 +868,7 @@ struct ComposerView: View {
             contextPercent: stats?.context?.percent,
             permission: applePermissionPreset,
         ) == .context
-        return AppleComposerMetrics.sendInset
+        return appleFootprint.sendInset
             + AppleComposerMetrics.sendDiameter
             + (quiet ? AppleComposerMetrics.quietMark + 8 : 0)
             + 8
@@ -861,6 +929,32 @@ struct ComposerView: View {
         )
     }
 
+    /// One write per keyboard move. The end frame is in screen coordinates.
+    /// A hardware keyboard reports no overlap, so the bar stays at 27pt from
+    /// the physical bottom (14pt clear above the home indicator).
+    private func adoptKeyboard(_ note: Notification, hiding: Bool) {
+        let overlap = hiding ? 0 : Self.keyboardOverlap(note)
+        let covers = overlap > appleBottomSafeArea + 0.5
+        guard covers != bridge.keyboardCoversSafeArea else { return }
+        let anim = Animation.keyboard(from: note)
+        keyboardBottomAnimation = Motion.reduced ? .mizarFade : anim
+        withAnimation(keyboardBottomAnimation) {
+            bridge.keyboardCoversSafeArea = covers
+        }
+    }
+
+    private static func keyboardOverlap(_ note: Notification) -> CGFloat {
+        guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+              frame.isNull == false, frame.isInfinite == false else { return 0 }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let screenMaxY = (scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)?
+            .screen.bounds.maxY ?? 0
+        guard screenMaxY > 0 else { return 0 }
+        // `keyboardFrameEnd` is in screen coordinates. A hidden keyboard sits
+        // at or below the screen's bottom edge, so the overlap is zero.
+        return max(0, screenMaxY - frame.minY)
+    }
+
     /// Push the current screen state and closures into the observable bridge
     /// the session's morph overlay reads. Values that are not panel state may
     /// land here; panel open/close is written synchronously inside
@@ -900,24 +994,61 @@ struct ComposerView: View {
         focusIfNeeded: Bool = false,
         animation: Animation,
     ) {
-        withMizarAnimation(animation) {
-            if focusIfNeeded { focused = true }
-            let nextCommands = commands ?? showingCommands
-            let nextModel = model ?? showingModel
-            let nextContext = context ?? showingContext
-            let nextPermission = permission ?? showingPermission
-            let nextEnhance = enhance ?? showingEnhance
-            showingCommands = nextCommands
-            showingModel = nextModel
-            showingContext = nextContext
-            showingPermission = nextPermission
-            showingEnhance = nextEnhance
-            let target = bridge
-            target.showingCommands = nextCommands
-            target.showingModel = nextModel
-            target.showingContext = nextContext
-            target.showingPermission = nextPermission
-            target.showingEnhance = nextEnhance
+        let nextCommands = commands ?? showingCommands
+        let nextModel = model ?? showingModel
+        let nextContext = context ?? showingContext
+        let nextPermission = permission ?? showingPermission
+        let nextEnhance = enhance ?? showingEnhance
+        let targetCard: AppleComposerCard? =
+            nextCommands ? .commands :
+            nextModel ? .model :
+            nextContext ? .context :
+            nextPermission ? .permission :
+            nextEnhance ? .enhance : nil
+
+        morphHandoffToken += 1
+        let token = morphHandoffToken
+        let target = bridge
+
+        let applyState: () -> Void = {
+            withMizarAnimation(animation) {
+                if focusIfNeeded { focused = true }
+                showingCommands = nextCommands
+                showingModel = nextModel
+                showingContext = nextContext
+                showingPermission = nextPermission
+                showingEnhance = nextEnhance
+                target.showingCommands = nextCommands
+                target.showingModel = nextModel
+                target.showingContext = nextContext
+                target.showingPermission = nextPermission
+                target.showingEnhance = nextEnhance
+            }
+        }
+
+        if let targetCard {
+            if target.anchors.morphingCard == targetCard {
+                applyState()
+            } else {
+                // Mount the collapsed overlay slot at the freshly measured
+                // button frame first, then expand on the next frame so
+                // `.matchedGeometry` morphs out of the exact Liquid Glass pill.
+                target.anchors.morphingCard = targetCard
+                Task { @MainActor in
+                    await Task.yield()
+                    guard token == morphHandoffToken else { return }
+                    applyState()
+                }
+            }
+        } else {
+            applyState()
+            guard target.anchors.morphingCard != nil else { return }
+            let settle: Duration = Motion.reduced ? .milliseconds(240) : .milliseconds(320)
+            Task { @MainActor in
+                try? await Task.sleep(for: settle)
+                guard token == morphHandoffToken, target.openCard == nil else { return }
+                target.anchors.morphingCard = nil
+            }
         }
     }
 

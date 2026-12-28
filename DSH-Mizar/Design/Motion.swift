@@ -44,8 +44,33 @@ extension Animation {
     /// Critically damped fold-home for peek -> collapsed, expanded -> collapsed
     /// and expanded -> peek.
     static let mizarDockCollapse = Animation.spring(duration: 0.34, bounce: 0.0)
+    /// Apple Design composer: concentric resting island ↔ focused full-width
+    /// bar. Critically damped and quick enough to finish with the keyboard's
+    /// rise without dragging the bar behind it.
+    static let mizarComposerExpand = Animation.spring(duration: 0.28, bounce: 0)
     /// What every one of them becomes under Reduce Motion.
     static let mizarFade = Animation.easeInOut(duration: 0.22)
+
+    /// The curve UIKit attached to a keyboard will-show / will-change note.
+    ///
+    /// Curve 7 is UIKit's private critically damped keyboard spring
+    /// (`mass: 3, stiffness: 1000, damping: 500`), which has a much faster
+    /// initial velocity than a 0.25s perceptual SwiftUI spring; matching its
+    /// physics keeps the bottom spacer locked to the physical keyboard edge.
+    static func keyboard(from notification: Notification) -> Animation {
+        let info = notification.userInfo
+        let duration = info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+        let curveRaw = info?[UIResponder.keyboardAnimationCurveUserInfoKey] as? Int
+            ?? UIView.AnimationCurve.easeInOut.rawValue
+        if curveRaw == 7 {
+            return .interpolatingSpring(mass: 3, stiffness: 1000, damping: 500)
+        }
+        let options = UIView.AnimationOptions(rawValue: UInt(curveRaw) << 16)
+        if options.contains(.curveLinear) { return .linear(duration: duration) }
+        if options.contains(.curveEaseIn) { return .easeIn(duration: duration) }
+        if options.contains(.curveEaseOut) { return .easeOut(duration: duration) }
+        return .easeInOut(duration: duration)
+    }
 }
 
 enum Motion {

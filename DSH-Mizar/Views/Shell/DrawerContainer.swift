@@ -391,10 +391,15 @@ final class DrawerContainerController: UIViewController, DrawerSurface {
     /// moves by transform, and the columns take UIKit's own safe area.
     private func distributeSafeArea() {
         // A spread's pans are interior: their insets come from the shell, the
-        // same way a phone's do, and UIKit is asked for the keyboard only.
-        let regions: SafeAreaRegions = (compact || spread) ? .keyboard : .all
-        for host in [cardHost, sidebarHost, planeHost] where host.safeAreaRegions != regions {
-            host.safeAreaRegions = regions
+        // same way a phone's do, and UIKit is asked for the keyboard only on
+        // the conversation card. Keeping `.keyboard` off the sidebars stops
+        // the conversation's dismissing keyboard from lifting the sidebar's
+        // bottom status pill into mid-air during a swipe.
+        let cardRegions: SafeAreaRegions = (compact || spread) ? .keyboard : .all
+        let drawerRegions: SafeAreaRegions = (compact || spread) ? [] : .all
+        if cardHost.safeAreaRegions != cardRegions { cardHost.safeAreaRegions = cardRegions }
+        for host in [sidebarHost, planeHost] where host.safeAreaRegions != drawerRegions {
+            host.safeAreaRegions = drawerRegions
         }
         let insets = view.safeAreaInsets
         let screen = EdgeInsets(top: insets.top, leading: insets.left, bottom: insets.bottom, trailing: insets.right)

@@ -836,12 +836,14 @@ struct SidebarGlyph: Shape {
             )
         }
         var path = Path()
+        // Keep left endpoints on the left and right endpoints on the right so
+        // the two bars fold cleanly into `<` without crossing through `>`.
         // Upper line -> upper stroke of the chevron.
-        path.move(to: point(CGPoint(x: 0.05, y: 0.28), CGPoint(x: 0.62, y: 0.1)))
-        path.addLine(to: point(CGPoint(x: 0.95, y: 0.28), CGPoint(x: 0.24, y: 0.5)))
+        path.move(to: point(CGPoint(x: 0.05, y: 0.28), CGPoint(x: 0.24, y: 0.5)))
+        path.addLine(to: point(CGPoint(x: 0.95, y: 0.28), CGPoint(x: 0.62, y: 0.1)))
         // Lower line -> lower stroke.
-        path.move(to: point(CGPoint(x: 0.05, y: 0.72), CGPoint(x: 0.62, y: 0.9)))
-        path.addLine(to: point(CGPoint(x: 0.6, y: 0.72), CGPoint(x: 0.24, y: 0.5)))
+        path.move(to: point(CGPoint(x: 0.05, y: 0.72), CGPoint(x: 0.24, y: 0.5)))
+        path.addLine(to: point(CGPoint(x: 0.6, y: 0.72), CGPoint(x: 0.62, y: 0.9)))
         return path
     }
 }

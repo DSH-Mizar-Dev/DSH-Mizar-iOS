@@ -22,11 +22,27 @@ final class AppleComposerAnchorStore {
     var frames: [AppleComposerCard: CGRect] = [:]
     @ObservationIgnored var cardRect: CGRect = .zero
     var overlayReady = false
+    /// The one control currently handed off to ``AppleComposerOverlay`` for a
+    /// matched-geometry card morph. While `nil`, `+` and every rail control
+    /// render directly inside ``AppleComposerChrome`` so they stay pixel-locked
+    /// to the capsule across keyboard rise/fall, scrolling, and drawer drags.
+    var morphingCard: AppleComposerCard? = nil
 
     func updateFrame(_ card: AppleComposerCard, _ frame: CGRect) {
         guard frame.width > 1, frame.height > 1 else { return }
         if let existing = frames[card], !Self.differs(existing, frame) { return }
         frames[card] = frame
+    }
+
+    /// Drop cached rail button anchors when the keyboard hides so a later focus
+    /// cannot briefly place rail pills at stale frames from the previous session.
+    func clearRailFrames() {
+        for card in [AppleComposerCard.model, .context, .permission, .enhance] {
+            frames.removeValue(forKey: card)
+        }
+        if let morphingCard, morphingCard.livesOnRail {
+            self.morphingCard = nil
+        }
     }
 
     /// Drop every measured composer anchor when the page becomes historical.
@@ -38,6 +54,7 @@ final class AppleComposerAnchorStore {
         frames.removeAll()
         cardRect = .zero
         overlayReady = false
+        morphingCard = nil
     }
 
     func updateCardRect(_ frame: CGRect) {
@@ -47,7 +64,7 @@ final class AppleComposerAnchorStore {
     }
 
     func handedOff(_ card: AppleComposerCard) -> Bool {
-        overlayReady && frames[card] != nil
+        overlayReady && frames[card] != nil && morphingCard == card
     }
 
     /// Session-local rects the pass-through view may hit, plus the open card.
@@ -125,6 +142,11 @@ final class AppleComposerBridge {
     var canUseAgentControls = true
     var attachment = ComposerAttachmentAvailability.engineUnknown
     var enhanceAvailability = ComposerEnhanceAvailability.unknown
+    /// Software keyboard is covering the home-indicator inset. One write per
+    /// show or hide, never per frame. A hardware keyboard leaves this false
+    /// so the bar stays at 27pt from the physical bottom (14pt above the home
+    /// indicator).
+    var keyboardCoversSafeArea = false
 
     @ObservationIgnored var onPresent: (AppleComposerCard) -> Void = { _ in }
     @ObservationIgnored var onDismiss: () -> Void = {}
@@ -180,11 +202,11 @@ struct AppleComposerOverlay: View {
             let frame = proxy.frame(in: .named(SessionDetailView.space))
             let origin = frame.origin
             let size = proxy.size
-            // This GeometryReader does not ignore container safe areas, so
-            // local y = 0 already sits at the bottom of the navigation bar
-            // (contrast SidebarMorphOverlay, which uses
-            // `.ignoresSafeArea(.container, edges: .all)`). Reserving
-            // `safeAreaInsets.top` again would double-subtract the nav bar.
+            // Ignore only the bottom container edge (see the modifier below).
+            // Local y = 0 still sits at the bottom of the navigation bar —
+            // contrast SidebarMorphOverlay, which ignores every container
+            // edge — so reserving `safeAreaInsets.top` again would
+            // double-subtract the nav bar. Keyboard safe area is not ignored.
             let safeTop: CGFloat = 0
             ZStack {
                 AppleCommandsOverlaySlot(bridge: bridge, origin: origin, size: size, safeTop: safeTop)
@@ -200,6 +222,7 @@ struct AppleComposerOverlay: View {
             }
             .frame(width: size.width, height: size.height)
         }
+        .ignoresSafeArea(.container, edges: .bottom)
         .onAppear { bridge.anchors.overlayReady = true }
         .onDisappear {
             bridge.anchors.overlayReady = false
@@ -222,8 +245,9 @@ private struct AppleCommandsOverlaySlot: View {
     var safeTop: CGFloat
 
     var body: some View {
+        let active = bridge.showingCommands || bridge.anchors.morphingCard == .commands
         ZStack(alignment: .topLeading) {
-            if let anchor = bridge.anchors.frames[.commands] {
+            if active, let anchor = bridge.anchors.frames[.commands] {
                 let expanded = bridge.showingCommands
                 AppleMorphSlot(
                     card: .commands,
@@ -252,8 +276,9 @@ private struct AppleModelOverlaySlot: View {
 
     var body: some View {
         let showsRail = bridge.showsRail
+        let active = bridge.showingModel || bridge.anchors.morphingCard == .model
         ZStack(alignment: .topLeading) {
-            if showsRail, let anchor = bridge.anchors.frames[.model] {
+            if showsRail, active, let anchor = bridge.anchors.frames[.model] {
                 let expanded = bridge.showingModel
                 let anyCardOpen = bridge.openCard != nil
                 AppleMorphSlot(
@@ -285,8 +310,9 @@ private struct AppleContextOverlaySlot: View {
 
     var body: some View {
         let showsRail = bridge.showsRail
+        let active = bridge.showingContext || bridge.anchors.morphingCard == .context
         ZStack(alignment: .topLeading) {
-            if showsRail, let anchor = bridge.anchors.frames[.context] {
+            if showsRail, active, let anchor = bridge.anchors.frames[.context] {
                 let expanded = bridge.showingContext
                 let anyCardOpen = bridge.openCard != nil
                 AppleMorphSlot(
@@ -324,8 +350,9 @@ private struct ApplePermissionOverlaySlot: View {
 
     var body: some View {
         let showsRail = bridge.showsRail
+        let active = bridge.showingPermission || bridge.anchors.morphingCard == .permission
         ZStack(alignment: .topLeading) {
-            if showsRail, let anchor = bridge.anchors.frames[.permission] {
+            if showsRail, active, let anchor = bridge.anchors.frames[.permission] {
                 let expanded = bridge.showingPermission
                 let anyCardOpen = bridge.openCard != nil
                 AppleMorphSlot(
@@ -359,8 +386,9 @@ private struct AppleEnhanceOverlaySlot: View {
 
     var body: some View {
         let showsRail = bridge.showsRail
+        let active = bridge.showingEnhance || bridge.anchors.morphingCard == .enhance
         ZStack(alignment: .topLeading) {
-            if showsRail, let anchor = bridge.anchors.frames[.enhance] {
+            if showsRail, active, let anchor = bridge.anchors.frames[.enhance] {
                 let expanded = bridge.showingEnhance
                 let anyCardOpen = bridge.openCard != nil
                 AppleMorphSlot(

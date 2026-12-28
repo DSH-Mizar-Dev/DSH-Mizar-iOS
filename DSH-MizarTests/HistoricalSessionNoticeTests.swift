@@ -64,6 +64,83 @@ struct HistoricalSessionNoticeTests {
         #expect(!anchors.handedOff(.commands))
     }
 
+    @Test("rounded portrait uses the 27pt concentric margin; flat, narrow, and AX fall back")
+    func concentricMargins() {
+        let resting = HistoricalSessionNotice.resolvedFootprint(
+            containerWidth: 402,
+            compact: true,
+            bottomSafeArea: 34,
+            dynamicType: .large,
+        )
+        #expect(resting.horizontalMargin == 27)
+        #expect(resting.bottomPadding == 27)
+        #expect(resting.physicalBottom == 27)
+        #expect(resting.reachesPhysicalBottom)
+
+        let narrow = HistoricalSessionNotice.resolvedFootprint(
+            containerWidth: 320,
+            compact: true,
+            bottomSafeArea: 34,
+            dynamicType: .large,
+        )
+        #expect(narrow.horizontalMargin == 16)
+        #expect(narrow.bottomPadding == 27)
+        #expect(narrow.reachesPhysicalBottom)
+
+        let ax = HistoricalSessionNotice.resolvedFootprint(
+            containerWidth: 402,
+            compact: true,
+            bottomSafeArea: 34,
+            dynamicType: .accessibility5,
+        )
+        #expect(ax.horizontalMargin == 12)
+        #expect(ax.physicalBottom == 27)
+        #expect(ax.reachesPhysicalBottom)
+
+        let flat = HistoricalSessionNotice.resolvedFootprint(
+            containerWidth: 402,
+            compact: true,
+            bottomSafeArea: 0,
+            dynamicType: .large,
+        )
+        #expect(flat.horizontalMargin == HistoricalSessionNotice.horizontalMargin)
+        #expect(flat.bottomPadding == HistoricalSessionNotice.bottomMargin)
+        #expect(!flat.reachesPhysicalBottom)
+
+        let landscape = HistoricalSessionNotice.resolvedFootprint(
+            containerWidth: 874,
+            compact: true,
+            bottomSafeArea: 21,
+            dynamicType: .large,
+        )
+        #expect(landscape.horizontalMargin == 12)
+        #expect(landscape.bottomPadding == 6)
+        #expect(!landscape.reachesPhysicalBottom)
+
+        let pad = HistoricalSessionNotice.resolvedFootprint(
+            containerWidth: 768,
+            compact: false,
+            bottomSafeArea: 34,
+            dynamicType: .large,
+        )
+        #expect(pad.horizontalMargin == 12)
+        #expect(!pad.reachesPhysicalBottom)
+
+        let plain = noticeSize(width: 402, layers: nil, dynamicType: .large)
+        let phone = ShellLayerContext()
+        phone.compact = true
+        phone.screenInsets = EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0)
+        let concentric = noticeSize(width: 402, layers: phone, dynamicType: .large)
+        #expect(concentric.width <= 402.5)
+        #expect(abs((concentric.height - plain.height) - 21) < 1.5, "plain \(plain) concentric \(concentric)")
+
+        let se = ShellLayerContext()
+        se.compact = true
+        se.screenInsets = EdgeInsets(top: 20, leading: 0, bottom: 0, trailing: 0)
+        let flatSize = noticeSize(width: 402, layers: se, dynamicType: .large)
+        #expect(abs(flatSize.height - plain.height) < 1.5, "flat \(flatSize) plain \(plain)")
+    }
+
     @Test("the notice fits narrow phones and large accessibility text")
     func noticeFitsNarrowColumns() {
         let cases: [(CGFloat, DynamicTypeSize, UIContentSizeCategory)] = [
@@ -129,6 +206,25 @@ struct HistoricalSessionNoticeTests {
                 to: directory.appendingPathComponent("historical-notice-\(name).png"),
             )
         }
+    }
+
+    private func noticeSize(
+        width: CGFloat,
+        layers: ShellLayerContext?,
+        dynamicType: DynamicTypeSize,
+    ) -> CGSize {
+        var view = AnyView(
+            HistoricalSessionNotice()
+                .environment(\.locale, Locale(identifier: "zh-Hans"))
+                .environment(\.dynamicTypeSize, dynamicType),
+        )
+        if let layers {
+            view = AnyView(view.environment(layers))
+        }
+        let host = UIHostingController(rootView: view)
+        host.safeAreaRegions = []
+        host.view.backgroundColor = .clear
+        return host.sizeThatFits(in: CGSize(width: width, height: 10_000))
     }
 
     private func writeAuditPNG<V: View>(

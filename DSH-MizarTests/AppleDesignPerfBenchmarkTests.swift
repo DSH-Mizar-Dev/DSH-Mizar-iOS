@@ -184,6 +184,30 @@ struct AppleDesignPerfBenchmarkTests {
             }
             return collector.stop()
         }
+
+        // 6. Apple Composer Concentric Resting <-> Focused Full-Width Expansion
+        try await runScenario("6_composer_concentric_expand", window: window) { hostWindow in
+            let model = makeBenchmarkModel()
+            let probe = ConcentricComposerPerfProbe()
+            let host = UIHostingController(
+                rootView: ConcentricComposerPerfHost(model: model, probe: probe),
+            )
+            hostWindow.rootViewController = host
+            host.view.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(250))
+
+            let collector = ProMotionFrameCollector()
+            collector.start()
+            for _ in 0..<6 {
+                probe.focused = true
+                probe.bridge.keyboardCoversSafeArea = true
+                try await Task.sleep(for: .milliseconds(360))
+                probe.focused = false
+                probe.bridge.keyboardCoversSafeArea = false
+                try await Task.sleep(for: .milliseconds(360))
+            }
+            return collector.stop()
+        }
     }
 
     private func runScenario(
@@ -370,6 +394,94 @@ private struct HeatmapScrubHost: View {
                 .padding(18)
             }
             .padding(16)
+        }
+    }
+}
+
+@MainActor
+@Observable
+private final class ConcentricComposerPerfProbe {
+    var focused = false
+    let bridge = AppleComposerBridge()
+}
+
+/// Benchmarks the concentric resting <-> focused expansion spring on
+/// `AppleComposerChrome` + `AppleComposerOverlay` without spawning UIKit's
+/// simulator keyboard process (whose haptic-library errors dominate CPU on
+/// simulator). Measures our own SwiftUI + Liquid Glass spring cadence directly.
+private struct ConcentricComposerPerfHost: View {
+    let model: AppModel
+    @Bindable var probe: ConcentricComposerPerfProbe
+
+    var body: some View {
+        let footprint = AppleComposerMetrics.footprint(
+            containerWidth: 402,
+            bottomSafeArea: 34,
+            compact: true,
+            focused: probe.focused,
+        )
+        let bottomInset = AppleComposerMetrics.layoutBottomInset(
+            footprint: footprint,
+            sharesPhysicalEdge: true,
+            keyboardCoversSafeArea: probe.bridge.keyboardCoversSafeArea,
+        )
+        ZStack(alignment: .bottom) {
+            Color(.systemBackground).ignoresSafeArea()
+            VStack(spacing: 0) {
+                AppleComposerChrome(
+                    footprint: footprint,
+                    expanded: false,
+                    showsRail: probe.focused,
+                    commandsOpen: false,
+                    restingFieldHeight: 24,
+                    sendMode: .idle,
+                    sendBusy: false,
+                    sends: 0,
+                    blankDraft: true,
+                    modelLabel: "DeepSeek V4.1",
+                    contextPercent: 42,
+                    showsQuietContext: false,
+                    permissionPreset: "auto",
+                    permissionTitle: "Auto",
+                    canUseAgentControls: true,
+                    enhancing: false,
+                    bridge: probe.bridge,
+                    dictation: nil,
+                    dictationCancelling: false,
+                    onOpenDictationSettings: {},
+                    onDismissDictation: {},
+                    attachmentError: nil,
+                    onPresent: { _ in },
+                    onFocusField: {},
+                    onSend: {},
+                ) {
+                    Text("键入或长按语音输入")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 16)
+                }
+                .padding(.horizontal, footprint.horizontalMargin)
+                .animation(Motion.pick(.mizarComposerExpand), value: footprint)
+                Color.clear
+                    .frame(height: bottomInset)
+                    .animation(Motion.pick(.mizarComposerExpand), value: bottomInset)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .modifier(ApplePhysicalBottomReach(enabled: true))
+            AppleComposerOverlay(bridge: probe.bridge)
+        }
+        .coordinateSpace(.named(SessionDetailView.space))
+        .safeAreaPadding(EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0))
+        .environment(model)
+        .onChange(of: probe.focused, initial: true) { _, isFocused in
+            probe.bridge.showsRail = isFocused
+            probe.bridge.modelLabel = "DeepSeek V4.1"
+            probe.bridge.contextPercent = 42
+            probe.bridge.permissionTitle = "Auto"
+            if !isFocused {
+                probe.bridge.anchors.clearRailFrames()
+            }
         }
     }
 }

@@ -53,6 +53,11 @@ struct DrawerSafeAreaTests {
         controller.show(progress: 0)
         controller.view.layoutIfNeeded()
         #expect(abs(host.safeAreaInsets.top - full) < 0.5)
+        // Only the conversation card takes `.keyboard`; sidebars stay pinned so
+        // a dismissing conversation keyboard never lifts the sidebar footer.
+        #expect(controller.cardHost.safeAreaRegions == .keyboard)
+        #expect(controller.sidebarHost.safeAreaRegions.isEmpty)
+        #expect(controller.planeHost.safeAreaRegions.isEmpty)
     }
 
     @Test("the vertical scroll indicator returns to the trailing edge after the left drawer closes")

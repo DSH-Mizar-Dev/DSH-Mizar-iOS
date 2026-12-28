@@ -80,7 +80,9 @@ struct ApplePlusGlyph: View {
         Image(systemName: "plus")
             .font(.system(size: 18, weight: .semibold))
             .rotationEffect(.degrees(open ? 45 : 0))
-            .frame(width: AppleComposerMetrics.island, height: AppleComposerMetrics.island)
+            // Fill the button's frame. Resting is 42pt and focused is 44pt;
+            // a fixed 44pt frame would stop the smaller island from shrinking.
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(Motion.pick(.mizarSnappy), value: open)
     }
 }
@@ -136,6 +138,17 @@ struct AppleEnhanceGlyph: View {
 
 /// Layout for the Apple Design composer. `Field` is the one text view.
 struct AppleComposerChrome<Field: View>: View {
+    var footprint: AppleComposerFootprint = AppleComposerFootprint(
+        horizontalMargin: AppleComposerMetrics.horizontalMargin,
+        bottomPadding: AppleComposerMetrics.bottomPadding,
+        physicalBottom: AppleComposerMetrics.bottomPadding,
+        island: AppleComposerMetrics.island,
+        islandGap: AppleComposerMetrics.islandGap,
+        capsuleCorner: AppleComposerMetrics.capsuleCorner,
+        sendInset: AppleComposerMetrics.sendInset,
+        fieldVerticalInset: AppleComposerMetrics.fieldVerticalInset,
+        reachesPhysicalBottom: false,
+    )
     var expanded: Bool
     var showsRail: Bool
     var commandsOpen: Bool
@@ -177,11 +190,18 @@ struct AppleComposerChrome<Field: View>: View {
                 .anchorPreference(key: ComposerShellBoundsKey.self, value: .bounds) {
                     ComposerShellMeasurement(chrome: $0)
                 }
+                .animation(Motion.pick(showsRail ? .mizarMorphIn : .mizarMorphOut), value: showsRail)
             row
                 .frame(maxHeight: expanded ? .infinity : nil, alignment: .bottom)
+                // Scope the concentric expand spring strictly to the row (width,
+                // island size, gap, corner radius) — never to the outer VStack —
+                // so UIKit's fast keyboard curve owns the bar's vertical ride
+                // with zero lag behind the rising keyboard.
+                .animation(Motion.pick(.mizarComposerExpand), value: footprint)
         }
-        .frame(maxWidth: .infinity, maxHeight: expanded ? .infinity : nil, alignment: .top)
-        .animation(Motion.pick(showsRail ? .mizarMorphIn : .mizarMorphOut), value: showsRail)
+        // Bottom-aligned when not expanded so inserting the floating rail grows
+        // upward out of the capsule rather than pushing the capsule downward.
+        .frame(maxWidth: .infinity, maxHeight: expanded ? .infinity : nil, alignment: expanded ? .top : .bottom)
         .animation(Motion.pick(.mizarSnappy), value: blankDraft)
         .animation(Motion.pick(.mizarSnappy), value: restingFieldHeight)
     }
@@ -223,14 +243,14 @@ struct AppleComposerChrome<Field: View>: View {
     }
 
     private var row: some View {
-        HStack(alignment: .bottom, spacing: AppleComposerMetrics.islandGap) {
+        HStack(alignment: .bottom, spacing: footprint.islandGap) {
             plus
             capsule
         }
     }
 
     private var plus: some View {
-        placeholder(.commands, shape: .circle, side: AppleComposerMetrics.island) {
+        placeholder(.commands, shape: .circle, side: footprint.island) {
             ApplePlusGlyph(open: commandsOpen)
         } action: {
             onPresent(.commands)
@@ -257,7 +277,7 @@ struct AppleComposerChrome<Field: View>: View {
                 .anchorPreference(key: ComposerRestingBoundsKey.self, value: .bounds) {
                     ComposerRestingBounds(editor: $0)
                 }
-                .padding(.vertical, AppleComposerMetrics.fieldVerticalInset)
+                .padding(.vertical, footprint.fieldVerticalInset)
                 .opacity(dictating ? 0 : 1)
                 .allowsHitTesting(!dictationBlocksField)
                 .accessibilityIdentifier("composer.field")
@@ -268,8 +288,8 @@ struct AppleComposerChrome<Field: View>: View {
                 }
                 AppleComposerSendButton(mode: sendMode, busy: sendBusy, sends: sends, action: onSend)
             }
-            .padding(.trailing, AppleComposerMetrics.sendInset)
-            .padding(.bottom, AppleComposerMetrics.sendInset)
+            .padding(.trailing, footprint.sendInset)
+            .padding(.bottom, footprint.sendInset)
             .opacity(dictating ? 0 : 1)
             .allowsHitTesting(!dictating)
         }
@@ -295,10 +315,10 @@ struct AppleComposerChrome<Field: View>: View {
                     if !dictating { onFocusField() }
                 }
         }
-        .modifier(AppleCapsuleGlass(tint: dictationTint))
+        .modifier(AppleCapsuleGlass(cornerRadius: footprint.capsuleCorner, tint: dictationTint))
         .overlay {
             if dropTargeted {
-                RoundedRectangle(cornerRadius: AppleComposerMetrics.capsuleCorner, style: .continuous)
+                RoundedRectangle(cornerRadius: footprint.capsuleCorner, style: .continuous)
                     .stroke(Color.accentColor.opacity(0.55), lineWidth: 2)
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -422,7 +442,9 @@ struct AppleComposerChrome<Field: View>: View {
         @ViewBuilder label: () -> Label,
         action: @escaping () -> Void,
     ) -> some View {
-        let hidden = handedOff(card)
+        // Hide while this button is handed off to `AppleComposerOverlay` for a
+        // card morph, or while another card is open over the rail.
+        let hidden = handedOff(card) || (card.livesOnRail && bridge.openCard != nil && bridge.openCard != card)
         return Button(action: action) {
             label()
                 .frame(width: side, height: side)
@@ -631,13 +653,14 @@ private struct AppleDictationLevel: View {
 /// The input capsule's own glass. The send circle is an opaque child, not a
 /// second glass surface, so the two never nest.
 private struct AppleCapsuleGlass: ViewModifier {
+    var cornerRadius: CGFloat
     var tint: Color?
 
     func body(content: Content) -> some View {
         GlassEffectContainer(spacing: 0) {
             content.glassEffect(
                 .regular.tint(tint).interactive(),
-                in: RoundedRectangle(cornerRadius: AppleComposerMetrics.capsuleCorner, style: .continuous),
+                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
             )
         }
     }

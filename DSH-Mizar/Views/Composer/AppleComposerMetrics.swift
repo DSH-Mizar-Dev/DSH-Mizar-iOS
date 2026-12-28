@@ -25,10 +25,16 @@ extension EnvironmentValues {
 
 /// The Apple Design composer's fixed sizes.
 ///
-/// Resting height is the 44pt island plus the 6pt bottom inset. The send
-/// circle is concentric with the capsule corner: corner 22, inset 5, so the
+/// The constants are the standard full-width baseline (and the geometry
+/// plate): a 44pt island, 12pt side margins, 6pt above the safe area. The
+/// send circle is concentric with that capsule: corner 22, inset 5, so the
 /// circle's own radius is 17 and its diameter is 34. That inset is from the
 /// right and the bottom, so a taller capsule does not move the circle.
+///
+/// A full-screen rounded iPhone at rest uses ``footprint(containerWidth:bottomSafeArea:compact:focused:expanded:dictating:dynamicType:)``
+/// instead: 27pt from the physical bottom and the side edges, a 42pt island,
+/// corner 21, send inset 4. Focusing springs back to the baseline. One line
+/// of text stays 24pt either way.
 enum AppleComposerMetrics {
     static let island: CGFloat = 44
     /// Breathing room between the capsule glass and the editor viewport.
@@ -75,6 +81,21 @@ enum AppleComposerMetrics {
     /// 44pt island + 6pt bottom inset. The parent owns the home indicator.
     static let restingHeight: CGFloat = island + bottomPadding
 
+    /// Concentric resting footprint on a rounded full-screen phone.
+    /// Side margin and the distance to the physical bottom are the same 27pt,
+    /// so the 21pt corner lands on the display's 45° diagonal (27 + 21 = 48).
+    static let concentricMargin: CGFloat = 27
+    static let concentricIsland: CGFloat = 42
+    static let concentricCorner: CGFloat = 21
+    static let concentricSendInset: CGFloat = 4
+    static let concentricFieldInset: CGFloat = 9
+    static let concentricGap: CGFloat = 10
+    /// Home-indicator phones report ~34pt; landscape and SE sit under this.
+    static let concentricSafeAreaMinimum: CGFloat = 28
+    /// Below this width the 27pt side margins crowd the placeholder.
+    static let concentricNarrowWidth: CGFloat = 360
+    static let concentricNarrowMargin: CGFloat = 16
+
     static var listRadius: CGFloat { Theme.concentric(cardRadius, inset: listInset) }
     static var formRadius: CGFloat { Theme.concentric(cardRadius, inset: formInset) }
 
@@ -99,6 +120,99 @@ enum AppleComposerMetrics {
         let height = availableHeight.isFinite ? max(0, availableHeight) : 0
         let fraction: CGFloat = keyboardVisible ? 0.58 : 0.70
         return max(160, height * fraction)
+    }
+
+    /// Whether this screen keeps one physical bottom edge for the bar and the
+    /// morph overlay. Rounded portrait phones do; SE, landscape, iPad and a
+    /// test host with no shell context do not.
+    static func sharesPhysicalEdge(compact: Bool, bottomSafeArea: CGFloat) -> Bool {
+        compact && bottomSafeArea.isFinite && bottomSafeArea >= concentricSafeAreaMinimum
+    }
+
+    /// The bar's footprint for one layout pass.
+    ///
+    /// `bottomSafeArea < 28` or `compact == false` returns the standard
+    /// baseline. Dictation keeps the resting footprint even when the field is
+    /// focused, so a long-press does not jump the capsule wider under the
+    /// finger. A narrow or accessibility-sized resting bar only tightens the
+    /// side margin; the 27pt physical bottom stays.
+    static func footprint(
+        containerWidth: CGFloat,
+        bottomSafeArea: CGFloat,
+        compact: Bool,
+        focused: Bool,
+        expanded: Bool = false,
+        dictating: Bool = false,
+        dynamicType: DynamicTypeSize = .large,
+    ) -> AppleComposerFootprint {
+        let safe = bottomSafeArea.isFinite ? max(0, bottomSafeArea) : 0
+        let baseline = AppleComposerFootprint(
+            horizontalMargin: horizontalMargin,
+            bottomPadding: bottomPadding,
+            physicalBottom: safe + bottomPadding,
+            island: island,
+            islandGap: islandGap,
+            capsuleCorner: capsuleCorner,
+            sendInset: sendInset,
+            fieldVerticalInset: fieldVerticalInset,
+            reachesPhysicalBottom: false,
+        )
+        guard sharesPhysicalEdge(compact: compact, bottomSafeArea: safe) else { return baseline }
+        let engaged = (focused || expanded) && !dictating
+        if engaged { return baseline }
+        let margin: CGFloat = {
+            if dynamicType.isAccessibilitySize { return horizontalMargin }
+            if containerWidth < concentricNarrowWidth { return concentricNarrowMargin }
+            return concentricMargin
+        }()
+        return AppleComposerFootprint(
+            horizontalMargin: margin,
+            bottomPadding: concentricMargin,
+            physicalBottom: concentricMargin,
+            island: concentricIsland,
+            islandGap: concentricGap,
+            capsuleCorner: concentricCorner,
+            sendInset: concentricSendInset,
+            fieldVerticalInset: concentricFieldInset,
+            reachesPhysicalBottom: true,
+        )
+    }
+
+    /// Padding from the bottom of the composer's container.
+    ///
+    /// On a phone that shares the physical edge, the container ignores the
+    /// container safe area and this inset is measured from the physical bottom:
+    /// 27pt while no software keyboard covers that edge (resting, during the
+    /// one-frame focus-to-keyboard handoff, and with a hardware keyboard —
+    /// still 14pt above the 8–13pt home indicator and free of any 27→40→6
+    /// jump). Once the software keyboard covers that edge, the keyboard safe
+    /// area has already lifted the container and the inset is the baseline 6pt.
+    /// Everywhere else the parent already sits on the safe-area line and the
+    /// inset is the baseline 6pt.
+    static func layoutBottomInset(
+        footprint: AppleComposerFootprint,
+        sharesPhysicalEdge: Bool,
+        keyboardCoversSafeArea: Bool,
+    ) -> CGFloat {
+        if sharesPhysicalEdge && !keyboardCoversSafeArea { return concentricMargin }
+        return footprint.bottomPadding
+    }
+
+    /// How much of a bottom-stack measurement overlaps the scroll view.
+    ///
+    /// A stack that reaches the physical bottom includes the home-indicator
+    /// inset in its height. The conversation only needs the part that covers
+    /// the scroll view, so that inset comes back off. A software keyboard has
+    /// already lifted the stack; nothing is submerged then.
+    static func scrollOverlap(
+        measuredHeight: CGFloat,
+        bottomSafeArea: CGFloat,
+        sharesPhysicalEdge: Bool,
+        keyboardCoversSafeArea: Bool,
+    ) -> CGFloat {
+        guard measuredHeight.isFinite else { return 0 }
+        let submerged = sharesPhysicalEdge && !keyboardCoversSafeArea ? max(0, bottomSafeArea) : 0
+        return max(0, measuredHeight - submerged)
     }
 
     /// The send circle, bottom-trailing inside a capsule of `bounds`.
@@ -180,6 +294,44 @@ enum AppleComposerCard: Hashable, Sendable {
     /// The rail cards leave with the keyboard. The `+` card does not: the
     /// button that owns it is still on screen.
     var livesOnRail: Bool { self != .commands }
+}
+
+/// One resolved composer footprint. Every field is animatable layout, and the
+/// resting and focused values share one shape so Core Animation can interpolate
+/// them without rebuilding the capsule.
+struct AppleComposerFootprint: Equatable, Sendable {
+    var horizontalMargin: CGFloat
+    var bottomPadding: CGFloat
+    /// Distance from the physical screen bottom to the bar when no software
+    /// keyboard is up. Resting concentric is 27; the baseline is the safe area
+    /// plus `bottomPadding`.
+    var physicalBottom: CGFloat
+    var island: CGFloat
+    var islandGap: CGFloat
+    var capsuleCorner: CGFloat
+    var sendInset: CGFloat
+    var fieldVerticalInset: CGFloat
+    /// The bar is inset from the physical bottom (`physicalBottom`) and its
+    /// container must extend through the container safe area so that inset
+    /// stays inside the hit-test frame.
+    var reachesPhysicalBottom: Bool
+
+    /// One line stays 24pt: 42 − 9 × 2 at rest, 44 − 10 × 2 when focused.
+    var singleLineContentHeight: CGFloat { island - fieldVerticalInset * 2 }
+}
+
+/// Extends a bar through the container bottom safe area without touching the
+/// top inset and without ignoring the keyboard. `enabled` is a property of the
+/// device, not of focus, so the view identity does not change when the field
+/// is tapped.
+struct ApplePhysicalBottomReach: ViewModifier {
+    var enabled: Bool
+
+    func body(content: Content) -> some View {
+        // Empty regions ignore nothing, so the view identity stays put when a
+        // phone rotates off the concentric footprint. Keyboard is never in the set.
+        content.ignoresSafeArea(enabled ? .container : [], edges: .bottom)
+    }
 }
 
 /// What the one round button means. Shared so the chrome and a snapshot can

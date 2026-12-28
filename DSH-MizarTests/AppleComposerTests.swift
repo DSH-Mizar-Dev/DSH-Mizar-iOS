@@ -67,7 +67,7 @@ struct AppleComposerTests {
     func polishContracts() throws {
         let chrome = try AppSourceContract.text(at: "DSH-Mizar/Views/Composer/AppleComposerChrome.swift")
         #expect(!chrome.contains("showsQuietPermission"))
-        #expect(chrome.contains(".padding(.vertical, AppleComposerMetrics.fieldVerticalInset)"))
+        #expect(chrome.contains(".padding(.vertical, footprint.fieldVerticalInset)"))
         #expect(!chrome.contains("if !blankDraft"))
         #expect(chrome.contains("enhance\n"))
 
@@ -404,6 +404,7 @@ struct AppleComposerTests {
     @Test("morph overlay layering, rail occlusion, and zero safeTop contract")
     func morphOverlayLayeringAndSafeTopContract() throws {
         let overlay = try AppSourceContract.text(at: "DSH-Mizar/Views/Composer/AppleComposerMorphOverlay.swift")
+        let chrome = try AppSourceContract.text(at: "DSH-Mizar/Views/Composer/AppleComposerChrome.swift")
         #expect(overlay.contains(".zIndex(bridge.showingCommands ? 20 : 0)"))
         #expect(overlay.contains(".zIndex(bridge.showingModel ? 20 : 0)"))
         #expect(overlay.contains(".zIndex(bridge.showingContext ? 20 : 0)"))
@@ -413,10 +414,234 @@ struct AppleComposerTests {
         #expect(overlay.contains("let safeTop: CGFloat = 0"))
         #expect(!overlay.contains("proxy.safeAreaInsets.top"))
         #expect(!overlay.contains(".frame(maxHeight: 360)"))
-
-        let chrome = try AppSourceContract.text(at: "DSH-Mizar/Views/Composer/AppleComposerChrome.swift")
+        #expect(overlay.contains(".ignoresSafeArea(.container, edges: .bottom)"))
+        #expect(!overlay.contains(".ignoresSafeArea(.all"))
+        #expect(!overlay.contains("TimelineView"))
+        #expect(overlay.contains("@ObservationIgnored var cardRect"))
+        #expect(!overlay.contains(".blur(radius:"))
+        #expect(!chrome.contains(".blur(radius:"))
+        #expect(chrome.contains(".animation(nil, value: mode)"))
+        #expect(chrome.contains("in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)"))
         #expect(chrome.contains(".opacity(commandsOpen ? 0 : 1)"))
         #expect(chrome.contains(".allowsHitTesting(!commandsOpen)"))
+    }
+
+    @Test("concentric resting footprint aligns 27pt edges and 42pt island, expanding to 12pt/44pt on focus")
+    func concentricFootprintMatrix() {
+        let resting = AppleComposerMetrics.footprint(
+            containerWidth: 402,
+            bottomSafeArea: 34,
+            compact: true,
+            focused: false,
+        )
+        #expect(resting.horizontalMargin == 27)
+        #expect(resting.bottomPadding == 27)
+        #expect(resting.physicalBottom == 27)
+        #expect(resting.island == 42)
+        #expect(resting.capsuleCorner == 21)
+        #expect(resting.sendInset == 4)
+        #expect(resting.fieldVerticalInset == 9)
+        #expect(resting.islandGap == 10)
+        #expect(resting.reachesPhysicalBottom)
+        #expect(resting.capsuleCorner - resting.sendInset == AppleComposerMetrics.sendDiameter / 2)
+        #expect(resting.singleLineContentHeight == 24)
+        #expect(resting.horizontalMargin + resting.capsuleCorner == 48)
+
+        let focused = AppleComposerMetrics.footprint(
+            containerWidth: 402,
+            bottomSafeArea: 34,
+            compact: true,
+            focused: true,
+        )
+        #expect(focused.horizontalMargin == 12)
+        #expect(focused.bottomPadding == 6)
+        #expect(focused.island == 44)
+        #expect(focused.capsuleCorner == 22)
+        #expect(focused.sendInset == 5)
+        #expect(focused.fieldVerticalInset == 10)
+        #expect(focused.islandGap == 8)
+        #expect(!focused.reachesPhysicalBottom)
+        #expect(focused.capsuleCorner - focused.sendInset == AppleComposerMetrics.sendDiameter / 2)
+        #expect(focused.singleLineContentHeight == 24)
+
+        // Dictation keeps the resting footprint even if focus is set.
+        let dictating = AppleComposerMetrics.footprint(
+            containerWidth: 402,
+            bottomSafeArea: 34,
+            compact: true,
+            focused: true,
+            dictating: true,
+        )
+        #expect(dictating == resting)
+
+        // Narrow phone, AX5, flat SE, landscape, and iPad fall back cleanly.
+        let narrow = AppleComposerMetrics.footprint(
+            containerWidth: 320,
+            bottomSafeArea: 34,
+            compact: true,
+            focused: false,
+        )
+        #expect(narrow.horizontalMargin == 16)
+        #expect(narrow.physicalBottom == 27)
+        #expect(narrow.island == 42)
+
+        let ax5 = AppleComposerMetrics.footprint(
+            containerWidth: 402,
+            bottomSafeArea: 34,
+            compact: true,
+            focused: false,
+            dynamicType: .accessibility5,
+        )
+        #expect(ax5.horizontalMargin == 12)
+        #expect(ax5.physicalBottom == 27)
+
+        let se = AppleComposerMetrics.footprint(
+            containerWidth: 375,
+            bottomSafeArea: 0,
+            compact: true,
+            focused: false,
+        )
+        #expect(se.horizontalMargin == 12)
+        #expect(se.bottomPadding == 6)
+        #expect(se.island == 44)
+        #expect(!se.reachesPhysicalBottom)
+
+        let landscape = AppleComposerMetrics.footprint(
+            containerWidth: 874,
+            bottomSafeArea: 21,
+            compact: true,
+            focused: false,
+        )
+        #expect(landscape.horizontalMargin == 12)
+        #expect(landscape.island == 44)
+        #expect(!landscape.reachesPhysicalBottom)
+
+        let pad = AppleComposerMetrics.footprint(
+            containerWidth: 768,
+            bottomSafeArea: 34,
+            compact: false,
+            focused: false,
+        )
+        #expect(pad.horizontalMargin == 12)
+        #expect(pad.island == 44)
+        #expect(!pad.reachesPhysicalBottom)
+
+        // Bottom inset: stays 27pt before software keyboard arrives (no 40pt jump,
+        // safe for hardware keyboard) and drops to 6pt once keyboard covers safe area.
+        #expect(AppleComposerMetrics.layoutBottomInset(
+            footprint: resting,
+            sharesPhysicalEdge: true,
+            keyboardCoversSafeArea: false,
+        ) == 27)
+        #expect(AppleComposerMetrics.layoutBottomInset(
+            footprint: focused,
+            sharesPhysicalEdge: true,
+            keyboardCoversSafeArea: false,
+        ) == 27)
+        #expect(AppleComposerMetrics.layoutBottomInset(
+            footprint: focused,
+            sharesPhysicalEdge: true,
+            keyboardCoversSafeArea: true,
+        ) == 6)
+        #expect(AppleComposerMetrics.layoutBottomInset(
+            footprint: se,
+            sharesPhysicalEdge: false,
+            keyboardCoversSafeArea: false,
+        ) == 6)
+
+        // Scroll overlap subtracts the submerged 34pt inset only while no keyboard is up.
+        #expect(AppleComposerMetrics.scrollOverlap(
+            measuredHeight: 69,
+            bottomSafeArea: 34,
+            sharesPhysicalEdge: true,
+            keyboardCoversSafeArea: false,
+        ) == 35)
+        #expect(AppleComposerMetrics.scrollOverlap(
+            measuredHeight: 90,
+            bottomSafeArea: 34,
+            sharesPhysicalEdge: true,
+            keyboardCoversSafeArea: true,
+        ) == 90)
+        // Anchors hand off on demand only for the actively morphing card so
+        // `+` and rail pills stay inside AppleComposerChrome during keyboard
+        // rise/fall and drawer swipes; hiding the rail clears stale rail frames.
+        let anchors = AppleComposerAnchorStore()
+        anchors.overlayReady = true
+        anchors.updateFrame(.commands, CGRect(x: 27, y: 805, width: 42, height: 42))
+        anchors.updateFrame(.model, CGRect(x: 180, y: 480, width: 96, height: 32))
+        anchors.updateFrame(.context, CGRect(x: 282, y: 480, width: 32, height: 32))
+        #expect(!anchors.handedOff(.commands))
+        #expect(!anchors.handedOff(.model))
+        anchors.morphingCard = .commands
+        #expect(anchors.handedOff(.commands))
+        #expect(!anchors.handedOff(.model))
+        anchors.clearRailFrames()
+        #expect(anchors.frames[.commands] != nil)
+        #expect(anchors.frames[.model] == nil)
+        #expect(anchors.frames[.context] == nil)
+
+        // SidebarGlyph folds `=` -> `<` without crossing left/right endpoints
+        // through `>` at intermediate progress values.
+        let midPath = SidebarGlyph(progress: 0.5).path(in: CGRect(x: 0, y: 0, width: 20, height: 16))
+        var points: [CGPoint] = []
+        midPath.forEach { element in
+            switch element {
+            case .move(let p), .line(let p): points.append(p)
+            default: break
+            }
+        }
+        #expect(points.count == 4)
+        #expect(points[0].x < points[1].x, "upper stroke must keep left endpoint left of right endpoint")
+        #expect(points[2].x < points[3].x, "lower stroke must keep left endpoint left of right endpoint")
+        #expect(points[0].y > points[1].y, "upper stroke must point left (<), never right (>)")
+        #expect(points[2].y < points[3].y, "lower stroke must point left (<), never right (>)")
+    }
+
+    @Test("env-gated concentric composer audit renders resting, focused, and historical full-screen frames")
+    func renderConcentricComposerAuditIfRequested() async throws {
+        guard let directory = ProcessInfo.processInfo.environment["MIZAR_CONCENTRIC_COMPOSER_AUDIT_DIR"],
+              !directory.isEmpty else { return }
+        let output = URL(fileURLWithPath: directory, isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+
+        let size = CGSize(width: 402, height: 874)
+        let model = AppModel(conversations: InMemoryConversationCache())
+        let layers = ShellLayerContext()
+        layers.compact = true
+        layers.screenInsets = EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0)
+
+        let specs: [(String, UIUserInterfaceStyle, Bool, Bool)] = [
+            ("01-resting-light.png", .light, false, false),
+            ("02-resting-dark.png", .dark, false, false),
+            ("03-focused-light.png", .light, true, false),
+            ("04-focused-dark.png", .dark, true, false),
+            ("05-historical-light.png", .light, false, true),
+            ("06-historical-dark.png", .dark, false, true),
+        ]
+
+        for (file, style, focused, historical) in specs {
+            let auditBridge = AppleComposerBridge()
+            let root = ConcentricAuditPhoneScene(
+                model: model,
+                layers: layers,
+                bridge: auditBridge,
+                focused: focused,
+                historical: historical,
+            )
+            try await writeAuditPNG(
+                root,
+                size: size,
+                style: style,
+                settleMilliseconds: 420,
+                to: output.appendingPathComponent(file),
+            )
+            if !historical {
+                let cmd = try #require(auditBridge.anchors.frames[.commands])
+                #expect(abs(cmd.minX - (focused ? 12 : 27)) < 1)
+                #expect(abs(cmd.width - (focused ? 44 : 42)) < 1)
+                #expect(!auditBridge.anchors.handedOff(.commands))
+            }
+        }
     }
 
     @Test("env-gated visual audit renders every morph card and the + overlay")
@@ -547,10 +772,13 @@ struct AppleComposerTests {
     private func writeAuditPNG<V: View>(
         _ view: V,
         size: CGSize,
+        style: UIUserInterfaceStyle = .dark,
+        settleMilliseconds: Int = 200,
         to url: URL,
     ) async throws {
         let controller = UIHostingController(rootView: view)
-        controller.overrideUserInterfaceStyle = .dark
+        controller.overrideUserInterfaceStyle = style
+        controller.safeAreaRegions = []
         controller.view.backgroundColor = .clear
         controller.view.frame = CGRect(origin: .zero, size: size)
         let window: UIWindow
@@ -560,15 +788,15 @@ struct AppleComposerTests {
             window = UIWindow(frame: CGRect(origin: .zero, size: size))
         }
         window.frame = CGRect(origin: .zero, size: size)
-        window.overrideUserInterfaceStyle = .dark
-        window.backgroundColor = .black
+        window.overrideUserInterfaceStyle = style
+        window.backgroundColor = style == .light ? .systemBackground : .black
         window.rootViewController = controller
         window.isHidden = false
         defer {
             window.isHidden = true
             window.rootViewController = nil
         }
-        try await Task.sleep(for: .milliseconds(150))
+        try await Task.sleep(for: .milliseconds(settleMilliseconds))
         controller.view.setNeedsLayout()
         controller.view.layoutIfNeeded()
         let format = UIGraphicsImageRendererFormat.default()
@@ -647,5 +875,133 @@ private struct AppleComposerFitHost: View {
         .environment(\.dynamicTypeSize, dynamicType)
         .frame(maxWidth: .infinity, maxHeight: expanded ? .infinity : nil, alignment: .top)
         .transaction { $0.disablesAnimations = true }
+    }
+}
+
+/// Mirrors `ShellLayer` + `SessionDetailView`'s real safe-area stack on a
+/// 402×874 rounded iPhone so visual audits verify exact physical bottom
+/// penetration, concentric corners, and keyboard lifting.
+private struct ConcentricAuditPhoneScene: View {
+    let model: AppModel
+    let layers: ShellLayerContext
+    let bridge: AppleComposerBridge
+    let focused: Bool
+    let historical: Bool
+
+    @State private var text = ""
+    @State private var isFocused: Bool
+    @State private var expanded = false
+    @State private var showingModel = false
+    @State private var showingContext = false
+    @State private var showingCommands = false
+    @State private var showingEnhance = false
+    @State private var showingPermission = false
+    @State private var onDevice = ComposerOnDeviceInput()
+
+    init(model: AppModel, layers: ShellLayerContext, bridge: AppleComposerBridge, focused: Bool, historical: Bool) {
+        self.model = model
+        self.layers = layers
+        self.bridge = bridge
+        self.focused = focused
+        self.historical = historical
+        _isFocused = State(initialValue: focused)
+    }
+
+    var body: some View {
+        let keyboardHeight: CGFloat = focused ? 302 : 0
+        ZStack(alignment: .bottom) {
+            // Replicate ShellLayer's `.safeAreaPadding(screenInsets)` plus
+            // optional keyboard lift so `.ignoresSafeArea(.container, edges: .bottom)`
+            // is tested against the exact real safe-area architecture.
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("PraxisCS2 端侧模型计划")
+                            .font(.headline)
+                        Text("另外 README 顶部加了一行索引指向它。")
+                            .font(.body)
+                        Text("目前唯一没完成的是 Linux (100.64.0.3) 接入——等你切到 Linux 跑那段脚本就能补齐，我到时候把 IP 和别名补进文档。")
+                            .font(.body)
+                        Spacer(minLength: 420)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 24)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .bottom) {
+                    ZStack(alignment: .bottom) {
+                        if historical {
+                            HistoricalSessionNotice()
+                        } else {
+                            ComposerView(
+                                sessionId: "concentric-audit",
+                                stats: nil,
+                                text: $text,
+                                focused: $isFocused,
+                                expanded: $expanded,
+                                showingModel: $showingModel,
+                                showingContext: $showingContext,
+                                showingCommands: $showingCommands,
+                                showingEnhance: $showingEnhance,
+                                showingPermission: $showingPermission,
+                                onDevice: onDevice,
+                                appleBridge: bridge,
+                                onSent: { _ in },
+                            )
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .modifier(ApplePhysicalBottomReach(enabled: true))
+                }
+                .overlay {
+                    if !historical {
+                        AppleComposerOverlay(bridge: bridge)
+                    }
+                }
+                .coordinateSpace(.named(SessionDetailView.space))
+                .safeAreaPadding(EdgeInsets(
+                    top: 62,
+                    leading: 0,
+                    bottom: focused ? 0 : 34,
+                    trailing: 0,
+                ))
+                if keyboardHeight > 0 {
+                    Rectangle()
+                        .fill(Color(.secondarySystemBackground))
+                        .overlay(alignment: .top) {
+                            Divider()
+                        }
+                        .overlay {
+                            Text("Keyboard")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(height: keyboardHeight)
+                }
+            }
+            // Hardware display corner guide (55pt continuous) and Home Indicator
+            // reference bar (134×5pt, 8pt from physical bottom).
+            RoundedRectangle(cornerRadius: 55, style: .continuous)
+                .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                .allowsHitTesting(false)
+            Capsule()
+                .fill(Color.primary.opacity(0.32))
+                .frame(width: 134, height: 5)
+                .padding(.bottom, 8)
+                .allowsHitTesting(false)
+        }
+        .frame(width: 402, height: 874)
+        .background(Color(.systemBackground))
+        .environment(model)
+        .environment(layers)
+        .environment(\.composerStyleOverride, .appleDesign)
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+        .onAppear {
+            bridge.keyboardCoversSafeArea = focused
+            bridge.modelLabel = "DeepSeek V4.1"
+            bridge.contextPercent = 42
+            bridge.permissionTitle = "Auto"
+        }
     }
 }

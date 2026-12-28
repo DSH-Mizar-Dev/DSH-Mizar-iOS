@@ -112,6 +112,9 @@ struct SessionDetailView: View {
     @Environment(AppModel.self) private var model
     @Environment(TurnIndex.self) private var turnIndex
     @Environment(ShellState.self) private var shell
+    /// Optional: a hosted test has no shell, and the composer then keeps the
+    /// standard 12 / 6 footprint instead of the phone's concentric one.
+    @Environment(ShellLayerContext.self) private var shellLayers: ShellLayerContext?
     @Environment(InterfaceTourCoordinator.self) private var interfaceTour: InterfaceTourCoordinator?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -1569,6 +1572,9 @@ struct SessionDetailView: View {
         .allowsHitTesting(placementRevealed && !jumping)
         .accessibilityHidden(!placementRevealed)
         .scrollEdgeEffectStyle(.soft, for: .bottom)
+        // Keep the vertical scroll indicator cleanly above the floating
+        // composer so it never runs beside the capsule's trailing glass edge.
+        .contentMargins(.bottom, max(0, composerHeight + 8), for: .scrollIndicators)
         .refreshable {
             guard !isHistoricalSession else { return }
             await reload(refreshDirectory: true)
@@ -2310,11 +2316,17 @@ struct SessionDetailView: View {
         ZStack(alignment: .bottom) {
             if isHistoricalSession {
                 HistoricalSessionNotice()
+                    .background(alignment: .bottom) {
+                        appleBottomFadeVeil
+                    }
                     .onGeometryChange(for: CGFloat.self) { geometry in
                         geometry.size.height
                     } action: { height in
                         guard height.isFinite, height > 0 else { return }
-                        historicalNoticeHeight = height
+                        // The notice reaches the physical bottom on a rounded
+                        // phone. Only the part above the home-indicator inset
+                        // covers the scroll view.
+                        historicalNoticeHeight = composerScrollOverlap(height, keyboard: false)
                     }
             } else {
             // Classic blurs the field under the thinking strip and needs a
@@ -2340,6 +2352,10 @@ struct SessionDetailView: View {
         // scrolled the page. The classic thinking strip is the exception: its
         // dim has to cover the screen so a tap outside it can put it away.
         .fixedSize(horizontal: false, vertical: !classicModelStrip && !composerExpanded)
+        // Applied at the direct overlay child so `.fixedSize` does not pin the
+        // Apple bar or archived notice onto the 34pt safe-area line; Classic
+        // never reaches through. Keyboard safe area stays untouched.
+        .modifier(ApplePhysicalBottomReach(enabled: bottomStackReachesPhysicalBottom))
         .onChange(of: composerStyle) { _, style in
             animateComposerReserve = true
             if style == .appleDesign {
@@ -2437,6 +2453,7 @@ struct SessionDetailView: View {
     private func appleBottomStack(proxy: ScrollViewProxy) -> some View {
         VStack(spacing: 8) {
             jumpToLatestChrome(proxy: proxy)
+                .padding(.bottom, composerFocused ? 4 : 0)
             measuredBottomStack {
                 VStack(spacing: 8) {
                     if !composerExpanded, slashTokenActive, !showingSkillPalette {
@@ -2461,7 +2478,60 @@ struct SessionDetailView: View {
                 }
                 .animation(Motion.pick(.mizarSmooth), value: slashTokenActive)
             }
+            .background(alignment: .bottom) {
+                appleBottomFadeVeil
+            }
         }
+    }
+
+    /// Pure-GPU linear veil behind the floating Apple Design composer and
+    /// archived notice so scrolling tables and prose melt gently instead of
+    /// clashing harshly through the translucent input glass (zero blur pass).
+    private var appleBottomFadeVeil: some View {
+        LinearGradient(
+            stops: [
+                .init(color: Theme.paneBackground.opacity(0), location: 0),
+                .init(color: Theme.paneBackground.opacity(0.68), location: 0.42),
+                .init(color: Theme.paneBackground.opacity(0.94), location: 0.82),
+                .init(color: Theme.paneBackground, location: 1),
+            ],
+            startPoint: .top,
+            endPoint: .bottom,
+        )
+        .padding(.top, -20)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Rounded portrait phones extend the Apple bar through the container
+    /// bottom safe area. The keyboard safe area is a different region and
+    /// still lifts the bar. Classic never reaches through.
+    private var appleReachesPhysicalBottom: Bool {
+        guard composerStyle == .appleDesign else { return false }
+        return AppleComposerMetrics.sharesPhysicalEdge(
+            compact: shellLayers?.compact ?? false,
+            bottomSafeArea: shellLayers?.screenInsets?.bottom ?? 0,
+        )
+    }
+
+    private var bottomStackReachesPhysicalBottom: Bool {
+        appleReachesPhysicalBottom
+            || (isHistoricalSession && AppleComposerMetrics.sharesPhysicalEdge(
+                compact: shellLayers?.compact ?? false,
+                bottomSafeArea: shellLayers?.screenInsets?.bottom ?? 0,
+            ))
+    }
+
+    /// Height of the bottom stack that actually covers the scroll view.
+    /// The part that sits in the home-indicator inset is not reserved.
+    private func composerScrollOverlap(_ measured: CGFloat, keyboard: Bool) -> CGFloat {
+        let safe = shellLayers?.screenInsets?.bottom ?? 0
+        return AppleComposerMetrics.scrollOverlap(
+            measuredHeight: measured,
+            bottomSafeArea: safe,
+            sharesPhysicalEdge: bottomStackReachesPhysicalBottom,
+            keyboardCoversSafeArea: keyboard,
+        )
     }
 
     private func jumpToLatestChrome(proxy: ScrollViewProxy) -> some View {
@@ -2523,10 +2593,11 @@ struct SessionDetailView: View {
                 .accessibilityHidden(true)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                let overlap = composerScrollOverlap(height, keyboard: appleBridge.keyboardCoversSafeArea)
                 if !composerExpanded && !composerAnimating && collapsedComposerHeight == nil {
-                    assignComposerReserve(height)
+                    assignComposerReserve(overlap)
                 }
-                composerHeight = height
+                composerHeight = overlap
             }
             .onGeometryChange(for: CGRect.self) { [space = Self.space] geometry in
                 geometry.frame(in: .named(space))
@@ -2597,9 +2668,10 @@ struct SessionDetailView: View {
                 }
             },
             onCollapsedHeightChanged: { height in
-                collapsedComposerHeight = height
+                let keyboard = appleBridge.keyboardCoversSafeArea
+                collapsedComposerHeight = composerScrollOverlap(height, keyboard: keyboard)
                 if let extra = collapsedComposerExtra {
-                    assignComposerReserve(height + extra)
+                    assignComposerReserve(composerScrollOverlap(height + extra, keyboard: keyboard))
                 }
             },
             onContextChanged: {
