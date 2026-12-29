@@ -15,7 +15,7 @@ struct SessionSettingsControllerTests {
         let agent = RemoteAgentScope.selfHosted(
             origin: "https://relay.example",
             hostId: "welcome-host",
-            agentId: "claude-cli",
+            agentId: "claude",
         )!
         return RemoteSessionScope(agent: agent, sessionId: "session-1")
     }

@@ -2,9 +2,9 @@
 //  AgentTargetTests.swift
 //  DSH-MizarTests
 //
-//  The phone's Agent picker has eight destinations: DSH, CC GUI, CC CLI,
+//  The phone's Agent picker has seven destinations: DSH, Claude Code,
 //  Codex GUI, Codex CLI, OpenCode, Grok and Antigravity. The host scopes
-//  by engine, so the GUI/CLI bit is the phone's own filter over
+//  by engine, so the Codex GUI/CLI bit is the phone's own filter over
 //  `SessionRow.source`.
 //
 
@@ -15,22 +15,22 @@ import Testing
 
 @MainActor
 struct AgentTargetTests {
-    @Test func thePickerHasEightDestinationsInOrder() {
+    @Test func thePickerHasSevenDestinationsInOrder() {
         #expect(AgentTarget.all.map(\.title) == [
-            "DSH", "CC GUI", "CC CLI", "Codex GUI", "Codex CLI", "OpenCode", "Grok",
+            "DSH", "Claude Code", "Codex GUI", "Codex CLI", "OpenCode", "Grok",
             "Antigravity",
         ])
         #expect(AgentTarget.all.map(\.id) == [
-            "dsh", "claude-gui", "claude-cli", "codex-gui", "codex-cli", "opencode", "grok",
+            "dsh", "claude", "codex-gui", "codex-cli", "opencode", "grok",
             "antigravity",
         ])
-        #expect(AgentTarget.all.count == 8)
+        #expect(AgentTarget.all.count == 7)
     }
 
-    @Test func dshOpenCodeGrokAndAntigravityAreEnginesWithNoSurface() {
+    @Test func dshClaudeOpenCodeGrokAndAntigravityAreEnginesWithNoSurface() {
         #expect(
             AgentTarget.all.filter { $0.surface == nil }.map(\.engine)
-                == [.dsh, .opencode, .grok, .antigravity]
+                == [.dsh, .claude, .opencode, .grok, .antigravity]
         )
     }
 
@@ -41,8 +41,8 @@ struct AgentTargetTests {
         #expect(opencode.isExperimental)
         #expect(!AgentEngine.opencode.hasSurfaces)
         #expect(AgentEngine.opencode.wireName == "opencode")
-        // Only the coding agents with a GUI transcript split into two rows.
-        #expect(AgentEngine.claude.hasSurfaces)
+        // Only Codex splits into two rows; Claude Code is unified.
+        #expect(!AgentEngine.claude.hasSurfaces)
         #expect(AgentEngine.codex.hasSurfaces)
         #expect(WorkspaceCatalog.knownAgents.contains("opencode"))
         #expect(WorkspaceCatalog.knownAgents.contains("grok"))
@@ -61,12 +61,17 @@ struct AgentTargetTests {
         #expect(session.namedEngine == "opencode")
     }
 
-    @Test func sevenTargetsAreMarkedExperimental() {
-        #expect(AgentTarget.all.filter(\.isExperimental).count == 7)
+    @Test func sixTargetsAreMarkedExperimental() {
+        #expect(AgentTarget.all.filter(\.isExperimental).count == 6)
         #expect(AgentTarget.all.first?.isExperimental == false)
-        let gui = AgentTarget(engine: .claude, surface: .gui)
+        let gui = AgentTarget(engine: .codex, surface: .gui)
         #expect(gui.experimentalTitle.contains(gui.experimentalSuffix))
-        #expect(gui.experimentalTitle.hasPrefix("CC GUI"))
+        #expect(gui.experimentalTitle.hasPrefix("Codex GUI"))
+        let claude = AgentTarget(engine: .claude, surface: nil)
+        #expect(claude.title == "Claude Code")
+        #expect(claude.shortTitle == "Claude")
+        #expect(AgentTarget(engine: .claude, surface: .gui).title == "Claude Code")
+        #expect(AgentTarget(engine: .claude, surface: .cli).shortTitle == "Claude")
         let opencode = AgentTarget(engine: .opencode, surface: nil)
         #expect(opencode.experimentalTitle.hasPrefix("OpenCode"))
         #expect(opencode.experimentalTitle.contains(opencode.experimentalSuffix))
@@ -87,7 +92,7 @@ struct AgentTargetTests {
     }
 
     @Test func theLampFollowsPersistentBridgeNotRunningTurns() {
-        let target = AgentTarget(engine: .claude, surface: .cli)
+        let target = AgentTarget(engine: .claude, surface: nil)
         let bridged = HostEngine(
             id: "claude",
             label: "Claude Code",
@@ -118,7 +123,7 @@ struct AgentTargetTests {
     }
 
     @Test func anOlderHostWithoutBridgeFieldsKeepsTheMembershipFallback() {
-        let target = AgentTarget(engine: .claude, surface: .cli)
+        let target = AgentTarget(engine: .claude, surface: nil)
         let old = HostEngine(id: "claude", label: "Claude Code", connected: true)
         #expect(AppModel.agentAvailable(target, presence: old, choices: [.claude]))
         #expect(!AppModel.agentAvailable(target, presence: old, choices: [.dsh]))
@@ -127,22 +132,24 @@ struct AgentTargetTests {
     @Test func guiAndCLISplitOneEnginesRows() {
         let rows = [
             SessionRow(
-                sessionId: "claude:gui", updatedAt: 3, running: false, blank: false,
-                agentAvailable: true, cwd: "/tmp", source: "claude_desktop",
+                sessionId: "codex:gui", updatedAt: 3, running: false, blank: false,
+                agentAvailable: true, cwd: "/tmp", source: "codex_desktop",
             ),
             SessionRow(
-                sessionId: "claude:cli", updatedAt: 2, running: false, blank: false,
+                sessionId: "codex:cli", updatedAt: 2, running: false, blank: false,
                 agentAvailable: true, cwd: "/tmp", source: nil,
             ),
             SessionRow(
-                sessionId: "codex:gui", updatedAt: 1, running: false, blank: false,
-                agentAvailable: true, cwd: "/tmp", source: "codex_desktop",
+                sessionId: "opencode:row", updatedAt: 1, running: false, blank: false,
+                agentAvailable: true, cwd: "/tmp", source: nil,
             ),
         ]
         #expect(AppModel.surfaced(rows, to: .gui).map(\.sessionId) == [
-            "claude:gui", "codex:gui",
+            "codex:gui",
         ])
-        #expect(AppModel.surfaced(rows, to: .cli).map(\.sessionId) == ["claude:cli"])
+        #expect(AppModel.surfaced(rows, to: .cli).map(\.sessionId) == [
+            "codex:cli", "opencode:row",
+        ])
         #expect(AppModel.surfaced(rows, to: nil).count == 3)
     }
 

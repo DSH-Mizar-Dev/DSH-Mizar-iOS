@@ -7019,7 +7019,7 @@ final class AppModel {
         return host.engineChoices.compactMap(AgentEngine.init(rawValue:))
     }
 
-    /// The eight destinations the picker draws.
+    /// The seven destinations the picker draws.
     ///
     /// Deliberately independent of ``engineChoices``: a destination that is not
     /// installed still has a page, and the disabled state belongs on the row,
@@ -7086,7 +7086,7 @@ final class AppModel {
             : AgentTarget.all.filter { served.contains($0.engine) }
         // No remembered engine: the first available destination, not the
         // first engine with a default surface. For a Claude-only computer that
-        // is CC GUI, which is the top row the picker would show.
+        // is Claude Code, which is the top row the picker would show.
         guard let chosen = engine else {
             return candidates.first ?? AgentTarget(engine: .dsh, surface: nil)
         }
@@ -7635,7 +7635,7 @@ final class AppModel {
     ///
     /// Stored on the phone, not in the pairing record: a surface is a view of
     /// one engine, and the host token only ever carried the engine. A missing
-    /// value defaults to CLI for Claude/Codex, because that is where most
+    /// value defaults to CLI for Codex, because that is where most
     /// existing conversations came from and it makes the picker start on a
     /// real row rather than an invisible "all surfaces".
     private static func defaultEngine(for host: PairedHost) -> AgentEngine {

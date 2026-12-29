@@ -39,7 +39,7 @@ struct AgentSwitchCoordinatorTests {
 
     @Test func retryStartsOnlyAfterThePreviousTicketFinished() throws {
         let coordinator = AgentSwitchCoordinator()
-        let target = AgentTarget(engine: .claude, surface: .cli)
+        let target = AgentTarget(engine: .claude, surface: nil)
         let first = try #require(coordinator.begin(target))
         #expect(coordinator.begin(target) == nil)
         #expect(coordinator.finish(first))

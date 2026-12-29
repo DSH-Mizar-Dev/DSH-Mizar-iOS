@@ -84,25 +84,27 @@ enum AgentEngine: String, CaseIterable, Sendable, Identifiable {
 
     /// Whether the phone draws two destinations for this engine.
     ///
-    /// Claude Code and Codex each write GUI transcripts and CLI conversations,
-    /// so the picker offers both and the list filters on `SessionRow.source`.
-    /// DSH, OpenCode, Grok and Antigravity have one surface; their target carries no surface
-    /// at all, and the selection must not invent one. This is the capability
-    /// that tells the two shapes apart -- not "is DSH", which used to stand in
-    /// for it and would have given OpenCode a GUI/CLI split it does not have.
+    /// Codex writes GUI transcripts and CLI conversations, so the picker offers
+    /// both and the list filters on `SessionRow.source`. DSH, Claude Code,
+    /// OpenCode, Grok and Antigravity have one unified destination; their target
+    /// carries no surface at all, and the selection must not invent one. This is
+    /// the capability that tells the two shapes apart -- not "is DSH", which used
+    /// to stand in for it and would have given OpenCode a GUI/CLI split it does
+    /// not have.
     var hasSurfaces: Bool {
         switch self {
-        case .claude, .codex: return true
-        case .dsh, .opencode, .grok, .antigravity: return false
+        case .codex: return true
+        case .dsh, .claude, .opencode, .grok, .antigravity: return false
         }
     }
 }
 
 /// The two surfaces a coding agent shows on a computer.
 ///
-/// The host still speaks one engine scope per agent; the phone's picker presents
-/// a destination per surface because a GUI transcript and a CLI conversation are
-/// different things to open, even when the same binary writes both.
+/// The host still speaks one engine scope per agent; for Codex the phone's
+/// picker presents a destination per surface because a GUI transcript and a CLI
+/// conversation are different things to open, even when the same binary writes
+/// both.
 enum AgentSurface: String, CaseIterable, Sendable {
     case gui
     case cli
@@ -121,11 +123,9 @@ struct AgentTarget: Hashable, Identifiable, Sendable {
     var title: String {
         switch (engine, surface) {
         case (.dsh, _): return "DSH"
-        case (.claude, .gui): return "CC GUI"
-        case (.claude, .cli): return "CC CLI"
+        case (.claude, _): return "Claude Code"
         case (.codex, .gui): return "Codex GUI"
         case (.codex, .cli): return "Codex CLI"
-        case (.claude, nil): return "Claude Code"
         case (.codex, nil): return "Codex"
         case (.opencode, _): return "OpenCode"
         case (.grok, _): return "Grok"
@@ -138,16 +138,12 @@ struct AgentTarget: Hashable, Identifiable, Sendable {
         switch (engine, surface) {
         case (.dsh, _):
             return String(localized: "DeepSeek Harness workspaces and sessions")
-        case (.claude, .gui):
-            return String(localized: "Claude Desktop transcripts, read-only")
-        case (.claude, .cli):
-            return String(localized: "Claude Code conversations on this computer")
+        case (.claude, _):
+            return String(localized: "Claude Code transcripts on this computer")
         case (.codex, .gui):
             return String(localized: "Codex Desktop threads")
         case (.codex, .cli):
             return String(localized: "Codex CLI threads on this computer")
-        case (.claude, nil):
-            return String(localized: "Claude Code transcripts on this computer")
         case (.codex, nil):
             return String(localized: "Codex threads on this computer")
         case (.opencode, _):
@@ -174,11 +170,9 @@ struct AgentTarget: Hashable, Identifiable, Sendable {
     var shortTitle: String {
         switch (engine, surface) {
         case (.dsh, _): return "DSH"
-        case (.claude, .gui): return "CC GUI"
-        case (.claude, .cli): return "CC CLI"
+        case (.claude, _): return "Claude"
         case (.codex, .gui): return "Codex GUI"
         case (.codex, .cli): return "Codex CLI"
-        case (.claude, nil): return "Claude"
         case (.codex, nil): return "Codex"
         case (.opencode, _): return "OpenCode"
         case (.grok, _): return "Grok"
@@ -191,11 +185,10 @@ struct AgentTarget: Hashable, Identifiable, Sendable {
         isExperimental ? "\(shortTitle) \(experimentalSuffix)" : shortTitle
     }
 
-    /// The eight destinations, always in the same order.
+    /// The seven destinations, always in the same order.
     static let all: [AgentTarget] = [
         AgentTarget(engine: .dsh, surface: nil),
-        AgentTarget(engine: .claude, surface: .gui),
-        AgentTarget(engine: .claude, surface: .cli),
+        AgentTarget(engine: .claude, surface: nil),
         AgentTarget(engine: .codex, surface: .gui),
         AgentTarget(engine: .codex, surface: .cli),
         AgentTarget(engine: .opencode, surface: nil),

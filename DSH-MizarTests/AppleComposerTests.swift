@@ -740,7 +740,7 @@ struct AppleComposerTests {
         let agent = try #require(RemoteAgentScope.selfHosted(
             origin: "https://relay.example",
             hostId: "apple-composer-audit",
-            agentId: "claude-cli",
+            agentId: "claude",
         ))
         let scope = RemoteSessionScope(agent: agent, sessionId: "apple-composer-audit")
         await model.sessionSettings.focus(scope: scope, permissionCatalog: catalog)

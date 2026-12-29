@@ -10,15 +10,15 @@ import Testing
 struct AgentTargetScopeTests {
     @Test("engine and surface produce distinct durable scope keys")
     func engineAndSurfaceAreSeparate() {
-        let claudeGUI = AgentTarget(engine: .claude, surface: .gui)
-        let claudeCLI = AgentTarget(engine: .claude, surface: .cli)
+        let codexGUI = AgentTarget(engine: .codex, surface: .gui)
         let codexCLI = AgentTarget(engine: .codex, surface: .cli)
+        let claude = AgentTarget(engine: .claude, surface: nil)
 
-        #expect(claudeGUI.id == "claude-gui")
-        #expect(claudeCLI.id == "claude-cli")
+        #expect(codexGUI.id == "codex-gui")
         #expect(codexCLI.id == "codex-cli")
-        #expect(claudeGUI.id != claudeCLI.id)
-        #expect(claudeCLI.id != codexCLI.id)
+        #expect(codexGUI.id != codexCLI.id)
+        #expect(claude.id == "claude")
+        #expect(claude.id != codexCLI.id)
     }
 
     @Test("an older target without a surface keeps the reliable engine fallback")
