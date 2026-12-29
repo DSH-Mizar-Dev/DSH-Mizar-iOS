@@ -3,7 +3,7 @@
  * hello's language, and still there after a restart.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -169,6 +169,68 @@ describe('local narrative', () => {
     for (const update of updates) {
       expect(String(segmentOf(update)['focus'])).not.toMatch(/[\u4e00-\u9fff]/)
     }
+  })
+
+  it('publishes text before another tool and opens a new segment at that boundary', async () => {
+    const h = await harness({
+      engine: scriptedEngine([
+        {
+          deltas: [{ text: '先看一下。' }],
+          text: '先看一下。',
+          toolCalls: [{ callId: 'r1', name: 'read_file', arguments: '{"path":"First.swift"}' }],
+        },
+        {
+          deltas: [{ text: '第一阶段完成。' }],
+          text: '第一阶段完成。',
+          toolCalls: [{ callId: 'r2', name: 'read_file', arguments: '{"path":"Second.swift"}' }],
+        },
+        { deltas: [{ text: '最终答复。' }], text: '最终答复。' },
+      ]),
+    })
+    plant(h.host.root, 'Default workspace/First.swift', 'struct First {}\n')
+    plant(h.host.root, 'Default workspace/Second.swift', 'struct Second {}\n')
+    await useLocale(h, 'zh')
+
+    const created = (await h.call('session.create', {})) as { sessionId: string }
+    await h.call('session.prompt', { sessionId: created.sessionId, text: '检查两个文件' })
+    await h.waitTurnDone(created.sessionId)
+
+    const answers = eventsOf(h.frames, 'narrative.answer')
+    expect(answers).toEqual(expect.arrayContaining([
+      expect.objectContaining({ segmentId: 'turn-1-seg-0', delta: '先看一下。', full: false }),
+      expect.objectContaining({ segmentId: 'turn-1-seg-0', delta: '', full: true, final: false }),
+      expect.objectContaining({ segmentId: 'turn-1-seg-0', delta: '第一阶段完成。', full: false }),
+      expect.objectContaining({ segmentId: 'turn-1-seg-1', delta: '最终答复。', full: false }),
+    ]))
+
+    const updates = eventsOf(h.frames, 'narrative.update')
+    const latest = new Map<string, Record<string, unknown>>()
+    for (const update of updates) {
+      const segment = segmentOf(update)
+      latest.set(String(segment['segmentId']), segment)
+    }
+    const records = readFileSync(
+      join(h.host.root, '.mizar', 'sessions', created.sessionId, 'log.jsonl'),
+      'utf8',
+    ).trim().split('\n').map((line) => JSON.parse(line) as {
+      event: { type: string; seq: number; data: { callId?: string } }
+    })
+    const secondToolSeq = records.find((record) =>
+      record.event.type === 'tool/call' && record.event.data.callId === 'r2',
+    )?.event.seq
+    expect(secondToolSeq).toBeDefined()
+    expect([...latest.keys()]).toEqual(['turn-1-seg-0', 'turn-1-seg-1'])
+    expect(latest.get('turn-1-seg-0')).toMatchObject({
+      phase: 'completed',
+      summary: '已分析 First.swift',
+      items: [expect.objectContaining({ id: 'act-r1', status: 'done' })],
+    })
+    expect(latest.get('turn-1-seg-1')).toMatchObject({
+      anchorSeq: secondToolSeq,
+      phase: 'completed',
+      summary: '已分析 Second.swift',
+      items: [expect.objectContaining({ id: 'act-r2', status: 'done' })],
+    })
   })
 
   it('marks a failed read and a rejected write without growing a second row', async () => {

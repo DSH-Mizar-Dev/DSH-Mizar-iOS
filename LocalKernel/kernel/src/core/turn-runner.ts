@@ -299,11 +299,12 @@ export class TurnRunner {
 
     const llmMs = this.#host.now() - startedAt
     // Drain the thinking save before any other meta write, and publish the
-    // formal answer only when this step is the one the operator will read.
+    // Every non-empty user-facing step body is delivered, including bodies
+    // that precede tool calls; the narrative splits them at the tool boundary.
     const deliver =
       result.finishReason !== 'error' &&
       result.finishReason !== 'aborted' &&
-      result.toolCalls.length === 0
+      result.text.trim() !== ''
     await this.#narratives.get(sessionId)?.finishStep({
       elapsedMs: llmMs,
       deliver,
@@ -375,7 +376,7 @@ export class TurnRunner {
     call: EngineToolCall,
     signal: TurnSignal,
   ): Promise<void> {
-    await this.#store.append(sessionId, 'tool/call', {
+    const callRecord = await this.#store.append(sessionId, 'tool/call', {
       turn,
       step,
       callId: call.callId,
@@ -403,6 +404,7 @@ export class TurnRunner {
         { callId: call.callId, name: call.name },
         null,
         'failed',
+        callRecord.event.seq,
       )
       return
     }
@@ -421,12 +423,13 @@ export class TurnRunner {
         { callId: call.callId, name: call.name },
         args,
         'failed',
+        callRecord.event.seq,
       )
       return
     }
 
     const narrative = this.#narratives.get(sessionId)
-    await narrative?.beginTool({ callId: call.callId, name: call.name }, args)
+    await narrative?.beginTool({ callId: call.callId, name: call.name }, args, callRecord.event.seq)
     const preset = this.#store.get(sessionId)?.permissionPreset ?? this.#config().defaultPreset
     if (!presetCovers(preset, definition.actionOf(args, this.#workspaceOf(sessionId)))) {
       await narrative?.armWait('approval')

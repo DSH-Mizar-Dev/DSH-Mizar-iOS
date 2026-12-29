@@ -169,6 +169,7 @@ export class TurnNarrative {
   readonly #save: (narrative: StoredNarrative) => Promise<void>
   #stored: StoredNarrative
   #segment: TurnNarrativeSegment
+  #segmentNumber = 0
   #stage: Stage = 'understand'
   #thinkingSince: number | null = null
   #phrases = new Map<string, ToolPhrases>()
@@ -234,8 +235,8 @@ export class TurnNarrative {
   /**
    * The engine step returned.
    *
-   * Thinking stops here. Text is the formal answer only when the step did not
-   * call a tool: a step that continues into tools was talking to itself.
+   * Thinking stops here. Any delivered body is user-facing; a following tool
+   * starts a fresh process segment when this one already has tool actions.
    */
   async finishStep(input: {
     elapsedMs: number
@@ -258,8 +259,13 @@ export class TurnNarrative {
   }
 
   /** A tool is about to run. The row shows the present-tense line immediately. */
-  async beginTool(call: { callId: string; name: string }, args: Record<string, unknown> | null): Promise<void> {
+  async beginTool(
+    call: { callId: string; name: string },
+    args: Record<string, unknown> | null,
+    anchorSeq?: number,
+  ): Promise<void> {
     if (this.#closed) return
+    this.#prepareForTool(anchorSeq)
     const phrases = describeTool(call.name, args, this.#locale())
     this.#phrases.set(call.callId, phrases)
     const now = this.#now()
@@ -320,8 +326,10 @@ export class TurnNarrative {
     call: { callId: string; name: string },
     args: Record<string, unknown> | null,
     outcome: 'failed' | 'rejected' | 'interrupted',
+    anchorSeq?: number,
   ): Promise<void> {
     if (this.#closed) return
+    this.#prepareForTool(anchorSeq)
     const phrases = describeTool(call.name, args, this.#locale())
     const now = this.#now()
     this.#segment.items.push({
@@ -381,6 +389,76 @@ export class TurnNarrative {
     this.#stage = stage
     this.#segment.focus = FOCUS[this.#locale()][stage]
     if (this.#segment.phase === 'starting') this.#segment.phase = 'running'
+  }
+
+  #prepareForTool(anchorSeq?: number): void {
+    if (!this.#answerFinal) return
+    if (this.#segment.items.length > 0) {
+      const now = this.#now()
+      const summary = summarize(this.#segment.items, 'completed', this.#locale())
+      this.#segment.phase = 'completed'
+      this.#segment.summary = summary
+      this.#segment.focus = summary
+      this.#segment.endedAt = now
+      if (this.#segment.thinking !== null) {
+        this.#segment.thinking = {
+          ...this.#segment.thinking,
+          active: false,
+          elapsedMs: this.#segment.thinking.elapsedMs ?? Math.max(0, now - (this.#segment.thinking.startedAt ?? now)),
+        }
+      }
+      this.#publishSegment()
+      this.#startNextSegment(now, anchorSeq)
+      return
+    }
+
+    if (anchorSeq !== undefined) this.#segment.anchorSeq = anchorSeq
+    this.#clearAnswer()
+  }
+
+  #startNextSegment(now: number, anchorSeq?: number): void {
+    this.#segmentNumber += 1
+    this.#segment = {
+      segmentId: `turn-${this.#turn}-seg-${this.#segmentNumber}`,
+      turn: this.#turn,
+      anchorSeq: anchorSeq ?? null,
+      phase: 'starting',
+      focus: FOCUS[this.#locale()].understand,
+      summary: null,
+      startedAt: now,
+      endedAt: null,
+      thinking: null,
+      items: [],
+    }
+    this.#stored.segments.push(this.#segment)
+    this.#stored.activeAnswer = null
+    this.#stage = 'understand'
+    this.#thinkingSince = null
+    this.#answer = ''
+    this.#answerFinal = false
+    this.#publishSegment()
+  }
+
+  #clearAnswer(): void {
+    this.#answer = ''
+    this.#answerFinal = false
+    const event: NarrativeAnswerWire = {
+      sessionId: this.#sessionId,
+      segmentId: this.#segment.segmentId,
+      turn: this.#turn,
+      delta: '',
+      full: true,
+      final: false,
+    }
+    this.#stored.activeAnswer = {
+      sessionId: this.#sessionId,
+      segmentId: this.#segment.segmentId,
+      turn: this.#turn,
+      delta: '',
+      full: true,
+      final: false,
+    }
+    this.#touch('narrative.answer', event)
   }
 
   #deliverAnswer(text: string, deltas: readonly string[]): void {

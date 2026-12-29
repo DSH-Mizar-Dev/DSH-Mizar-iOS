@@ -308,6 +308,88 @@ struct OpenCodeSeqTests {
         #expect(layout.ownedSegmentIds == ["first", "second"])
     }
 
+    @Test("segments and assistant messages interleave by seq inside one prompt interval")
+    func stagesInterleaveWithHistoryBySeq() {
+        let layout = layout(
+            turn: 9,
+            orderSeq: 100,
+            items: [
+                item("user", seq: 100, role: .user),
+                item("assistant-1", seq: 150, role: .assistant),
+                item("assistant-2", seq: 200, role: .assistant),
+            ],
+            segments: [
+                segment("seg-0", turn: 9, anchor: 100),
+                segment("seg-1", turn: 9, anchor: 160),
+                segment("seg-2", turn: 9, anchor: 210),
+            ],
+            nextAnchorSeq: nil,
+        )
+
+        #expect(rowLabels(layout) == [
+            "item:user",
+            "narrative:seg-0",
+            "item:assistant-1",
+            "narrative:seg-1",
+            "item:assistant-2",
+            "narrative:seg-2",
+        ])
+        let rowIds = layout.rows.map { row -> String in
+            switch row {
+            case .item(let id): id
+            case .narrative(let id, _): id
+            }
+        }
+        #expect(Set(rowIds).count == rowIds.count)
+        #expect(rowIds.filter { $0.hasPrefix("narrative-") } == [
+            "narrative-user",
+            "narrative-user-seg-1",
+            "narrative-user-seg-2",
+        ])
+    }
+
+    @Test("an opening answer stays above the process segment it preceded")
+    func openingAnswerPrecedesFirstToolSegment() {
+        let layout = layout(
+            turn: 10,
+            orderSeq: 100,
+            items: [
+                item("user", seq: 100, role: .user),
+                item("assistant-0", seq: 110, role: .assistant),
+                item("assistant-1", seq: 180, role: .assistant),
+            ],
+            segments: [segment("seg-0", turn: 10, anchor: 120)],
+            nextAnchorSeq: nil,
+        )
+
+        #expect(rowLabels(layout) == [
+            "item:user",
+            "item:assistant-0",
+            "narrative:seg-0",
+            "item:assistant-1",
+        ])
+    }
+
+    @Test("a process segment wins a same-seq tie with its assistant message")
+    func segmentPrecedesSameSeqMessage() {
+        let layout = layout(
+            turn: 11,
+            orderSeq: 100,
+            items: [
+                item("user", seq: 100, role: .user),
+                item("assistant", seq: 150, role: .assistant),
+            ],
+            segments: [segment("seg-0", turn: 11, anchor: 150)],
+            nextAnchorSeq: nil,
+        )
+
+        #expect(rowLabels(layout) == [
+            "item:user",
+            "narrative:seg-0",
+            "item:assistant",
+        ])
+    }
+
     private func jsonValue(_ json: String) throws -> JSONValue {
         try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
     }

@@ -108,6 +108,110 @@ public enum NarrativeFlow {
         }
     }
 
+    /// One rendered entry used to decide which persisted and streamed answer to show.
+    public enum AssistantContentEntry: Sendable, Equatable {
+        case user
+        case message(id: String, seq: Int?, text: String)
+        case segment(TurnNarrativeSegment, answerText: String?)
+    }
+
+    /// Exact per-entry suppression decisions for a turn's assistant content.
+    public struct AssistantContentVisibility: Sendable, Equatable {
+        public var hiddenMessageIds: Set<String>
+        public var hiddenAnswerSegmentIds: Set<String>
+
+        public init(hiddenMessageIds: Set<String>, hiddenAnswerSegmentIds: Set<String>) {
+            self.hiddenMessageIds = hiddenMessageIds
+            self.hiddenAnswerSegmentIds = hiddenAnswerSegmentIds
+        }
+    }
+
+    /// Suppress only the history item replaced by a segment answer, never all history for a turn.
+    public static func assistantContentVisibility(
+        in entries: [AssistantContentEntry],
+        defendedTruncatedSegmentIds: Set<String> = [],
+    ) -> AssistantContentVisibility {
+        var hiddenMessageIds = Set<String>()
+        var hiddenAnswerSegmentIds = Set<String>()
+
+        for (index, entry) in entries.enumerated() {
+            guard case .segment(let segment, let answerText) = entry,
+                  let answerText,
+                  !answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { continue }
+
+            let answerTrimmed = answerText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let anchorSeq = segment.anchorSeq,
+               entries[..<index].contains(where: { preceding in
+                   guard case .message(_, let seq?, let text) = preceding else { return false }
+                   return seq < anchorSeq
+                       && text.trimmingCharacters(in: .whitespacesAndNewlines) == answerTrimmed
+               }) {
+                hiddenAnswerSegmentIds.insert(segment.segmentId)
+                continue
+            }
+
+            var followingMessages: [(id: String, text: String)] = []
+            for following in entries.dropFirst(index + 1) {
+                switch following {
+                case .user, .segment:
+                    break
+                case .message(let id, _, let text):
+                    followingMessages.append((id, text))
+                }
+                if isBoundary(following) { break }
+            }
+            guard !followingMessages.isEmpty else { continue }
+
+            if followingMessages.count == 1, let pairedMessage = followingMessages.first {
+                if defendedTruncatedSegmentIds.contains(segment.segmentId),
+                   isTruncatedPrefix(answerText, of: pairedMessage.text) {
+                    hiddenAnswerSegmentIds.insert(segment.segmentId)
+                } else {
+                    hiddenMessageIds.insert(pairedMessage.id)
+                }
+                continue
+            }
+
+            let joined = followingMessages.map(\.text).joined(separator: "\n")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if answerTrimmed == joined {
+                if defendedTruncatedSegmentIds.contains(segment.segmentId),
+                   isTruncatedPrefix(answerText, of: joined) {
+                    hiddenAnswerSegmentIds.insert(segment.segmentId)
+                } else {
+                    hiddenMessageIds.formUnion(followingMessages.map(\.id))
+                }
+            } else {
+                let exactMatch = followingMessages.first {
+                    $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == answerTrimmed
+                }
+                let prefixMatch = followingMessages.first {
+                    isTruncatedPrefix(answerText, of: $0.text)
+                }
+                guard let match = exactMatch ?? prefixMatch else { continue }
+                if defendedTruncatedSegmentIds.contains(segment.segmentId),
+                   isTruncatedPrefix(answerText, of: match.text) {
+                    hiddenAnswerSegmentIds.insert(segment.segmentId)
+                } else {
+                    hiddenMessageIds.insert(match.id)
+                }
+            }
+        }
+
+        return AssistantContentVisibility(
+            hiddenMessageIds: hiddenMessageIds,
+            hiddenAnswerSegmentIds: hiddenAnswerSegmentIds,
+        )
+    }
+
+    private static func isBoundary(_ entry: AssistantContentEntry) -> Bool {
+        switch entry {
+        case .user, .segment: true
+        case .message: false
+        }
+    }
+
     /// Place each process row under the user bubble it belongs to, and never after the answer.
     ///
     /// Turn numbers win over log positions. A segment whose turn differs is not
@@ -146,7 +250,7 @@ public enum NarrativeFlow {
         var placed = Set<String>()
         var rows: [NarrativeTurnLayout.Row] = []
 
-        func take(_ matched: [TurnNarrativeSegment], id: String) {
+        func appendSegments(_ matched: [TurnNarrativeSegment], id: String) {
             let fresh = matched
                 .filter { placed.insert($0.segmentId).inserted }
                 .sorted(by: TurnNarrativeSegment.readingOrder)
@@ -154,64 +258,136 @@ public enum NarrativeFlow {
             rows.append(.narrative(id: id, segmentIds: fresh.map(\.segmentId)))
         }
 
-        if userIndexes.isEmpty, !isNoticeOnly {
-            take(owned, id: "narrative-leading")
-        }
-
-        var lastUserSlot: Int?
-        var lastUserId: String?
-        for index in items.indices {
-            let item = items[index]
-            switch item.role {
-            case .user:
-                rows.append(.item(id: item.id))
-                let isFirst = index == userIndexes.first
-                let isLast = index == userIndexes.last
-                let matched = segments.filter { segment in
-                    matchesUser(
-                        segment,
-                        item: item,
-                        isFirst: isFirst,
-                        isLast: isLast,
-                        nextBoundary: nextUserBoundary(after: index, in: items, nextAnchorSeq: nextAnchorSeq),
-                        turnNumber: turnNumber,
-                        orderSeq: orderSeq,
-                        claimsUnanchoredTail: claimsUnanchoredTail,
-                        turnStartedAt: turnStartedAt,
-                    )
-                }
-                take(matched, id: "narrative-\(item.id)")
-                lastUserSlot = rows.count
-                lastUserId = item.id
-            case .assistant, .other:
-                rows.append(.item(id: item.id))
+        if userIndexes.isEmpty {
+            if !isNoticeOnly {
+                appendSegments(owned, id: "narrative-leading")
             }
+            rows.append(contentsOf: items.map { .item(id: $0.id) })
+            return NarrativeTurnLayout(rows: rows, ownedSegmentIds: Set(owned.map(\.segmentId)))
         }
 
-        if let lastUserSlot, let lastUserId {
-            let leftovers = owned
-                .filter { !placed.contains($0.segmentId) }
+        let firstUserIndex = userIndexes[0]
+        rows.append(contentsOf: items[..<firstUserIndex].map { .item(id: $0.id) })
+
+        for (userPosition, userIndex) in userIndexes.enumerated() {
+            let user = items[userIndex]
+            let intervalEnd = userPosition + 1 < userIndexes.count ? userIndexes[userPosition + 1] : items.endIndex
+            let isFirst = userPosition == 0
+            let isLast = userPosition == userIndexes.count - 1
+            rows.append(.item(id: user.id))
+
+            var intervalSegments = segments.filter { segment in
+                matchesUser(
+                    segment,
+                    item: user,
+                    isFirst: isFirst,
+                    isLast: isLast,
+                    nextBoundary: nextUserBoundary(after: userIndex, in: items, nextAnchorSeq: nextAnchorSeq),
+                    turnNumber: turnNumber,
+                    orderSeq: orderSeq,
+                    claimsUnanchoredTail: claimsUnanchoredTail,
+                    turnStartedAt: turnStartedAt,
+                )
+            }
+            if isLast {
+                intervalSegments.append(contentsOf: owned.filter { segment in
+                    !intervalSegments.contains(where: { $0.segmentId == segment.segmentId })
+                })
+            }
+
+            let intervalItems = items[(userIndex + 1)..<intervalEnd]
+            let hasEarlierMessage = !intervalItems.isEmpty
+            let unanchoredAtStart = intervalSegments
+                .filter { $0.anchorSeq == nil && !($0.isLive && hasEarlierMessage) }
                 .sorted(by: TurnNarrativeSegment.readingOrder)
-            if !leftovers.isEmpty {
-                let ids = leftovers.map(\.segmentId)
-                if lastUserSlot > 0,
-                   case .narrative(let id, var existing) = rows[lastUserSlot - 1],
-                   id == "narrative-\(lastUserId)" {
-                    existing.append(contentsOf: ids)
-                    let ordered = existing.compactMap { segmentId in
-                        segments.first { $0.segmentId == segmentId }
-                    }.sorted(by: TurnNarrativeSegment.readingOrder).map(\.segmentId)
-                    rows[lastUserSlot - 1] = .narrative(id: id, segmentIds: ordered)
-                } else {
-                    rows.insert(.narrative(id: "narrative-\(lastUserId)", segmentIds: ids), at: lastUserSlot)
+            let unanchoredAtEnd = intervalSegments
+                .filter { $0.anchorSeq == nil && $0.isLive && hasEarlierMessage }
+                .sorted(by: TurnNarrativeSegment.readingOrder)
+
+            var ordered: [TurnTimelineEntry] = unanchoredAtStart.map {
+                TurnTimelineEntry(seq: nil, order: 0, content: .segment($0))
+            }
+            ordered.append(contentsOf: intervalItems.enumerated().filter { $0.element.seq == nil }.map {
+                TurnTimelineEntry(seq: nil, order: $0.offset + 1, content: .item($0.element.id))
+            })
+            var sequenced: [TurnTimelineEntry] = intervalItems.enumerated().compactMap { pair in
+                let (offset, item) = pair
+                guard let seq = item.seq else { return nil }
+                return TurnTimelineEntry(seq: seq, order: offset, content: .item(item.id))
+            }
+            sequenced.append(contentsOf: intervalSegments.compactMap { segment in
+                guard let anchorSeq = segment.anchorSeq else { return nil }
+                return TurnTimelineEntry(seq: anchorSeq, order: 0, content: .segment(segment))
+            })
+            sequenced.sort(by: TurnTimelineEntry.precedes)
+            ordered.append(contentsOf: sequenced)
+            ordered.append(contentsOf: unanchoredAtEnd.map {
+                TurnTimelineEntry(seq: nil, order: Int.max, content: .segment($0))
+            })
+
+            var pendingSegments: [TurnNarrativeSegment] = []
+            var narrativeGroupCount = 0
+            func flushSegments() {
+                let fresh = pendingSegments
+                    .filter { placed.insert($0.segmentId).inserted }
+                    .sorted(by: TurnNarrativeSegment.readingOrder)
+                pendingSegments.removeAll(keepingCapacity: true)
+                guard let first = fresh.first else { return }
+                let id = narrativeGroupCount == 0
+                    ? "narrative-\(user.id)"
+                    : "narrative-\(user.id)-\(first.segmentId)"
+                rows.append(.narrative(id: id, segmentIds: fresh.map(\.segmentId)))
+                narrativeGroupCount += 1
+            }
+            for entry in ordered {
+                switch entry.content {
+                case .segment(let segment):
+                    pendingSegments.append(segment)
+                case .item(let id):
+                    flushSegments()
+                    rows.append(.item(id: id))
                 }
             }
+            flushSegments()
         }
 
         return NarrativeTurnLayout(
             rows: rows,
             ownedSegmentIds: Set(owned.map(\.segmentId)),
         )
+    }
+
+    private struct TurnTimelineEntry {
+        enum Content {
+            case item(String)
+            case segment(TurnNarrativeSegment)
+        }
+
+        var seq: Int?
+        var order: Int
+        var content: Content
+
+        static func precedes(_ lhs: TurnTimelineEntry, _ rhs: TurnTimelineEntry) -> Bool {
+            switch (lhs.seq, rhs.seq) {
+            case let (left?, right?) where left != right:
+                return left < right
+            case (.some, nil):
+                return true
+            case (nil, .some):
+                return false
+            default:
+                switch (lhs.content, rhs.content) {
+                case (.segment, .item):
+                    return true
+                case (.item, .segment):
+                    return false
+                case (.segment(let left), .segment(let right)):
+                    return TurnNarrativeSegment.readingOrder(left, right)
+                case (.item, .item):
+                    return lhs.order < rhs.order
+                }
+            }
+        }
     }
 
     /// Segments that belong between this prompt and the next one.

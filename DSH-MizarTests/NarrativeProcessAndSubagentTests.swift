@@ -52,6 +52,40 @@ struct NarrativeProcessAndSubagentTests {
         #expect(short.hasContentBelow == false)
     }
 
+    @Test("a live process segment keeps an old turn-end toolbar hidden")
+    func liveSegmentSuppressesSettledResponseToolbar() {
+        let live = TurnNarrativeSegment(
+            segmentId: "seg-1",
+            turn: 1,
+            anchorSeq: 20,
+            phase: .running,
+            focus: "正在继续处理",
+            startedAt: 10,
+        )
+        #expect(TurnSectionPolicy.showsResponseToolbar(
+            endSeq: 15,
+            isRunning: false,
+            isEndInferred: false,
+            ownedSegments: [live],
+        ) == false)
+
+        let completed = TurnNarrativeSegment(
+            segmentId: "seg-0",
+            turn: 1,
+            anchorSeq: 10,
+            phase: .completed,
+            focus: "已完成",
+            startedAt: 1,
+            endedAt: 12,
+        )
+        #expect(TurnSectionPolicy.showsResponseToolbar(
+            endSeq: 15,
+            isRunning: false,
+            isEndInferred: false,
+            ownedSegments: [completed],
+        ))
+    }
+
     @Test("a native child is read-only")
     func nativeSubagentIsNotClickable() {
         let entries = SessionSubagentEntry.entries(

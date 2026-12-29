@@ -209,6 +209,103 @@ struct NarrativeReducerTests {
         #expect(ordered.map(\.segmentId) == ["early", "late", "open"])
     }
 
+    @Test("a live later segment does not hide an earlier assistant history message")
+    func assistantHistorySurvivesEmptyLiveStage() {
+        let visibility = NarrativeFlow.assistantContentVisibility(in: [
+            .user,
+            .segment(segment("seg-0", phase: .completed, turn: 1, anchor: 100), answerText: nil),
+            .message(id: "assistant-1", seq: 150, text: "阶段一已完成"),
+            .segment(segment("seg-1", phase: .running, turn: 1, anchor: 160), answerText: nil),
+        ])
+
+        #expect(visibility.hiddenMessageIds.isEmpty)
+        #expect(visibility.hiddenAnswerSegmentIds.isEmpty)
+    }
+
+    @Test("a live answer replaces only its paired history response")
+    func streamingStageDoesNotHideEarlierResponse() {
+        let visibility = NarrativeFlow.assistantContentVisibility(in: [
+            .user,
+            .segment(segment("seg-0", phase: .completed, turn: 1, anchor: 100), answerText: nil),
+            .message(id: "assistant-1", seq: 150, text: "阶段一已完成"),
+            .segment(segment("seg-1", phase: .running, turn: 1, anchor: 160), answerText: "正在组织最终回复"),
+            .message(id: "assistant-2", seq: 200, text: "正在组织最终回复"),
+        ])
+
+        #expect(visibility.hiddenMessageIds == ["assistant-2"])
+        #expect(visibility.hiddenAnswerSegmentIds.isEmpty)
+    }
+
+    @Test("a settled last answer deduplicates without suppressing prior stages")
+    func settledStageOnlyReplacesItsPairedHistory() {
+        let visibility = NarrativeFlow.assistantContentVisibility(in: [
+            .user,
+            .segment(segment("seg-0", phase: .completed, turn: 1, anchor: 100), answerText: nil),
+            .message(id: "assistant-1", seq: 150, text: "阶段一已完成"),
+            .segment(segment("seg-1", phase: .completed, turn: 1, anchor: 160), answerText: "最终答复"),
+            .message(id: "assistant-2", seq: 200, text: "最终答复"),
+        ])
+
+        #expect(visibility.hiddenMessageIds == ["assistant-2"])
+        #expect(visibility.hiddenAnswerSegmentIds.isEmpty)
+    }
+
+    @Test("an answer repeated before its tool anchor is hidden only in the process row")
+    func openingAnswerIsNotRepeatedBelowItsTool() {
+        let visibility = NarrativeFlow.assistantContentVisibility(in: [
+            .user,
+            .message(id: "assistant-0", seq: 110, text: "  先看一下。  "),
+            .segment(segment("seg-0", phase: .running, turn: 1, anchor: 120), answerText: "先看一下。"),
+            .message(id: "assistant-1", seq: 180, text: "接下来处理。"),
+        ])
+
+        #expect(visibility.hiddenMessageIds.isEmpty)
+        #expect(visibility.hiddenAnswerSegmentIds == ["seg-0"])
+    }
+
+    @Test("a defended truncated answer yields to its complete history response")
+    func settledTruncatedPrefixKeepsHistory() {
+        let visibility = NarrativeFlow.assistantContentVisibility(
+            in: [
+                .user,
+                .segment(segment("seg-0", phase: .completed, turn: 1, anchor: 100), answerText: "最终答"),
+                .message(id: "assistant-1", seq: 150, text: "最终答案完整"),
+            ],
+            defendedTruncatedSegmentIds: ["seg-0"],
+        )
+
+        #expect(visibility.hiddenMessageIds.isEmpty)
+        #expect(visibility.hiddenAnswerSegmentIds == ["seg-0"])
+    }
+
+    @Test("multiple history messages match the exact answer or their joined body")
+    func multipleHistoryMessagesAreMatchedPrecisely() {
+        let stage = NarrativeFlow.AssistantContentEntry.segment(
+            segment("seg-0", phase: .completed, turn: 1, anchor: 100),
+            answerText: "第二条完整答复",
+        )
+        let exactSecond = NarrativeFlow.assistantContentVisibility(in: [
+            .user,
+            stage,
+            .message(id: "assistant-1", seq: 120, text: "旧阶段消息"),
+            .message(id: "assistant-2", seq: 130, text: "第二条完整答复"),
+        ])
+        #expect(exactSecond.hiddenMessageIds == ["assistant-2"])
+        #expect(exactSecond.hiddenAnswerSegmentIds.isEmpty)
+
+        let joined = NarrativeFlow.assistantContentVisibility(in: [
+            .user,
+            .segment(
+                segment("seg-1", phase: .completed, turn: 1, anchor: 100),
+                answerText: "第一段正文\n第二段正文",
+            ),
+            .message(id: "assistant-3", seq: 120, text: "第一段正文"),
+            .message(id: "assistant-4", seq: 130, text: "第二段正文"),
+        ])
+        #expect(joined.hiddenMessageIds == ["assistant-3", "assistant-4"])
+        #expect(joined.hiddenAnswerSegmentIds.isEmpty)
+    }
+
     @Test("narratives and provenance survive the on-disk cache, and an old file still opens")
     func cacheRoundTrip() async throws {
         let directory = URL(fileURLWithPath: NSTemporaryDirectory())

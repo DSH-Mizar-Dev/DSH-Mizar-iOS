@@ -8,6 +8,20 @@
 import SwiftUI
 import MizarKit
 
+enum TurnSectionPolicy {
+    static func showsResponseToolbar(
+        endSeq: Int?,
+        isRunning: Bool,
+        isEndInferred: Bool,
+        ownedSegments: [TurnNarrativeSegment],
+    ) -> Bool {
+        endSeq != nil
+            && !isRunning
+            && !isEndInferred
+            && !ownedSegments.contains(where: \.isLive)
+    }
+}
+
 /// Which of a turn's items are its process.
 ///
 /// Kept for the layout tests that name the old fold. The screen no longer
@@ -39,7 +53,7 @@ struct TurnSection: View {
     var onAnswerTypingStarted: (String) -> Void = { _ in }
     /// Whether the live stream below the list owns this turn's body.
     ///
-    /// The stream is gone. A `true` value no longer hides the answer.
+    /// When true, historical assistant bodies stay hidden; narrative process rows remain visible.
     var suppressBody = false
     /// The process text the relay delivered for this turn, when it has some.
     var stashProcess: StashedReplay?
@@ -106,8 +120,8 @@ struct TurnSection: View {
                         onTypingStarted: { onAnswerTypingStarted(item.id) },
                     )
                     .transition(.rise(distance: 14, blur: 6))
-                case .narrative(let segments):
-                    column(segments)
+                case .narrative(let segments, let answers):
+                    column(segments, answers: answers)
                 }
             }
             DeliveredFilesRow(turn: turn, sessionId: sessionId)
@@ -146,7 +160,7 @@ struct TurnSection: View {
     private struct LayoutRow: Identifiable {
         enum Kind {
             case item(ConversationItem, assistant: Bool)
-            case narrative([TurnNarrativeSegment])
+            case narrative([TurnNarrativeSegment], answers: [String: NarrativeAnswerState])
         }
 
         var id: String
@@ -185,15 +199,43 @@ struct TurnSection: View {
         let items = foldedItems
         let plan = layoutPlan(for: items)
         let byId = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var entries: [NarrativeFlow.AssistantContentEntry] = []
+        for row in plan.rows {
+            switch row {
+            case .item(let id):
+                guard let item = byId[id] else { continue }
+                if isUser(item) {
+                    entries.append(.user)
+                } else if case .message(_, .assistant, let text, _) = item {
+                    entries.append(.message(id: id, seq: item.seq, text: text))
+                }
+            case .narrative(_, let segmentIds):
+                for id in segmentIds {
+                    guard let segment = narrative.segments.first(where: { $0.segmentId == id }) else { continue }
+                    entries.append(.segment(segment, answerText: narrative.answers[id]?.text))
+                }
+            }
+        }
+        let defendedTruncatedSegmentIds = Set(narrative.segments.compactMap { segment -> String? in
+            guard plan.ownedSegmentIds.contains(segment.segmentId),
+                  turn.endSeq != nil,
+                  !turn.isRunning,
+                  !turn.isEndInferred,
+                  !segment.isLive
+            else { return nil }
+            return segment.segmentId
+        })
+        let visibility = NarrativeFlow.assistantContentVisibility(
+            in: entries,
+            defendedTruncatedSegmentIds: defendedTruncatedSegmentIds,
+        )
         var rows: [LayoutRow] = []
         for row in plan.rows {
             switch row {
             case .item(let id):
                 guard let item = byId[id] else { continue }
                 if isAssistant(item) {
-                    // Every segment of this turn counts, including one that the
-                    // seq window missed and the layout put back under the prompt.
-                    if showsHistoryAnswer(rendered: plan.ownedSegmentIds) {
+                    if !suppressBody, !visibility.hiddenMessageIds.contains(id) {
                         rows.append(LayoutRow(id: item.id, kind: .item(item, assistant: true)))
                     }
                 } else {
@@ -204,7 +246,11 @@ struct TurnSection: View {
                     narrative.segments.first { $0.segmentId == segmentId }
                 }
                 if !drawn.isEmpty {
-                    rows.append(LayoutRow(id: id, kind: .narrative(drawn)))
+                    let answers = answersHidingDuplicates(
+                        in: drawn,
+                        hiddenSegmentIds: visibility.hiddenAnswerSegmentIds,
+                    )
+                    rows.append(LayoutRow(id: id, kind: .narrative(drawn, answers: answers)))
                 }
             }
         }
@@ -212,37 +258,16 @@ struct TurnSection: View {
         return rows
     }
 
-    private func column(_ segments: [TurnNarrativeSegment]) -> some View {
+    private func column(
+        _ segments: [TurnNarrativeSegment],
+        answers: [String: NarrativeAnswerState],
+    ) -> some View {
         NarrativeSegmentColumn(
             segments: segments,
-            answers: answersHidingTruncatedPrefixes(in: segments),
+            answers: answers,
             offline: offline,
             onTapDelegation: onTapDelegation,
         )
-    }
-
-    /// History text stays when this turn has no narrative answer to replace it.
-    ///
-    /// A live segment with an empty answer hides the assistant line, so a
-    /// half-written monologue is not drawn as the reply. Once the narrative
-    /// answer has text, that view is the reply and the history line would
-    /// only repeat it. A settled turn keeps the history line when that text
-    /// is only a truncated prefix of the persisted reply.
-    private func showsHistoryAnswer(rendered: Set<String>) -> Bool {
-        guard !suppressBody else { return false }
-        let owned = narrative.segments.filter { rendered.contains($0.segmentId) }
-        guard !owned.isEmpty else { return true }
-        let streamingEmpty = owned.contains { segment in
-            let text = narrative.answers[segment.segmentId]?.text ?? ""
-            return segment.isLive && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
-        if streamingEmpty { return false }
-        let coversHistory = owned.contains { segment in
-            let text = narrative.answers[segment.segmentId]?.text ?? ""
-            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-            return !narrativeAnswerIsTruncatedPrefix(text)
-        }
-        return !coversHistory
     }
 
     /// The newest non-empty assistant message persisted on this turn.
@@ -266,33 +291,26 @@ struct TurnSection: View {
         return narrative.segments.filter { ids.contains($0.segmentId) }
     }
 
-    /// The turn has finished and none of its process rows are still live.
-    private var defendsTruncatedNarrativeAnswer: Bool {
-        guard turn.endSeq != nil, !turn.isRunning else { return false }
-        return !turnOwnedSegments.contains(where: \.isLive)
-    }
-
-    private func narrativeAnswerIsTruncatedPrefix(_ text: String) -> Bool {
-        guard defendsTruncatedNarrativeAnswer, let history = latestHistoryAssistantText else { return false }
-        return NarrativeFlow.isTruncatedPrefix(text, of: history)
-    }
-
-    /// Drops a mid-stream narrative prefix so the settled history line is the reply.
-    private func answersHidingTruncatedPrefixes(
+    /// Applies per-entry history/answer deduplication to the rendered process rows.
+    private func answersHidingDuplicates(
         in segments: [TurnNarrativeSegment],
+        hiddenSegmentIds: Set<String>,
     ) -> [String: NarrativeAnswerState] {
-        guard defendsTruncatedNarrativeAnswer else { return narrative.answers }
         var answers = narrative.answers
         for segment in segments {
-            guard let text = answers[segment.segmentId]?.text,
-                  narrativeAnswerIsTruncatedPrefix(text) else { continue }
+            guard hiddenSegmentIds.contains(segment.segmentId) else { continue }
             answers[segment.segmentId] = nil
         }
         return answers
     }
 
     @ViewBuilder private var toolbar: some View {
-        if turn.endSeq != nil, !turn.isRunning, !turn.isEndInferred,
+        if TurnSectionPolicy.showsResponseToolbar(
+            endSeq: turn.endSeq,
+            isRunning: turn.isRunning,
+            isEndInferred: turn.isEndInferred,
+            ownedSegments: turnOwnedSegments,
+        ),
            let response = settledResponse {
             TurnResponseToolbar(
                 turn: turn,
@@ -310,7 +328,10 @@ struct TurnSection: View {
         if let segment = owned.last(where: { segment in
             guard let answer = narrative.answers[segment.segmentId], answer.final else { return false }
             guard !answer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-            return !narrativeAnswerIsTruncatedPrefix(answer.text)
+            guard turn.endSeq != nil, !turn.isRunning, !turn.isEndInferred, !segment.isLive,
+                  let history = latestHistoryAssistantText
+            else { return true }
+            return !NarrativeFlow.isTruncatedPrefix(answer.text, of: history)
         }),
            let answer = narrative.answers[segment.segmentId] {
             let at = segment.endedAt.map { Date(timeIntervalSince1970: Double($0) / 1000) } ?? turn.endedAt ?? Date()
