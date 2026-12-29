@@ -45,7 +45,7 @@ enum AgentEngine: String, CaseIterable, Sendable, Identifiable {
         case .codex: return "Codex"
         case .opencode: return "OpenCode"
         case .grok: return "Grok"
-        case .antigravity: return "Antigravity CLI"
+        case .antigravity: return "Antigravity"
         }
     }
 
@@ -63,7 +63,7 @@ enum AgentEngine: String, CaseIterable, Sendable, Identifiable {
         case .grok:
             String(localized: "Grok Build conversations on this computer")
         case .antigravity:
-            String(localized: "Antigravity CLI conversations on this computer")
+            String(localized: "Antigravity conversations on this computer")
         }
     }
 
@@ -78,7 +78,7 @@ enum AgentEngine: String, CaseIterable, Sendable, Identifiable {
         case .codex: return "Codex"
         case .opencode: return "OpenCode"
         case .grok: return "Grok"
-        case .antigravity: return "AGY CLI"
+        case .antigravity: return "AGY"
         }
     }
 
@@ -129,7 +129,7 @@ struct AgentTarget: Hashable, Identifiable, Sendable {
         case (.codex, nil): return "Codex"
         case (.opencode, _): return "OpenCode"
         case (.grok, _): return "Grok"
-        case (.antigravity, _): return "Antigravity CLI"
+        case (.antigravity, _): return "Antigravity"
         }
     }
 
@@ -155,7 +155,7 @@ struct AgentTarget: Hashable, Identifiable, Sendable {
         case (.grok, _):
             return String(localized: "Grok Build conversations on this computer")
         case (.antigravity, _):
-            return String(localized: "Antigravity CLI conversations on this computer")
+            return String(localized: "Antigravity conversations on this computer")
         }
     }
 
@@ -182,7 +182,7 @@ struct AgentTarget: Hashable, Identifiable, Sendable {
         case (.codex, nil): return "Codex"
         case (.opencode, _): return "OpenCode"
         case (.grok, _): return "Grok"
-        case (.antigravity, _): return "AGY CLI"
+        case (.antigravity, _): return "AGY"
         }
     }
 

@@ -3,7 +3,7 @@
 //  DSH-MizarTests
 //
 //  The phone's Agent picker has eight destinations: DSH, CC GUI, CC CLI,
-//  Codex GUI, Codex CLI, OpenCode, Grok and Antigravity CLI. The host scopes
+//  Codex GUI, Codex CLI, OpenCode, Grok and Antigravity. The host scopes
 //  by engine, so the GUI/CLI bit is the phone's own filter over
 //  `SessionRow.source`.
 //
@@ -18,7 +18,7 @@ struct AgentTargetTests {
     @Test func thePickerHasEightDestinationsInOrder() {
         #expect(AgentTarget.all.map(\.title) == [
             "DSH", "CC GUI", "CC CLI", "Codex GUI", "Codex CLI", "OpenCode", "Grok",
-            "Antigravity CLI",
+            "Antigravity",
         ])
         #expect(AgentTarget.all.map(\.id) == [
             "dsh", "claude-gui", "claude-cli", "codex-gui", "codex-cli", "opencode", "grok",
@@ -51,9 +51,9 @@ struct AgentTargetTests {
         #expect(AgentEngine.grok.wireName == "grok")
         #expect(!AgentEngine.antigravity.hasSurfaces)
         #expect(AgentEngine.antigravity.wireName == "antigravity")
-        #expect(AgentEngine.antigravity.title == "Antigravity CLI")
-        #expect(AgentEngine.antigravity.shortTitle == "AGY CLI")
-        #expect(AgentTarget(engine: .antigravity, surface: nil).shortTitle == "AGY CLI")
+        #expect(AgentEngine.antigravity.title == "Antigravity")
+        #expect(AgentEngine.antigravity.shortTitle == "AGY")
+        #expect(AgentTarget(engine: .antigravity, surface: nil).shortTitle == "AGY")
         let session = SessionRow(
             sessionId: "opencode:s1", updatedAt: 1, running: false, blank: false,
             agentAvailable: true, cwd: "/tmp",
@@ -71,7 +71,7 @@ struct AgentTargetTests {
         #expect(opencode.experimentalTitle.hasPrefix("OpenCode"))
         #expect(opencode.experimentalTitle.contains(opencode.experimentalSuffix))
         let antigravity = AgentTarget(engine: .antigravity, surface: nil)
-        #expect(antigravity.experimentalTitle.hasPrefix("Antigravity CLI"))
+        #expect(antigravity.experimentalTitle.hasPrefix("Antigravity"))
         #expect(antigravity.experimentalTitle.contains(antigravity.experimentalSuffix))
     }
 

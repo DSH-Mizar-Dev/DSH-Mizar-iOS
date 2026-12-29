@@ -3,7 +3,7 @@
 //  DSH-Mizar
 //
 //  The eight destinations a computer can open: DSH, CC GUI, CC CLI, Codex GUI,
-//  Codex CLI, OpenCode, Grok and Antigravity CLI. The wire token is still
+//  Codex CLI, OpenCode, Grok and Antigravity. The wire token is still
 //  scoped by engine, so GUI and CLI share a connection; the surface is a
 //  phone-side filter over `SessionRow.source`.
 //

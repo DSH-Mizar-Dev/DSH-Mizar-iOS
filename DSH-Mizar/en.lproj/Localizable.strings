@@ -1587,7 +1587,7 @@
 "Wrap lines" = "Wrap lines";
 "Disable line wrapping" = "Disable line wrapping";
 "Could not load workspace changes" = "Could not load workspace changes";
-"Antigravity CLI conversations on this computer" = "Antigravity CLI conversations on this computer";
+"Antigravity conversations on this computer" = "Antigravity conversations on this computer";
 
 /* Conversation narrative */
 "Understanding your request…" = "Understanding your request…";
