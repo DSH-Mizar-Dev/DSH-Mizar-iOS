@@ -641,6 +641,23 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func sessionCall(method: String, sessionId: String) throws  -> String
     
     /**
+     * The `session.operation.status` object.
+     *
+     * A session id wins. With no session id, the engine id is used. Both empty
+     * returns an empty string, which the shell treats as "do not send".
+     */
+    func sessionOperationStatusJson(operationId: String, sessionId: String, engineId: String)  -> String
+    
+    /**
+     * The `session.settings.apply` object. A missing model or permission is JSON null.
+     *
+     * `expected_revision` stays a string. Hosts use opaque decimals wider than `i64`.
+     * `reasoning_effort` is null unless `include_effort` is set, and an empty effort
+     * is still sent when that flag is set.
+     */
+    func sessionSettingsApplyJson(fields: SettingsApply)  -> String
+    
+    /**
      * Wire code of the session's state, or `-1` when the host has not said.
      */
     func sessionStateCode(sessionId: String)  -> Int16
@@ -978,6 +995,37 @@ open func sessionCall(method: String, sessionId: String)throws  -> String  {
 }
     
     /**
+     * The `session.operation.status` object.
+     *
+     * A session id wins. With no session id, the engine id is used. Both empty
+     * returns an empty string, which the shell treats as "do not send".
+     */
+open func sessionOperationStatusJson(operationId: String, sessionId: String, engineId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_session_operation_status_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(operationId),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(engineId),$0
+    )
+})
+}
+    
+    /**
+     * The `session.settings.apply` object. A missing model or permission is JSON null.
+     *
+     * `expected_revision` stays a string. Hosts use opaque decimals wider than `i64`.
+     * `reasoning_effort` is null unless `include_effort` is set, and an empty effort
+     * is still sent when that flag is set.
+     */
+open func sessionSettingsApplyJson(fields: SettingsApply) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_session_settings_apply_json(self.uniffiClonePointer(),
+        FfiConverterTypeSettingsApply_lower(fields),$0
+    )
+})
+}
+    
+    /**
      * Wire code of the session's state, or `-1` when the host has not said.
      */
 open func sessionStateCode(sessionId: String) -> Int16  {
@@ -1221,6 +1269,205 @@ public func FfiConverterTypeHeaderPair_lift(_ buf: RustBuffer) throws -> HeaderP
 #endif
 public func FfiConverterTypeHeaderPair_lower(_ value: HeaderPair) -> RustBuffer {
     return FfiConverterTypeHeaderPair.lower(value)
+}
+
+
+/**
+ * Fields for one `session.settings.apply` object.
+ *
+ * `expected_revision` is an opaque decimal string. It is not parsed as a number.
+ */
+public struct SettingsApply {
+    /**
+     * Client operation id.
+     */
+    public var operationId: String
+    /**
+     * Session id.
+     */
+    public var sessionId: String
+    /**
+     * Host revision the edit was based on.
+     */
+    public var expectedRevision: String
+    /**
+     * Provider id. Ignored unless `include_model` is set.
+     */
+    public var provider: String
+    /**
+     * Model id. Ignored unless `include_model` is set.
+     */
+    public var model: String
+    /**
+     * Reasoning effort. Ignored unless `include_effort` is set.
+     */
+    public var effort: String
+    /**
+     * When false, `configuration.model` is null.
+     */
+    public var includeModel: Bool
+    /**
+     * When false, `reasoningEffort` is null.
+     */
+    public var includeEffort: Bool
+    /**
+     * Permission preset. Ignored unless `include_permission` is set.
+     */
+    public var permissionPreset: String
+    /**
+     * When false, `permissionPreset` is null.
+     */
+    public var includePermission: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Client operation id.
+         */operationId: String, 
+        /**
+         * Session id.
+         */sessionId: String, 
+        /**
+         * Host revision the edit was based on.
+         */expectedRevision: String, 
+        /**
+         * Provider id. Ignored unless `include_model` is set.
+         */provider: String, 
+        /**
+         * Model id. Ignored unless `include_model` is set.
+         */model: String, 
+        /**
+         * Reasoning effort. Ignored unless `include_effort` is set.
+         */effort: String, 
+        /**
+         * When false, `configuration.model` is null.
+         */includeModel: Bool, 
+        /**
+         * When false, `reasoningEffort` is null.
+         */includeEffort: Bool, 
+        /**
+         * Permission preset. Ignored unless `include_permission` is set.
+         */permissionPreset: String, 
+        /**
+         * When false, `permissionPreset` is null.
+         */includePermission: Bool) {
+        self.operationId = operationId
+        self.sessionId = sessionId
+        self.expectedRevision = expectedRevision
+        self.provider = provider
+        self.model = model
+        self.effort = effort
+        self.includeModel = includeModel
+        self.includeEffort = includeEffort
+        self.permissionPreset = permissionPreset
+        self.includePermission = includePermission
+    }
+}
+
+#if compiler(>=6)
+extension SettingsApply: Sendable {}
+#endif
+
+
+extension SettingsApply: Equatable, Hashable {
+    public static func ==(lhs: SettingsApply, rhs: SettingsApply) -> Bool {
+        if lhs.operationId != rhs.operationId {
+            return false
+        }
+        if lhs.sessionId != rhs.sessionId {
+            return false
+        }
+        if lhs.expectedRevision != rhs.expectedRevision {
+            return false
+        }
+        if lhs.provider != rhs.provider {
+            return false
+        }
+        if lhs.model != rhs.model {
+            return false
+        }
+        if lhs.effort != rhs.effort {
+            return false
+        }
+        if lhs.includeModel != rhs.includeModel {
+            return false
+        }
+        if lhs.includeEffort != rhs.includeEffort {
+            return false
+        }
+        if lhs.permissionPreset != rhs.permissionPreset {
+            return false
+        }
+        if lhs.includePermission != rhs.includePermission {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(operationId)
+        hasher.combine(sessionId)
+        hasher.combine(expectedRevision)
+        hasher.combine(provider)
+        hasher.combine(model)
+        hasher.combine(effort)
+        hasher.combine(includeModel)
+        hasher.combine(includeEffort)
+        hasher.combine(permissionPreset)
+        hasher.combine(includePermission)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSettingsApply: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SettingsApply {
+        return
+            try SettingsApply(
+                operationId: FfiConverterString.read(from: &buf), 
+                sessionId: FfiConverterString.read(from: &buf), 
+                expectedRevision: FfiConverterString.read(from: &buf), 
+                provider: FfiConverterString.read(from: &buf), 
+                model: FfiConverterString.read(from: &buf), 
+                effort: FfiConverterString.read(from: &buf), 
+                includeModel: FfiConverterBool.read(from: &buf), 
+                includeEffort: FfiConverterBool.read(from: &buf), 
+                permissionPreset: FfiConverterString.read(from: &buf), 
+                includePermission: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SettingsApply, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.operationId, into: &buf)
+        FfiConverterString.write(value.sessionId, into: &buf)
+        FfiConverterString.write(value.expectedRevision, into: &buf)
+        FfiConverterString.write(value.provider, into: &buf)
+        FfiConverterString.write(value.model, into: &buf)
+        FfiConverterString.write(value.effort, into: &buf)
+        FfiConverterBool.write(value.includeModel, into: &buf)
+        FfiConverterBool.write(value.includeEffort, into: &buf)
+        FfiConverterString.write(value.permissionPreset, into: &buf)
+        FfiConverterBool.write(value.includePermission, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSettingsApply_lift(_ buf: RustBuffer) throws -> SettingsApply {
+    return try FfiConverterTypeSettingsApply.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSettingsApply_lower(_ value: SettingsApply) -> RustBuffer {
+    return FfiConverterTypeSettingsApply.lower(value)
 }
 
 // Note that we don't yet support `indirect` for enums.
@@ -2351,6 +2598,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_session_call() != 10599) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_session_operation_status_json() != 5441) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_session_settings_apply_json() != 53298) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_session_state_code() != 41759) {

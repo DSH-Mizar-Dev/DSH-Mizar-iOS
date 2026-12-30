@@ -1332,25 +1332,20 @@ final class SessionSettingsController {
         expectedRevision: String,
         configuration: SessionTurnConfiguration,
     ) throws -> JSONValue {
-        let model: JSONValue
-        if let selection = configuration.model {
-            model = .object([
-                "provider": .string(selection.provider),
-                "model": .string(selection.model),
-                "reasoningEffort": selection.reasoningEffort.map(JSONValue.string) ?? .null,
-            ])
-        } else {
-            model = .null
-        }
-        return .object([
-            "operationId": .string(operationID.rawValue),
-            "sessionId": .string(scope.sessionId),
-            "expectedRevision": .string(expectedRevision),
-            "configuration": .object([
-                "model": model,
-                "permissionPreset": configuration.permissionPreset.map(JSONValue.string) ?? .null,
-            ]),
-        ])
+        let selection = configuration.model
+        let json = CoreHandle().sessionSettingsApplyJson(fields: SettingsApply(
+            operationId: operationID.rawValue,
+            sessionId: scope.sessionId,
+            expectedRevision: expectedRevision,
+            provider: selection?.provider ?? "",
+            model: selection?.model ?? "",
+            effort: selection?.reasoningEffort ?? "",
+            includeModel: selection != nil,
+            includeEffort: selection?.reasoningEffort != nil,
+            permissionPreset: configuration.permissionPreset ?? "",
+            includePermission: configuration.permissionPreset != nil,
+        ))
+        return try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
     }
 
     static func operationStatusPayload(
@@ -1358,16 +1353,13 @@ final class SessionSettingsController {
         sessionId: String?,
         engineId: String?,
     ) -> JSONValue? {
-        var fields: [String: JSONValue] = [
-            "operationId": .string(operationID.rawValue),
-        ]
-        if let sessionId {
-            fields["sessionId"] = .string(sessionId)
-        } else {
-            guard let engineId, !engineId.isEmpty else { return nil }
-            fields["engineId"] = .string(engineId)
-        }
-        return .object(fields)
+        let json = CoreHandle().sessionOperationStatusJson(
+            operationId: operationID.rawValue,
+            sessionId: sessionId ?? "",
+            engineId: engineId ?? "",
+        )
+        guard !json.isEmpty else { return nil }
+        return try? JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
     }
 
     private func expectedRevision(
