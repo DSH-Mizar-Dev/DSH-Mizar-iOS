@@ -25,6 +25,15 @@ protocol HostLink: AnyObject, MizarCalling, LinkWatchdogCoordinator.Connection {
         requestId: String,
         mode: String,
     ) async throws -> PromptResult
+    func cancelSession(_ sessionId: String) async throws
+    func archiveSession(_ sessionId: String) async throws
+}
+
+/// The host's answer to `session.archive`. The flag is decoded and then ignored:
+/// a refusal arrives as an error frame, and `archived: false` on an ok frame is
+/// still an answer the screen already treats as success.
+struct HostArchiveAck: Decodable, Sendable {
+    let archived: Bool
 }
 
 extension HostLink {
@@ -71,6 +80,22 @@ extension HostLink {
             fields["mode"] = .string(mode)
         }
         return try await call("session.prompt", payload: .object(fields), as: PromptResult.self)
+    }
+
+    func cancelSession(_ sessionId: String) async throws {
+        _ = try await call(
+            "session.cancel",
+            payload: .object(["sessionId": .string(sessionId)]),
+            as: AcceptanceResult.self,
+        )
+    }
+
+    func archiveSession(_ sessionId: String) async throws {
+        _ = try await call(
+            "session.archive",
+            payload: .object(["sessionId": .string(sessionId)]),
+            as: HostArchiveAck.self,
+        )
     }
 }
 

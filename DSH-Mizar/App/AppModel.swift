@@ -4555,13 +4555,7 @@ final class AppModel {
     private func stopLocalTurns() async {
         guard let connection, isLocalAgentMode else { return }
         for row in sessions where row.running {
-            let payload = JSONValue.object(["sessionId": .string(row.sessionId)])
-            _ = try? await loggedCall(
-                "session.cancel",
-                payload: payload,
-                on: connection,
-                as: AcceptanceResult.self,
-            )
+            await loggedCancel(row.sessionId, on: connection)
         }
     }
 
@@ -8101,8 +8095,23 @@ final class AppModel {
     /// Ask the host to stop the current turn.
     func cancelTurn(sessionId: String) async {
         guard let connection else { return }
+        await loggedCancel(sessionId, on: connection)
+    }
+
+    /// Stop one turn and write the call into the activity log.
+    private func loggedCancel(_ sessionId: String, on connection: any HostLink) async {
         let payload = JSONValue.object(["sessionId": .string(sessionId)])
-        _ = try? await loggedCall("session.cancel", payload: payload, on: connection, as: AcceptanceResult.self)
+        let started = ContinuousClock.now
+        do {
+            try await connection.cancelSession(sessionId)
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("session.cancel", payload: payload, since: started, error: nil)
+        } catch {
+            logRequest("session.cancel", payload: payload, since: started, error: error)
+        }
     }
 
     // MARK: - Full-detail activity (unlocked accounts)
@@ -8512,11 +8521,6 @@ final class AppModel {
         return result
     }
 
-    /// The host's answer to `session.archive`.
-    private struct ArchiveSessionResult: Decodable, Sendable {
-        let archived: Bool
-    }
-
     /// Archive a session on the computer, and take it off this phone's list.
     ///
     /// Non-destructive on the host: the plugin archives without stopping work,
@@ -8539,14 +8543,16 @@ final class AppModel {
             return false
         }
         let payload = JSONValue.object(["sessionId": .string(sessionId)])
+        let started = ContinuousClock.now
         do {
-            _ = try await loggedCall(
-                "session.archive",
-                payload: payload,
-                on: connection,
-                as: ArchiveSessionResult.self,
-            )
+            try await connection.archiveSession(sessionId)
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("session.archive", payload: payload, since: started, error: nil)
         } catch {
+            logRequest("session.archive", payload: payload, since: started, error: error)
             let message = Self.describe(error, authority: host?.authority ?? host?.baseURL)
             lastError = message.isEmpty ? String(localized: "The session was not archived.") : message
             log.add(.request, "archive refused for \(sessionId)")

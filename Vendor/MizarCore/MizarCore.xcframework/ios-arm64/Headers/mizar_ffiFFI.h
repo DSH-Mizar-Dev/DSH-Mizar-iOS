@@ -267,9 +267,19 @@ void*_Nonnull uniffi_mizar_ffi_fn_constructor_corehandle_new(RustCallStatus *_No
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_ARCHIVE_SESSION
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_ARCHIVE_SESSION
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_archive_session(void*_Nonnull ptr, RustBuffer session_id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_BEGIN_CALL
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_BEGIN_CALL
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_begin_call(void*_Nonnull ptr, RustBuffer method, RustBuffer payload_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CANCEL_TURN
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CANCEL_TURN
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_cancel_turn(void*_Nonnull ptr, RustBuffer session_id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CLOSE_LINK
@@ -315,6 +325,11 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_recorded(void*_Nonnull ptr, Rus
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SEND_PROMPT
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SEND_PROMPT
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_send_prompt(void*_Nonnull ptr, RustBuffer session_id, RustBuffer text, RustBuffer request_id, RustBuffer mode, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SESSION_CALL
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SESSION_CALL
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_session_call(void*_Nonnull ptr, RustBuffer method, RustBuffer session_id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SESSION_STATE_CODE
@@ -627,9 +642,21 @@ void ffi_mizar_ffi_rust_future_free_void(uint64_t handle
 void ffi_mizar_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_ARCHIVE_SESSION
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_ARCHIVE_SESSION
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_archive_session(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_BEGIN_CALL
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_BEGIN_CALL
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_begin_call(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_CANCEL_TURN
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_CANCEL_TURN
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_cancel_turn(void
     
 );
 #endif
@@ -684,6 +711,12 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_recorded(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SEND_PROMPT
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SEND_PROMPT
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_send_prompt(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SESSION_CALL
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SESSION_CALL
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_session_call(void
     
 );
 #endif

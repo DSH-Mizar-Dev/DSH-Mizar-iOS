@@ -263,6 +263,33 @@ actor MizarCoreLink: HostLink {
         return try value.decoded(as: PromptResult.self)
     }
 
+    func cancelSession(_ sessionId: String) async throws {
+        try await sessionCall(coreCall: { try core.cancelTurn(sessionId: sessionId) }, method: "session.cancel", as: AcceptanceResult.self)
+    }
+
+    func archiveSession(_ sessionId: String) async throws {
+        try await sessionCall(coreCall: { try core.archiveSession(sessionId: sessionId) }, method: "session.archive", as: HostArchiveAck.self)
+    }
+
+    private func sessionCall<Result: Decodable & Sendable>(
+        coreCall: () throws -> String,
+        method: String,
+        as type: Result.Type,
+    ) async throws {
+        let id: String
+        do {
+            id = try coreCall()
+        } catch let error as FfiError {
+            throw map(error)
+        }
+        let json = try await waitForCall(id)
+        guard json != "null" else {
+            throw MizarError(code: "EMPTY_RESULT", message: "\(method) answered without a result")
+        }
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        _ = try value.decoded(as: Result.self)
+    }
+
     private func callJSON(method: String, payload: JSONValue?) async throws -> String {
         let id = try begin(method, payload: payload)
         try await applyPending()

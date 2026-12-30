@@ -521,11 +521,21 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 public protocol CoreHandleProtocol: AnyObject, Sendable {
     
     /**
+     * Queue `session.archive`. The host refuses a session whose turn is running.
+     */
+    func archiveSession(sessionId: String) throws  -> String
+    
+    /**
      * Send one request on the open link. The shell transmits the queued frame.
      *
      * An empty `payload_json` omits the payload. Any other text must be JSON.
      */
     func beginCall(method: String, payloadJson: String) throws  -> String
+    
+    /**
+     * Queue `session.cancel` for the running turn.
+     */
+    func cancelTurn(sessionId: String) throws  -> String
     
     /**
      * Close the socket and fail calls that are still open.
@@ -575,6 +585,8 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * request id is refused. A link without a welcome is not open.
      */
     func sendPrompt(sessionId: String, text: String, requestId: String, mode: String) throws  -> String
+    
+    func sessionCall(method: String, sessionId: String) throws  -> String
     
     /**
      * Wire code of the session's state, or `-1` when the host has not said.
@@ -675,6 +687,17 @@ public convenience init() {
 
     
     /**
+     * Queue `session.archive`. The host refuses a session whose turn is running.
+     */
+open func archiveSession(sessionId: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_archive_session(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
      * Send one request on the open link. The shell transmits the queued frame.
      *
      * An empty `payload_json` omits the payload. Any other text must be JSON.
@@ -684,6 +707,17 @@ open func beginCall(method: String, payloadJson: String)throws  -> String  {
     uniffi_mizar_ffi_fn_method_corehandle_begin_call(self.uniffiClonePointer(),
         FfiConverterString.lower(method),
         FfiConverterString.lower(payloadJson),$0
+    )
+})
+}
+    
+    /**
+     * Queue `session.cancel` for the running turn.
+     */
+open func cancelTurn(sessionId: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_cancel_turn(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
     )
 })
 }
@@ -783,6 +817,15 @@ open func sendPrompt(sessionId: String, text: String, requestId: String, mode: S
         FfiConverterString.lower(text),
         FfiConverterString.lower(requestId),
         FfiConverterString.lower(mode),$0
+    )
+})
+}
+    
+open func sessionCall(method: String, sessionId: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_session_call(self.uniffiClonePointer(),
+        FfiConverterString.lower(method),
+        FfiConverterString.lower(sessionId),$0
     )
 })
 }
@@ -2068,7 +2111,13 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_archive_session() != 25005) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_begin_call() != 59791) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_cancel_turn() != 20039) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_close_link() != 27221) {
@@ -2096,6 +2145,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_send_prompt() != 25054) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_session_call() != 10599) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_session_state_code() != 41759) {
