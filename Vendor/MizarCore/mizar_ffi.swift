@@ -432,6 +432,22 @@ fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterInt64: FfiConverterPrimitive {
+    typealias FfiType = Int64
+    typealias SwiftType = Int64
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Int64 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: Int64, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterBool : FfiConverter {
     typealias FfiType = Int8
     typealias SwiftType = Bool
@@ -561,6 +577,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func closeReason()  -> String
     
     /**
+     * Queue `session.create` for a working directory. An empty directory is sent.
+     */
+    func createSession(cwd: String) throws  -> String
+    
+    /**
      * Apply one command. Snapshot commands enter the mailbox at the core clock.
      */
     func dispatch(command: Command) throws 
@@ -574,6 +595,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Snapshots that never reached the shell.
      */
     func droppedSnapshots()  -> UInt64
+    
+    /**
+     * Queue `session.fork` at an inclusive log boundary. An empty session id is refused.
+     */
+    func forkSession(sessionId: String, atSeq: Int64) throws  -> String
     
     /**
      * Subscribe to host events. Zero means there is no link.
@@ -790,6 +816,17 @@ open func closeReason() -> String  {
 }
     
     /**
+     * Queue `session.create` for a working directory. An empty directory is sent.
+     */
+open func createSession(cwd: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_create_session(self.uniffiClonePointer(),
+        FfiConverterString.lower(cwd),$0
+    )
+})
+}
+    
+    /**
      * Apply one command. Snapshot commands enter the mailbox at the core clock.
      */
 open func dispatch(command: Command)throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
@@ -816,6 +853,18 @@ open func drainStateFrames(sessionId: String) -> [Data]  {
 open func droppedSnapshots() -> UInt64  {
     return try!  FfiConverterUInt64.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_dropped_snapshots(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Queue `session.fork` at an inclusive log boundary. An empty session id is refused.
+     */
+open func forkSession(sessionId: String, atSeq: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_fork_session(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterInt64.lower(atSeq),$0
     )
 })
 }
@@ -2198,6 +2247,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_close_reason() != 8751) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_create_session() != 44172) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_dispatch() != 59521) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -2205,6 +2257,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_dropped_snapshots() != 6243) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_fork_session() != 13827) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_open_events() != 55475) {

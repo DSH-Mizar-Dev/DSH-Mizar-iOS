@@ -7812,8 +7812,14 @@ final class AppModel {
         // then add the new session locally if the host has not listed it yet.
         let beforeSessions = hostSessions
         let beforeWorkspaces = workspaces
+        let started = ContinuousClock.now
         do {
-            let result = try await loggedCall("session.create", payload: payload, on: connection, as: CreateSessionResult.self)
+            let result = try await connection.createSession(cwd: cwd)
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("session.create", payload: payload, since: started, error: nil)
             await refreshSessions()
             if select { selectedSessionId = result.sessionId }
             adoptCreatedSession(
@@ -7825,6 +7831,7 @@ final class AppModel {
             await persistIndex()
             return result.sessionId
         } catch {
+            logRequest("session.create", payload: payload, since: started, error: error)
             phase = .failed(Self.describe(error, authority: host?.authority))
             return nil
         }
@@ -7884,8 +7891,19 @@ final class AppModel {
             "sessionId": .string(sessionId),
             "atSeq": .integer(Int64(atSeq)),
         ])
-        struct ForkResult: Decodable, Sendable { let sessionId: String }
-        let result = try await loggedCall("session.fork", payload: payload, on: connection, as: ForkResult.self)
+        let started = ContinuousClock.now
+        let result: HostForkResult
+        do {
+            result = try await connection.forkSession(sessionId: sessionId, atSeq: Int64(atSeq))
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("session.fork", payload: payload, since: started, error: nil)
+        } catch {
+            logRequest("session.fork", payload: payload, since: started, error: error)
+            throw error
+        }
         guard !Task.isCancelled, connectionEpoch == epoch, host?.hostId == hostId,
               selectionGeneration == navigation, selectedSessionId == sessionId else { return }
         await refreshSessions()

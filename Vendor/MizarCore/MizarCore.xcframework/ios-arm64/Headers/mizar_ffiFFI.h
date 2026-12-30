@@ -302,6 +302,11 @@ void uniffi_mizar_ffi_fn_method_corehandle_close_link(void*_Nonnull ptr, RustCal
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_close_reason(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CREATE_SESSION
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CREATE_SESSION
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_create_session(void*_Nonnull ptr, RustBuffer cwd, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_DISPATCH
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_DISPATCH
 void uniffi_mizar_ffi_fn_method_corehandle_dispatch(void*_Nonnull ptr, RustBuffer command, RustCallStatus *_Nonnull out_status
@@ -315,6 +320,11 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_drain_state_frames(void*_Nonnul
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_DROPPED_SNAPSHOTS
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_DROPPED_SNAPSHOTS
 uint64_t uniffi_mizar_ffi_fn_method_corehandle_dropped_snapshots(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_FORK_SESSION
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_FORK_SESSION
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_fork_session(void*_Nonnull ptr, RustBuffer session_id, int64_t at_seq, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_OPEN_EVENTS
@@ -699,6 +709,12 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_close_reason(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_CREATE_SESSION
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_CREATE_SESSION
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_create_session(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_DISPATCH
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_DISPATCH
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_dispatch(void
@@ -714,6 +730,12 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_drain_state_frames(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_DROPPED_SNAPSHOTS
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_DROPPED_SNAPSHOTS
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_dropped_snapshots(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_FORK_SESSION
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_FORK_SESSION
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_fork_session(void
     
 );
 #endif

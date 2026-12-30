@@ -36,6 +36,8 @@ protocol HostLink: AnyObject, MizarCalling, LinkWatchdogCoordinator.Connection {
     func archiveSession(_ sessionId: String) async throws
     func answerApproval(requestId: String, outcome: String) async throws -> AcceptanceResult
     func answerQuestion(callId: String, answersJson: String) async throws -> AcceptanceResult
+    func createSession(cwd: String) async throws -> CreateSessionResult
+    func forkSession(sessionId: String, atSeq: Int64) async throws -> HostForkResult
 }
 
 /// The host's answer to `session.archive`. The flag is decoded and then ignored:
@@ -43,6 +45,11 @@ protocol HostLink: AnyObject, MizarCalling, LinkWatchdogCoordinator.Connection {
 /// still an answer the screen already treats as success.
 struct HostArchiveAck: Decodable, Sendable {
     let archived: Bool
+}
+
+/// The host's answer to `session.fork`: the new session id.
+struct HostForkResult: Decodable, Sendable {
+    let sessionId: String
 }
 
 extension HostLink {
@@ -152,6 +159,25 @@ extension HostLink {
             "question.answer",
             payload: .object(fields),
             as: AcceptanceResult.self,
+        )
+    }
+
+    func createSession(cwd: String) async throws -> CreateSessionResult {
+        try await call(
+            "session.create",
+            payload: .object(["cwd": .string(cwd)]),
+            as: CreateSessionResult.self,
+        )
+    }
+
+    func forkSession(sessionId: String, atSeq: Int64) async throws -> HostForkResult {
+        try await call(
+            "session.fork",
+            payload: .object([
+                "sessionId": .string(sessionId),
+                "atSeq": .integer(atSeq),
+            ]),
+            as: HostForkResult.self,
         )
     }
 }

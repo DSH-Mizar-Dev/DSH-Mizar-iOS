@@ -337,6 +337,36 @@ actor MizarCoreLink: HostLink {
         return try value.decoded(as: AcceptanceResult.self)
     }
 
+    func createSession(cwd: String) async throws -> CreateSessionResult {
+        let id: String
+        do {
+            id = try core.createSession(cwd: cwd)
+        } catch let error as FfiError {
+            throw map(error)
+        }
+        let json = try await waitForCall(id)
+        guard json != "null" else {
+            throw MizarError(code: "EMPTY_RESULT", message: "session.create answered without a result")
+        }
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        return try value.decoded(as: CreateSessionResult.self)
+    }
+
+    func forkSession(sessionId: String, atSeq: Int64) async throws -> HostForkResult {
+        let id: String
+        do {
+            id = try core.forkSession(sessionId: sessionId, atSeq: atSeq)
+        } catch let error as FfiError {
+            throw map(error)
+        }
+        let json = try await waitForCall(id)
+        guard json != "null" else {
+            throw MizarError(code: "EMPTY_RESULT", message: "session.fork answered without a result")
+        }
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        return try value.decoded(as: HostForkResult.self)
+    }
+
     private func sessionCall<Result: Decodable & Sendable>(
         coreCall: () throws -> String,
         method: String,
