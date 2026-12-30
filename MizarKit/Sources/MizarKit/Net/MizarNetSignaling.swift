@@ -181,15 +181,14 @@ public actor WebSocketSignalingTransport: MizarNetSignalingTransport {
         let socket = self.socket
         let continuation = self.continuation
         pump = Task.detached {
-            while true {
-                let text: String?
+            while !Task.isCancelled {
+                let text: String
                 do {
+                    guard let frame = try await socket.receive() else { break }
                     // Signaling is JSON only; a binary frame on this channel is
                     // not part of the protocol and is skipped rather than
                     // decoded as text.
-                    guard case .text(let body)? = try await socket.receive() else {
-                        continue
-                    }
+                    guard case .text(let body) = frame else { continue }
                     text = body
                 } catch {
                     // A transport failure ends the channel: there is no
@@ -198,7 +197,6 @@ public actor WebSocketSignalingTransport: MizarNetSignalingTransport {
                     // messages is worse than one that reports itself gone.
                     break
                 }
-                guard let text else { break }
                 if let signal = try? MizarNetSignalingJSON.decode(text) {
                     continuation.yield(signal)
                 }

@@ -218,6 +218,9 @@ struct MizarNetTests {
 
         await signaling.close()
         #expect(await stub.didClose)
+        // Closing ends the pump too; the signal stream must finish instead of
+        // spinning forever on nil frames from the closed socket.
+        #expect(await iterator.next() == nil)
     }
 
     @Test("the loopback signaling pair moves signals both ways")
