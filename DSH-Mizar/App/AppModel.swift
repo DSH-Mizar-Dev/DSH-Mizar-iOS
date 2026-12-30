@@ -5955,22 +5955,32 @@ final class AppModel {
     func answerQuestion(_ question: PendingQuestion, answers: [QuestionAnswer]) async -> Bool {
         guard let connection, let tag = currentTag else { return false }
         let selectedAtStart = selectedSessionId
-        let payload = JSONValue.object(["callId": .string(question.callId)])
         let batch = QuestionAnswerBatch(answers: answers)
         guard let encoded = try? JSONEncoder().encode(batch),
-              let value = try? JSONDecoder().decode(JSONValue.self, from: encoded)
+              let value = try? JSONDecoder().decode(JSONValue.self, from: encoded),
+              case .object(let batchFields) = value
         else { return false }
-        var merged = payload
-        if case .object(var fields) = merged, case .object(let batchFields) = value {
-            for (key, fieldValue) in batchFields { fields[key] = fieldValue }
-            merged = .object(fields)
+        var fields: [String: JSONValue] = ["callId": .string(question.callId)]
+        for (key, fieldValue) in batchFields { fields[key] = fieldValue }
+        let payload = JSONValue.object(fields)
+        let answersJson = String(decoding: encoded, as: UTF8.self)
+        let started = ContinuousClock.now
+        let accepted: Bool
+        do {
+            let result = try await connection.answerQuestion(
+                callId: question.callId,
+                answersJson: answersJson,
+            )
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("question.answer", payload: payload, since: started, error: nil)
+            accepted = result.accepted
+        } catch {
+            logRequest("question.answer", payload: payload, since: started, error: error)
+            accepted = false
         }
-        let accepted = (try? await loggedCall(
-            "question.answer",
-            payload: merged,
-            on: connection,
-            as: AcceptanceResult.self,
-        ))?.accepted ?? false
         guard tag == currentTag else { return false }
         // An answer that continues a turn is a prompt by another name. The
         // list is not re-read after this call, so the accepted answer is the

@@ -28,6 +28,7 @@ protocol HostLink: AnyObject, MizarCalling, LinkWatchdogCoordinator.Connection {
     func cancelSession(_ sessionId: String) async throws
     func archiveSession(_ sessionId: String) async throws
     func answerApproval(requestId: String, outcome: String) async throws -> AcceptanceResult
+    func answerQuestion(callId: String, answersJson: String) async throws -> AcceptanceResult
 }
 
 /// The host's answer to `session.archive`. The flag is decoded and then ignored:
@@ -106,6 +107,22 @@ extension HostLink {
                 "requestId": .string(requestId),
                 "outcome": .string(outcome),
             ]),
+            as: AcceptanceResult.self,
+        )
+    }
+
+    func answerQuestion(callId: String, answersJson: String) async throws -> AcceptanceResult {
+        let batch = try JSONDecoder().decode(JSONValue.self, from: Data(answersJson.utf8))
+        guard case .object(let batchFields) = batch else {
+            throw MizarError(code: "BAD_PAYLOAD", message: "question.answer batch is not an object")
+        }
+        var fields: [String: JSONValue] = ["callId": .string(callId)]
+        for (key, value) in batchFields {
+            fields[key] = value
+        }
+        return try await call(
+            "question.answer",
+            payload: .object(fields),
             as: AcceptanceResult.self,
         )
     }

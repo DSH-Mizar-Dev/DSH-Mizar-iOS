@@ -526,6 +526,14 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func answerApproval(requestId: String, outcome: String) throws  -> String
     
     /**
+     * Queue `question.answer`. `answers_json` is the batch object the shell encoded.
+     *
+     * `callId` is inserted here. An empty call id, or batch text that is not
+     * a JSON object, is refused.
+     */
+    func answerQuestion(callId: String, answersJson: String) throws  -> String
+    
+    /**
      * Queue `session.archive`. The host refuses a session whose turn is running.
      */
     func archiveSession(sessionId: String) throws  -> String
@@ -699,6 +707,21 @@ open func answerApproval(requestId: String, outcome: String)throws  -> String  {
     uniffi_mizar_ffi_fn_method_corehandle_answer_approval(self.uniffiClonePointer(),
         FfiConverterString.lower(requestId),
         FfiConverterString.lower(outcome),$0
+    )
+})
+}
+    
+    /**
+     * Queue `question.answer`. `answers_json` is the batch object the shell encoded.
+     *
+     * `callId` is inserted here. An empty call id, or batch text that is not
+     * a JSON object, is refused.
+     */
+open func answerQuestion(callId: String, answersJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_answer_question(self.uniffiClonePointer(),
+        FfiConverterString.lower(callId),
+        FfiConverterString.lower(answersJson),$0
     )
 })
 }
@@ -2129,6 +2152,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.contractVersionMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_answer_approval() != 7371) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_answer_question() != 9702) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_archive_session() != 25005) {

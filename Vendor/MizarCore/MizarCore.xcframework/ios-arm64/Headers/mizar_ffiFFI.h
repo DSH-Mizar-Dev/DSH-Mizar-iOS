@@ -272,6 +272,11 @@ void*_Nonnull uniffi_mizar_ffi_fn_constructor_corehandle_new(RustCallStatus *_No
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_answer_approval(void*_Nonnull ptr, RustBuffer request_id, RustBuffer outcome, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_ANSWER_QUESTION
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_ANSWER_QUESTION
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_answer_question(void*_Nonnull ptr, RustBuffer call_id, RustBuffer answers_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_ARCHIVE_SESSION
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_ARCHIVE_SESSION
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_archive_session(void*_Nonnull ptr, RustBuffer session_id, RustCallStatus *_Nonnull out_status
@@ -650,6 +655,12 @@ void ffi_mizar_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *_N
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_ANSWER_APPROVAL
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_ANSWER_APPROVAL
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_answer_approval(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_ANSWER_QUESTION
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_ANSWER_QUESTION
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_answer_question(void
     
 );
 #endif
