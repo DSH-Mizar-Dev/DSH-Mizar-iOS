@@ -337,6 +337,11 @@ uint64_t uniffi_mizar_ffi_fn_method_corehandle_open_events(void*_Nonnull ptr, Ru
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_poll(void*_Nonnull ptr, uint64_t now_ms, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_PUSH_REGISTER_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_PUSH_REGISTER_JSON
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_push_register_json(void*_Nonnull ptr, RustBuffer fields, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RECORDED
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RECORDED
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_recorded(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -778,6 +783,12 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_open_events(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_POLL
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_POLL
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_poll(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_PUSH_REGISTER_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_PUSH_REGISTER_JSON
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_push_register_json(void
     
 );
 #endif

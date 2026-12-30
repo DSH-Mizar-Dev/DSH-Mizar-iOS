@@ -12821,25 +12821,15 @@ final class AppModel {
         let registrationHostId = host.hostId
         directPushRegistrations[registrationHostId, default: 0] += 1
         defer { finishDirectPushRegistration(hostId: registrationHostId) }
-        var fields: [String: JSONValue] = [
-            "token": .string(token),
-            "liveActivityVersion": .number(2),
-            "liveActivityTokenObservedAt": .number(LiveActivityPushTokenStore.observedAt),
-            "environment": .string(PushRegistration.environment),
-            "locale": .string(PushRegistration.locale),
-            "deviceClass": .string(PushRegistration.deviceClass),
-        ]
         // Read at the moment of sending rather than remembered from when the app
         // started: an activity's token can be issued or forgotten while this
         // process is running, and a copy taken at launch would be either missing
         // or already dead.
         let liveActivityToken = LiveActivityPushTokenStore.stored()
-        if let liveActivityToken { fields["liveActivityToken"] = .string(liveActivityToken) }
         // The address that can start a card rather than end one. Carried even
         // when no card is up: that is exactly the state it is for, and unlike
         // `liveActivityToken` its absence does not mean anything has ended.
         let liveActivityStartToken = LiveActivityStartTokenStore.stored()
-        if let liveActivityStartToken { fields["liveActivityStartToken"] = .string(liveActivityStartToken) }
         // The switches in the host's own names, so a type the operator turned
         // off is never sent in the first place. This is the half of the bug this
         // field fixes: while the app is on screen `willPresent` can drop a push
@@ -12855,12 +12845,19 @@ final class AppModel {
         // thing, and leaving the key out is what an older host -- which has no
         // such field -- already accepts, plus a smaller frame on the common
         // path where the operator has changed nothing.
+        // This registration omits `platform`. The multi-host monitor sends it.
         let activePushEngine = engineScope?.rawValue ?? host.engine ?? AgentEngine.dsh.rawValue
         let mutedKinds = settings.effectiveMutedKinds(for: activePushEngine)
-        if !mutedKinds.isEmpty {
-            fields["mutedKinds"] = .array(mutedKinds.map { JSONValue.string($0) })
-        }
-        let payload = JSONValue.object(fields)
+        guard let payload = PushRegistrationPayload.object(
+            token: token,
+            includePlatform: false,
+            environment: PushRegistration.environment,
+            locale: PushRegistration.locale,
+            deviceClass: PushRegistration.deviceClass,
+            liveActivityToken: liveActivityToken,
+            liveActivityStartToken: liveActivityStartToken,
+            mutedKinds: mutedKinds,
+        ) else { return }
         // Before registering: the widget's only way to know a light phone is
         // light is this record, and the register is what tells the relay to send
         // a push-to-start card. Writing it here means the very first card the

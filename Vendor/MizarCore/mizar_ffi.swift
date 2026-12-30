@@ -612,6 +612,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func poll(nowMs: UInt64)  -> [ShellEvent]
     
     /**
+     * The `push.register` object. Optional keys are omitted, not sent as null.
+     */
+    func pushRegisterJson(fields: PushRegister)  -> String
+    
+    /**
      * Commands accepted so far, in order. Empty sends are absent.
      */
     func recorded()  -> [String]
@@ -924,6 +929,17 @@ open func poll(nowMs: UInt64) -> [ShellEvent]  {
     return try!  FfiConverterSequenceTypeShellEvent.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_poll(self.uniffiClonePointer(),
         FfiConverterUInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * The `push.register` object. Optional keys are omitted, not sent as null.
+     */
+open func pushRegisterJson(fields: PushRegister) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_push_register_json(self.uniffiClonePointer(),
+        FfiConverterTypePushRegister_lower(fields),$0
     )
 })
 }
@@ -1269,6 +1285,235 @@ public func FfiConverterTypeHeaderPair_lift(_ buf: RustBuffer) throws -> HeaderP
 #endif
 public func FfiConverterTypeHeaderPair_lower(_ value: HeaderPair) -> RustBuffer {
     return FfiConverterTypeHeaderPair.lower(value)
+}
+
+
+/**
+ * Fields for one `push.register` object.
+ *
+ * Optional tokens and `platform` are omitted unless their include flag is set.
+ * An empty `muted_kinds` list omits the key. Version and the observation time
+ * are integers, matching a whole JSON number.
+ */
+public struct PushRegister {
+    /**
+     * Device token.
+     */
+    public var token: String
+    /**
+     * `ios` when `include_platform` is set.
+     */
+    public var includePlatform: Bool
+    /**
+     * APNs environment.
+     */
+    public var environment: String
+    /**
+     * Locale wire code.
+     */
+    public var locale: String
+    /**
+     * Phone or pad.
+     */
+    public var deviceClass: String
+    /**
+     * Live Activity payload version.
+     */
+    public var liveActivityVersion: Int64
+    /**
+     * When the Live Activity token was observed, in milliseconds.
+     */
+    public var observedAtMs: Int64
+    /**
+     * Activity token. Ignored unless `include_live_activity_token` is set.
+     */
+    public var liveActivityToken: String
+    /**
+     * When false, `liveActivityToken` is omitted.
+     */
+    public var includeLiveActivityToken: Bool
+    /**
+     * Start token. Ignored unless `include_start_token` is set.
+     */
+    public var liveActivityStartToken: String
+    /**
+     * When false, `liveActivityStartToken` is omitted.
+     */
+    public var includeStartToken: Bool
+    /**
+     * Kinds the host must not push. Empty omits the key.
+     */
+    public var mutedKinds: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Device token.
+         */token: String, 
+        /**
+         * `ios` when `include_platform` is set.
+         */includePlatform: Bool, 
+        /**
+         * APNs environment.
+         */environment: String, 
+        /**
+         * Locale wire code.
+         */locale: String, 
+        /**
+         * Phone or pad.
+         */deviceClass: String, 
+        /**
+         * Live Activity payload version.
+         */liveActivityVersion: Int64, 
+        /**
+         * When the Live Activity token was observed, in milliseconds.
+         */observedAtMs: Int64, 
+        /**
+         * Activity token. Ignored unless `include_live_activity_token` is set.
+         */liveActivityToken: String, 
+        /**
+         * When false, `liveActivityToken` is omitted.
+         */includeLiveActivityToken: Bool, 
+        /**
+         * Start token. Ignored unless `include_start_token` is set.
+         */liveActivityStartToken: String, 
+        /**
+         * When false, `liveActivityStartToken` is omitted.
+         */includeStartToken: Bool, 
+        /**
+         * Kinds the host must not push. Empty omits the key.
+         */mutedKinds: [String]) {
+        self.token = token
+        self.includePlatform = includePlatform
+        self.environment = environment
+        self.locale = locale
+        self.deviceClass = deviceClass
+        self.liveActivityVersion = liveActivityVersion
+        self.observedAtMs = observedAtMs
+        self.liveActivityToken = liveActivityToken
+        self.includeLiveActivityToken = includeLiveActivityToken
+        self.liveActivityStartToken = liveActivityStartToken
+        self.includeStartToken = includeStartToken
+        self.mutedKinds = mutedKinds
+    }
+}
+
+#if compiler(>=6)
+extension PushRegister: Sendable {}
+#endif
+
+
+extension PushRegister: Equatable, Hashable {
+    public static func ==(lhs: PushRegister, rhs: PushRegister) -> Bool {
+        if lhs.token != rhs.token {
+            return false
+        }
+        if lhs.includePlatform != rhs.includePlatform {
+            return false
+        }
+        if lhs.environment != rhs.environment {
+            return false
+        }
+        if lhs.locale != rhs.locale {
+            return false
+        }
+        if lhs.deviceClass != rhs.deviceClass {
+            return false
+        }
+        if lhs.liveActivityVersion != rhs.liveActivityVersion {
+            return false
+        }
+        if lhs.observedAtMs != rhs.observedAtMs {
+            return false
+        }
+        if lhs.liveActivityToken != rhs.liveActivityToken {
+            return false
+        }
+        if lhs.includeLiveActivityToken != rhs.includeLiveActivityToken {
+            return false
+        }
+        if lhs.liveActivityStartToken != rhs.liveActivityStartToken {
+            return false
+        }
+        if lhs.includeStartToken != rhs.includeStartToken {
+            return false
+        }
+        if lhs.mutedKinds != rhs.mutedKinds {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(token)
+        hasher.combine(includePlatform)
+        hasher.combine(environment)
+        hasher.combine(locale)
+        hasher.combine(deviceClass)
+        hasher.combine(liveActivityVersion)
+        hasher.combine(observedAtMs)
+        hasher.combine(liveActivityToken)
+        hasher.combine(includeLiveActivityToken)
+        hasher.combine(liveActivityStartToken)
+        hasher.combine(includeStartToken)
+        hasher.combine(mutedKinds)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePushRegister: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PushRegister {
+        return
+            try PushRegister(
+                token: FfiConverterString.read(from: &buf), 
+                includePlatform: FfiConverterBool.read(from: &buf), 
+                environment: FfiConverterString.read(from: &buf), 
+                locale: FfiConverterString.read(from: &buf), 
+                deviceClass: FfiConverterString.read(from: &buf), 
+                liveActivityVersion: FfiConverterInt64.read(from: &buf), 
+                observedAtMs: FfiConverterInt64.read(from: &buf), 
+                liveActivityToken: FfiConverterString.read(from: &buf), 
+                includeLiveActivityToken: FfiConverterBool.read(from: &buf), 
+                liveActivityStartToken: FfiConverterString.read(from: &buf), 
+                includeStartToken: FfiConverterBool.read(from: &buf), 
+                mutedKinds: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PushRegister, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.token, into: &buf)
+        FfiConverterBool.write(value.includePlatform, into: &buf)
+        FfiConverterString.write(value.environment, into: &buf)
+        FfiConverterString.write(value.locale, into: &buf)
+        FfiConverterString.write(value.deviceClass, into: &buf)
+        FfiConverterInt64.write(value.liveActivityVersion, into: &buf)
+        FfiConverterInt64.write(value.observedAtMs, into: &buf)
+        FfiConverterString.write(value.liveActivityToken, into: &buf)
+        FfiConverterBool.write(value.includeLiveActivityToken, into: &buf)
+        FfiConverterString.write(value.liveActivityStartToken, into: &buf)
+        FfiConverterBool.write(value.includeStartToken, into: &buf)
+        FfiConverterSequenceString.write(value.mutedKinds, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushRegister_lift(_ buf: RustBuffer) throws -> PushRegister {
+    return try FfiConverterTypePushRegister.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePushRegister_lower(_ value: PushRegister) -> RustBuffer {
+    return FfiConverterTypePushRegister.lower(value)
 }
 
 
@@ -2583,6 +2828,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_poll() != 147) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_push_register_json() != 54084) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_recorded() != 47573) {
