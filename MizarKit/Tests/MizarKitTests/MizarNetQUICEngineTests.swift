@@ -39,6 +39,8 @@ struct MizarNetQUICEngineTests {
         // Leave headroom for heavily loaded shared CI runners; dial timeouts
         // are passed explicitly per call and are unaffected by this budget.
         stunBudget: .seconds(5),
+        punchAnswerGrace: .milliseconds(500),
+        candidateGrace: .seconds(2),
     )
 
     /// A started engine, plus the loopback address its peers can dial.
@@ -250,17 +252,24 @@ struct MizarNetQUICEngineTests {
             engine: desktop.engine,
             ticket: MizarNetTicket(endpointId: desktop.identity.endpointId),
             signaling: desktopSide,
+            policy: Self.policy,
         )
         let dialer = MizarNetConnection(
             engine: phone.engine,
             ticket: MizarNetTicket(endpointId: desktop.identity.endpointId),
             signaling: phoneSide,
+            policy: Self.policy,
         )
 
         let acceptTask = Task { try await acceptor.accept() }
-        // Let the acceptor's hello reach the dialer's engine before the
-        // dial starts, so the punch has candidates to work with.
-        try await Task.sleep(for: .milliseconds(150))
+        // Wait for the acceptor's hello to be sent rather than using a fixed
+        // sleep: on a loaded CI runner the accept task can take longer to
+        // start, and the dial must not begin without candidates.
+        let helloDeadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while !(await desktopSide.sent.contains(where: { if case .hello = $0 { return true }; return false })),
+              ContinuousClock.now < helloDeadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
 
         let stream = try await dialer.connect()
         #expect(await dialer.state == .ready(path: .p2p))

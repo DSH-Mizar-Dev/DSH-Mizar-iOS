@@ -276,25 +276,39 @@ public actor MizarNetQUICEngine: MizarNetEngine {
         punchTasks[connectionId] = Task.detached { [engine = self] in
             await engine.runPunchRounds(connectionId)
         }
+        // A session may have formed from the far side's hello during the
+        // candidate wait, before `activeDial` existed; the commit that ran
+        // then had no dial to complete. Re-run it now so this dial receives
+        // the reconciled session after the simultaneous-open grace.
+        if hasSession(to: ticket.endpointId) {
+            scheduleCommit(endpointId: ticket.endpointId)
+        }
         defer { cleanupDial(connectionId) }
 
         while ContinuousClock.now < deadline {
-            // A session to the far endpoint beats any outcome the punch
-            // bookkeeping may still be writing: it exists, it is one half of
-            // the pair, and the caller asked for exactly that.
-            if let already = adoptExistingSession(ticket.endpointId) { return already }
+            // While this dial is active, delivery goes through commit(): it
+            // waits for both kinds of simultaneous-open sessions before
+            // reconciling. Adopting any session that happens to exist here
+            // would return the loser before the winner arrives, and the two
+            // sides could end up carrying different streams.
             if let outcome = dialOutcomes.removeValue(forKey: connectionId) {
                 return try outcome.get()
             }
             try? await Task.sleep(for: .milliseconds(20))
             if Task.isCancelled { break }
         }
-        // The budget is spent, but the far side's hello may have built a
-        // session on its own — the symmetric-acceptor path, where our punch
-        // could never land but theirs did. That session is the connection.
-        if let already = adoptExistingSession(ticket.endpointId) { return already }
         if let outcome = dialOutcomes.removeValue(forKey: connectionId) {
             return try outcome.get()
+        }
+        // The budget expired exactly as a session was forming. Give the
+        // pending commit (which waits at most punchAnswerGrace) a chance to
+        // finish instead of reporting a timeout over a session that exists.
+        if hasSession(to: ticket.endpointId) {
+            scheduleCommit(endpointId: ticket.endpointId)
+            await commitTasks[ticket.endpointId]?.value
+            if let outcome = dialOutcomes.removeValue(forKey: connectionId) {
+                return try outcome.get()
+            }
         }
         // The engine's contract is that `dial` throws MizarNetError and
         // nothing else, so a cancelled wait — the connection's budget
@@ -640,8 +654,12 @@ public actor MizarNetQUICEngine: MizarNetEngine {
     /// the caller is about to be handed. Reconciled first, because a
     /// simultaneous open leaves two and only one survives — adopting the
     /// loser would hand the caller a stream that is being closed.
+    private func hasSession(to endpointId: String) -> Bool {
+        sessions.values.contains(where: { $0.remoteEndpointId == endpointId })
+    }
+
     private func adoptExistingSession(_ endpointId: String) -> MizarNetSession? {
-        guard sessions.values.contains(where: { $0.remoteEndpointId == endpointId }) else { return nil }
+        guard hasSession(to: endpointId) else { return nil }
         return reconcile(endpointId)
     }
 
@@ -684,6 +702,9 @@ public actor MizarNetQUICEngine: MizarNetEngine {
     /// is offered to whoever is accepting after the grace, by
     /// ``offerPunchAnswer(_:)``.
     private func completeDial(_ connectionId: UInt64, _ outcome: Result<any MizarNetStream, MizarNetError>) {
+        // A late commit for a dial that was cancelled or cleaned up must not
+        // leave an outcome behind for a connection id nobody waits on.
+        guard activeDial?.connectionId == connectionId else { return }
         dialOutcomes[connectionId] = outcome
     }
 
