@@ -263,6 +263,36 @@ actor MizarCoreLink: HostLink {
         return try value.decoded(as: PromptResult.self)
     }
 
+    func sendSessionAttachments(
+        sessionId: String,
+        text: String,
+        requestId: String,
+        mode: String,
+        attachmentIds: [String],
+    ) async throws -> PromptResult {
+        let id: String
+        do {
+            id = try core.sendAttachments(
+                sessionId: sessionId,
+                text: text,
+                requestId: requestId,
+                mode: mode,
+                attachmentIds: attachmentIds,
+            )
+        } catch let error as FfiError {
+            throw map(error)
+        }
+        let json = try await waitForCall(id)
+        guard json != "null" else {
+            throw MizarError(
+                code: "EMPTY_RESULT",
+                message: "session.prompt answered without a result",
+            )
+        }
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        return try value.decoded(as: PromptResult.self)
+    }
+
     func cancelSession(_ sessionId: String) async throws {
         try await sessionCall(coreCall: { try core.cancelTurn(sessionId: sessionId) }, method: "session.cancel", as: AcceptanceResult.self)
     }

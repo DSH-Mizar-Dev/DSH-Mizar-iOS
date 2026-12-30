@@ -591,6 +591,14 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func recorded()  -> [String]
     
     /**
+     * Queue `session.prompt` that names already-uploaded attachments.
+     *
+     * Empty text is omitted. `mode` is omitted when empty. An empty id list,
+     * a blank id, more than eight ids, or an empty request id is refused.
+     */
+    func sendAttachments(sessionId: String, text: String, requestId: String, mode: String, attachmentIds: [String]) throws  -> String
+    
+    /**
      * Queue `session.prompt`. `mode` is omitted when empty, which is `queue`.
      *
      * The returned id is the wire id. The shell sends the queued frame and
@@ -839,6 +847,24 @@ open func poll(nowMs: UInt64) -> [ShellEvent]  {
 open func recorded() -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_recorded(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Queue `session.prompt` that names already-uploaded attachments.
+     *
+     * Empty text is omitted. `mode` is omitted when empty. An empty id list,
+     * a blank id, more than eight ids, or an empty request id is refused.
+     */
+open func sendAttachments(sessionId: String, text: String, requestId: String, mode: String, attachmentIds: [String])throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_send_attachments(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(text),
+        FfiConverterString.lower(requestId),
+        FfiConverterString.lower(mode),
+        FfiConverterSequenceString.lower(attachmentIds),$0
     )
 })
 }
@@ -2188,6 +2214,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_recorded() != 47573) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_send_attachments() != 12297) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_send_prompt() != 25054) {

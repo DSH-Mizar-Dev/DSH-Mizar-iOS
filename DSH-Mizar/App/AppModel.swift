@@ -6444,17 +6444,26 @@ final class AppModel {
         // attachments exist, and an empty string is a different request from no
         // text at all to a host that trims.
         if !text.isEmpty { fields["text"] = .string(text) }
-        if mode.isExplicitOnTheWire { fields["mode"] = .string(mode.rawValue) }
+        let modeWire = mode.isExplicitOnTheWire ? mode.rawValue : ""
+        if !modeWire.isEmpty { fields["mode"] = .string(modeWire) }
+        let started = ContinuousClock.now
         do {
-            let result = try await loggedCall(
-                "session.prompt",
-                payload: .object(fields),
-                on: connection,
-                as: PromptResult.self,
+            let result = try await connection.sendSessionAttachments(
+                sessionId: sessionId,
+                text: text,
+                requestId: requestId,
+                mode: modeWire,
+                attachmentIds: attachmentIds,
             )
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("session.prompt", payload: .object(fields), since: started, error: nil)
             if result.accepted { notePromptAccepted(for: sessionId) }
             return result.accepted
         } catch {
+            logRequest("session.prompt", payload: .object(fields), since: started, error: error)
             lastError = Self.describe(error)
             return false
         }

@@ -25,6 +25,13 @@ protocol HostLink: AnyObject, MizarCalling, LinkWatchdogCoordinator.Connection {
         requestId: String,
         mode: String,
     ) async throws -> PromptResult
+    func sendSessionAttachments(
+        sessionId: String,
+        text: String,
+        requestId: String,
+        mode: String,
+        attachmentIds: [String],
+    ) async throws -> PromptResult
     func cancelSession(_ sessionId: String) async throws
     func archiveSession(_ sessionId: String) async throws
     func answerApproval(requestId: String, outcome: String) async throws -> AcceptanceResult
@@ -78,6 +85,27 @@ extension HostLink {
             "text": .string(text),
             "requestId": .string(requestId),
         ]
+        if !mode.isEmpty {
+            fields["mode"] = .string(mode)
+        }
+        return try await call("session.prompt", payload: .object(fields), as: PromptResult.self)
+    }
+
+    func sendSessionAttachments(
+        sessionId: String,
+        text: String,
+        requestId: String,
+        mode: String,
+        attachmentIds: [String],
+    ) async throws -> PromptResult {
+        var fields: [String: JSONValue] = [
+            "sessionId": .string(sessionId),
+            "requestId": .string(requestId),
+            "attachmentIds": .array(attachmentIds.map { .string($0) }),
+        ]
+        if !text.isEmpty {
+            fields["text"] = .string(text)
+        }
         if !mode.isEmpty {
             fields["mode"] = .string(mode)
         }
