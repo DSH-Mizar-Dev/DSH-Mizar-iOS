@@ -567,6 +567,10 @@ public actor MizarNetQUICEngine: MizarNetEngine {
     /// The far end answered our hello.
     private func handleServerHello(_ datagram: MizarNetDatagram, _ header: MizarNetPacketHeader) async {
         guard let dial = activeDial, dial.connectionId == header.connectionId else { return }
+        // A repeated punch round can earn a second ServerHello for the same
+        // connection id; the first one already built the session. Replacing
+        // it would orphan the stream already handed to the dialer.
+        guard sessions[header.connectionId] == nil else { return }
         guard let parsed = MizarNetPunchPacket.parseHello(datagram.data),
               parsed.header.type == .serverHello,
               let socket else { return }

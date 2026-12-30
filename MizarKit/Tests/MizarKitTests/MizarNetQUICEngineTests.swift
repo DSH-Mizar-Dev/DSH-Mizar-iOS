@@ -278,6 +278,7 @@ struct MizarNetQUICEngineTests {
         #expect(try await accepted.receive() == Data("via signaling".utf8))
 
         await dialer.close()
+        await acceptor.close()
         await phone.engine.shutdown()
         await desktop.engine.shutdown()
     }
