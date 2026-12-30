@@ -24,7 +24,7 @@ public struct SessionEnhancePromptResult: Decodable, Sendable, Equatable {
     }
 }
 
-public extension MizarConnection {
+public extension MizarCalling {
     /// Ask the desktop to rewrite one draft with the session's model.
     ///
     /// - Parameters:

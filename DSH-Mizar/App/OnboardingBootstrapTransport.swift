@@ -250,7 +250,7 @@ enum OnboardingBootstrapTransport {
     }
 
     private static func discoverOnConnection(
-        _ connection: MizarConnection,
+        _ connection: any HostLink,
         scopeHostId: String?,
     ) async -> OnboardingBootstrapDiscoveryResult {
         let info: BootstrapHostInfo
@@ -297,7 +297,7 @@ enum OnboardingBootstrapTransport {
     }
 
     private static func readOnConnection(
-        _ connection: MizarConnection,
+        _ connection: any HostLink,
         host: PairedHost,
         accountId: String?,
         scopeHostId: String?,

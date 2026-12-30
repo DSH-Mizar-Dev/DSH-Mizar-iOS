@@ -17,7 +17,7 @@ protocol SessionQueueRPC: Sendable {
 }
 
 struct MizarConnectionSessionQueueRPC: SessionQueueRPC {
-    let connection: MizarConnection
+    let connection: any HostLink
 
     func request(
         _ method: String,

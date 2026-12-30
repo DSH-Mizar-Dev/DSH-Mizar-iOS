@@ -400,6 +400,22 @@ fileprivate final class UniffiHandleMap<T>: @unchecked Sendable {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterInt16: FfiConverterPrimitive {
+    typealias FfiType = Int16
+    typealias SwiftType = Int16
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Int16 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: Int16, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
     typealias FfiType = UInt64
     typealias SwiftType = UInt64
@@ -527,6 +543,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func dispatch(command: Command) throws 
     
     /**
+     * Take the state frames buffered for one session, oldest first, encoded.
+     */
+    func drainStateFrames(sessionId: String)  -> [Data]
+    
+    /**
      * Snapshots that never reached the shell.
      */
     func droppedSnapshots()  -> UInt64
@@ -545,6 +566,23 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Commands accepted so far, in order. Empty sends are absent.
      */
     func recorded()  -> [String]
+    
+    /**
+     * Wire code of the session's state, or `-1` when the host has not said.
+     */
+    func sessionStateCode(sessionId: String)  -> Int16
+    
+    /**
+     * Whether the host went quiet while promising heartbeats.
+     *
+     * `now_ms` is the shell's clock. A terminal state is never stale.
+     */
+    func stateIsStale(sessionId: String, nowMs: UInt64)  -> Bool
+    
+    /**
+     * Body text of the session's current state interval.
+     */
+    func streamedText(sessionId: String)  -> String
     
     /**
      * The answer for `id`, once. Pending stays pending.
@@ -671,6 +709,17 @@ open func dispatch(command: Command)throws   {try rustCallWithError(FfiConverter
 }
     
     /**
+     * Take the state frames buffered for one session, oldest first, encoded.
+     */
+open func drainStateFrames(sessionId: String) -> [Data]  {
+    return try!  FfiConverterSequenceData.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_drain_state_frames(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
      * Snapshots that never reached the shell.
      */
 open func droppedSnapshots() -> UInt64  {
@@ -707,6 +756,42 @@ open func poll(nowMs: UInt64) -> [ShellEvent]  {
 open func recorded() -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_recorded(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Wire code of the session's state, or `-1` when the host has not said.
+     */
+open func sessionStateCode(sessionId: String) -> Int16  {
+    return try!  FfiConverterInt16.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_session_state_code(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Whether the host went quiet while promising heartbeats.
+     *
+     * `now_ms` is the shell's clock. A terminal state is never stale.
+     */
+open func stateIsStale(sessionId: String, nowMs: UInt64) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_state_is_stale(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterUInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Body text of the session's current state interval.
+     */
+open func streamedText(sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_streamed_text(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
     )
 })
 }
@@ -1862,6 +1947,31 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceData: FfiConverterRustBuffer {
+    typealias SwiftType = [Data]
+
+    public static func write(_ value: [Data], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterData.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Data] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Data]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterData.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeHeaderPair: FfiConverterRustBuffer {
     typealias SwiftType = [HeaderPair]
 
@@ -1936,6 +2046,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_dispatch() != 59521) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_drain_state_frames() != 15140) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_dropped_snapshots() != 6243) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -1946,6 +2059,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_recorded() != 47573) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_session_state_code() != 41759) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_state_is_stale() != 30262) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_streamed_text() != 13841) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_take_call() != 13367) {

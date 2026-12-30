@@ -778,18 +778,6 @@ public actor MizarConnection {
         narrativeEvents.removeValue(forKey: sessionId) ?? []
     }
 
-    /// The process snapshot for one session.
-    ///
-    /// Open and reconnect call this once. Live changes arrive as
-    /// `narrative.update` and `narrative.answer` rather than a poll.
-    public func sessionNarrative(sessionId: String) async throws -> SessionNarrativeSnapshot {
-        try await call(
-            "session.narrative",
-            payload: .object(["sessionId": .string(sessionId)]),
-            as: SessionNarrativeSnapshot.self,
-        )
-    }
-
     /// What the host says one session is doing, when it says anything.
     ///
     /// `nil` until the host opens the channel: an older host never does, and the
@@ -969,7 +957,7 @@ public actor MizarConnection {
 
 // MARK: - Goal and plan
 
-public extension MizarConnection {
+public extension MizarCalling {
     /// Read one session's goal and plan.
     ///
     /// The desktop keeps both in the session, and the phone draws them above the

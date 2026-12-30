@@ -18,26 +18,186 @@ struct MizarLinkOpen: Sendable {
     var headers: [(String, String)] = []
 }
 
-/// The shell side of the Rust connection pump.
+/// Direct and relay socket driven by the Rust connection pump.
 ///
-/// The pump chooses the URL and the frames. This actor only opens the socket
-/// and carries bytes. `AppModel` does not call it yet.
-actor MizarCoreLink {
+/// One task reads the socket. Calls and the event stream wait for that read.
+/// A punched route does not use this type: the pump refuses `mizar-net:` URLs.
+actor MizarCoreLink: HostLink {
     private let core = CoreHandle()
     private let transport: URLSessionWebSocketTransport
+    private let spec: MizarLinkOpen
     private let started = Date()
+    private var pump: Task<Void, Never>?
+    private var waiters: [UUID: CheckedContinuation<Void, Error>] = [:]
+    private var frameGeneration: UInt64 = 0
+    private var stopped = false
 
-    init(timeout: TimeInterval = 20) {
+    init(spec: MizarLinkOpen, timeout: TimeInterval = 20) {
+        self.spec = spec
         transport = URLSessionWebSocketTransport(timeout: timeout)
     }
 
-    /// Dial a direct host and wait until it welcomes this phone.
-    func open(authority: String, token: String) async throws -> String {
-        try await open(MizarLinkOpen(authority: authority, token: token))
+    func connect() async throws -> WelcomeFrame {
+        let json = try await open(spec)
+        let frame = try JSONDecoder().decode(ServerFrame.self, from: Data(json.utf8))
+        guard case .welcome(let welcome) = frame else {
+            throw MizarError(
+                code: "BAD_WELCOME",
+                message: "the host did not welcome this phone",
+                retryable: true,
+            )
+        }
+        return welcome
     }
 
-    /// Dial the route in `spec` and return the welcome JSON.
-    func open(_ spec: MizarLinkOpen) async throws -> String {
+    func disconnect() async {
+        stopped = true
+        core.closeLink()
+        try? await applyPending()
+        pump?.cancel()
+        pump = nil
+        let reason = core.closeReason()
+        failWaiters(MizarError(
+            code: "CONNECTION_CLOSED",
+            message: reason.isEmpty ? "disconnected" : reason,
+            retryable: true,
+        ))
+    }
+
+    func closeReason() async -> String? {
+        let reason = core.closeReason()
+        return reason.isEmpty ? nil : reason
+    }
+
+    func request(_ type: String, payload: JSONValue?) async throws -> JSONValue? {
+        let json = try await callJSON(method: type, payload: payload)
+        if json == "null" { return nil }
+        return try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+    }
+
+    func call<Result: Decodable & Sendable>(
+        _ method: String,
+        payload: JSONValue?,
+        as type: Result.Type,
+    ) async throws -> Result {
+        let value = try await request(method, payload: payload)
+        guard let value, value != .null else {
+            throw MizarError(
+                code: "EMPTY_RESULT",
+                message: "\(method) answered without a result",
+            )
+        }
+        return try value.decoded(as: Result.self)
+    }
+
+    func requestAll(
+        _ requests: [(id: String, method: String, payload: JSONValue?)],
+        concurrency: Int,
+    ) async -> [String: MizarConnection.CallOutcome] {
+        var outcomes: [String: MizarConnection.CallOutcome] = [:]
+        var inflight: [(key: String, wire: String)] = []
+        var next = 0
+        let limit = max(1, concurrency)
+        while next < requests.count || !inflight.isEmpty {
+            while inflight.count < limit, next < requests.count {
+                let item = requests[next]
+                next += 1
+                do {
+                    let wire = try begin(item.method, payload: item.payload)
+                    inflight.append((item.id, wire))
+                } catch let error as MizarError {
+                    outcomes[item.id] = .failure(error)
+                } catch {
+                    outcomes[item.id] = .failure(MizarError(
+                        code: "REQUEST_FAILED",
+                        message: String(describing: error),
+                        retryable: true,
+                    ))
+                }
+            }
+            do {
+                try await applyPending()
+            } catch let error as MizarError {
+                for pair in inflight { outcomes[pair.key] = .failure(error) }
+                return outcomes
+            } catch {
+                let failure = MizarError(
+                    code: "REQUEST_FAILED",
+                    message: String(describing: error),
+                    retryable: true,
+                )
+                for pair in inflight { outcomes[pair.key] = .failure(failure) }
+                return outcomes
+            }
+            inflight.removeAll { pair in
+                switch core.takeCall(id: pair.wire) {
+                case .pending:
+                    return false
+                case .ready(let json):
+                    outcomes[pair.key] = .value(jsonValue(json))
+                    return true
+                case .failed(let code, let message):
+                    outcomes[pair.key] = .failure(MizarError(code: code, message: message, retryable: false))
+                    return true
+                }
+            }
+            if inflight.isEmpty { continue }
+            let seen = frameGeneration
+            do {
+                try await waitForFrame(after: seen)
+            } catch let error as MizarError {
+                for pair in inflight where outcomes[pair.key] == nil {
+                    outcomes[pair.key] = .failure(error)
+                }
+                return outcomes
+            } catch {
+                let failure = MizarError(
+                    code: "REQUEST_FAILED",
+                    message: String(describing: error),
+                    retryable: true,
+                )
+                for pair in inflight where outcomes[pair.key] == nil {
+                    outcomes[pair.key] = .failure(failure)
+                }
+                return outcomes
+            }
+        }
+        return outcomes
+    }
+
+    func events() async -> AsyncStream<ServerFrame> {
+        let id = core.openEvents()
+        return AsyncStream { continuation in
+            let task = Task {
+                await self.forwardEvents(id: id, continuation: continuation)
+            }
+            continuation.onTermination = { _ in
+                task.cancel()
+            }
+        }
+    }
+
+    func sessionState(_ sessionId: String) async -> SessionState? {
+        let code = core.sessionStateCode(sessionId: sessionId)
+        guard code >= 0, code <= Int16(UInt8.max) else { return nil }
+        return SessionState(rawValue: UInt8(code))
+    }
+
+    func streamedText(_ sessionId: String) async -> String {
+        core.streamedText(sessionId: sessionId)
+    }
+
+    func isStateStale(_ sessionId: String) async -> Bool {
+        core.stateIsStale(sessionId: sessionId, nowMs: nowMs())
+    }
+
+    func drainStateFrames(_ sessionId: String) async -> [StateFrame] {
+        core.drainStateFrames(sessionId: sessionId).compactMap { data in
+            try? StateFrame(decoding: data)
+        }
+    }
+
+    private func open(_ spec: MizarLinkOpen) async throws -> String {
         let headers = spec.headers.map { HeaderPair(name: $0.0, value: $0.1) }
         try core.dispatch(command: .connect(
             authority: spec.authority,
@@ -52,8 +212,10 @@ actor MizarCoreLink {
             headers: headers,
         ))
         try await applyPending()
+        startPumpIfNeeded()
         while core.welcomeJson().isEmpty {
-            try await receiveNext()
+            let seen = frameGeneration
+            try await waitForFrame(after: seen)
             if core.welcomeJson().isEmpty, !core.closeReason().isEmpty {
                 throw MizarError(
                     code: "CONNECTION_CLOSED",
@@ -65,22 +227,14 @@ actor MizarCoreLink {
         return core.welcomeJson()
     }
 
-    /// Close the pump and the socket it opened.
-    func close() async {
-        core.closeLink()
-        try? await applyPending()
-    }
-
-    /// Send one request and wait until the host answers.
-    ///
-    /// An empty payload omits the JSON body. The result is JSON text, or `null`.
-    func call(method: String, payloadJSON: String = "") async throws -> String {
-        let id = try core.beginCall(method: method, payloadJson: payloadJSON)
+    private func callJSON(method: String, payload: JSONValue?) async throws -> String {
+        let id = try begin(method, payload: payload)
         try await applyPending()
         while true {
             switch core.takeCall(id: id) {
             case .pending:
-                try await receiveNext()
+                let seen = frameGeneration
+                try await waitForFrame(after: seen)
             case .ready(let json):
                 return json
             case .failed(let code, let message):
@@ -89,8 +243,122 @@ actor MizarCoreLink {
         }
     }
 
-    /// Read one socket frame into the pump and perform whatever it queues next.
-    func receiveNext() async throws {
+    private func begin(_ method: String, payload: JSONValue?) throws -> String {
+        let payloadJSON: String
+        if let payload {
+            payloadJSON = String(decoding: try payload.encoded(), as: UTF8.self)
+        } else {
+            payloadJSON = ""
+        }
+        do {
+            return try core.beginCall(method: method, payloadJson: payloadJSON)
+        } catch let error as FfiError {
+            switch error {
+            case .NotOpen:
+                throw MizarError(code: "NOT_OPEN", message: "the link is not open", retryable: true)
+            case .BadPayload:
+                throw MizarError(code: "BAD_PAYLOAD", message: "the payload is not json", retryable: false)
+            case .EmptyText:
+                throw MizarError(code: "EMPTY_TEXT", message: "the text is empty", retryable: false)
+            }
+        }
+    }
+
+    private func forwardEvents(
+        id: UInt64,
+        continuation: AsyncStream<ServerFrame>.Continuation,
+    ) async {
+        while !Task.isCancelled {
+            switch core.takeEvent(id: id) {
+            case .pending:
+                let seen = frameGeneration
+                do {
+                    try await waitForFrame(after: seen)
+                } catch {
+                    continuation.finish()
+                    return
+                }
+            case .closed:
+                continuation.finish()
+                return
+            case .frame(let json):
+                if let frame = try? JSONDecoder().decode(ServerFrame.self, from: Data(json.utf8)) {
+                    continuation.yield(frame)
+                }
+            }
+        }
+        continuation.finish()
+    }
+
+    private func startPumpIfNeeded() {
+        guard pump == nil else { return }
+        pump = Task {
+            while !Task.isCancelled {
+                do {
+                    try await receiveNext()
+                    if !core.closeReason().isEmpty {
+                        stopped = true
+                        failWaiters(MizarError(
+                            code: "CONNECTION_CLOSED",
+                            message: core.closeReason(),
+                            retryable: true,
+                        ))
+                        return
+                    }
+                    frameGeneration &+= 1
+                    resumeWaiters()
+                } catch {
+                    stopped = true
+                    failWaiters(error)
+                    return
+                }
+            }
+        }
+    }
+
+    private func waitForFrame(after seen: UInt64) async throws {
+        if stopped {
+            throw MizarError(
+                code: "CONNECTION_CLOSED",
+                message: core.closeReason().isEmpty ? "the socket is closed" : core.closeReason(),
+                retryable: true,
+            )
+        }
+        if frameGeneration != seen { return }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            if stopped {
+                continuation.resume(throwing: MizarError(
+                    code: "CONNECTION_CLOSED",
+                    message: "the socket is closed",
+                    retryable: true,
+                ))
+                return
+            }
+            if frameGeneration != seen {
+                continuation.resume()
+                return
+            }
+            waiters[UUID()] = continuation
+        }
+    }
+
+    private func resumeWaiters() {
+        let pending = waiters
+        waiters.removeAll()
+        for waiter in pending.values {
+            waiter.resume()
+        }
+    }
+
+    private func failWaiters(_ error: Error) {
+        let pending = waiters
+        waiters.removeAll()
+        for waiter in pending.values {
+            waiter.resume(throwing: error)
+        }
+    }
+
+    private func receiveNext() async throws {
         let frame: WebSocketFrame?
         do {
             frame = try await transport.receive()
@@ -137,6 +405,11 @@ actor MizarCoreLink {
                 break
             }
         }
+    }
+
+    private func jsonValue(_ json: String) -> JSONValue? {
+        if json == "null" { return nil }
+        return try? JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
     }
 
     private func nowMs() -> UInt64 {

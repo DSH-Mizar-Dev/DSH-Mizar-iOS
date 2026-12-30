@@ -194,7 +194,7 @@ public struct SessionActivityResult: Codable, Sendable, Equatable {
 
 // MARK: - The call
 
-public extension MizarConnection {
+public extension MizarCalling {
     /// Read the running turn's compact process details.
     ///
     /// Paid accounts only, by product decision: the app checks the plan before

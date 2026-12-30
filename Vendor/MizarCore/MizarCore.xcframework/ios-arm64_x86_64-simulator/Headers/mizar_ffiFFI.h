@@ -287,6 +287,11 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_close_reason(void*_Nonnull ptr,
 void uniffi_mizar_ffi_fn_method_corehandle_dispatch(void*_Nonnull ptr, RustBuffer command, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_DRAIN_STATE_FRAMES
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_DRAIN_STATE_FRAMES
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_drain_state_frames(void*_Nonnull ptr, RustBuffer session_id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_DROPPED_SNAPSHOTS
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_DROPPED_SNAPSHOTS
 uint64_t uniffi_mizar_ffi_fn_method_corehandle_dropped_snapshots(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -305,6 +310,21 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_poll(void*_Nonnull ptr, uint64_
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RECORDED
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RECORDED
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_recorded(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SESSION_STATE_CODE
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SESSION_STATE_CODE
+int16_t uniffi_mizar_ffi_fn_method_corehandle_session_state_code(void*_Nonnull ptr, RustBuffer session_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_STATE_IS_STALE
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_STATE_IS_STALE
+int8_t uniffi_mizar_ffi_fn_method_corehandle_state_is_stale(void*_Nonnull ptr, RustBuffer session_id, uint64_t now_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_STREAMED_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_STREAMED_TEXT
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_streamed_text(void*_Nonnull ptr, RustBuffer session_id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_TAKE_CALL
@@ -626,6 +646,12 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_dispatch(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_DRAIN_STATE_FRAMES
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_DRAIN_STATE_FRAMES
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_drain_state_frames(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_DROPPED_SNAPSHOTS
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_DROPPED_SNAPSHOTS
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_dropped_snapshots(void
@@ -647,6 +673,24 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_poll(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_RECORDED
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_RECORDED
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_recorded(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SESSION_STATE_CODE
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SESSION_STATE_CODE
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_session_state_code(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_STATE_IS_STALE
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_STATE_IS_STALE
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_state_is_stale(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_STREAMED_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_STREAMED_TEXT
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_streamed_text(void
     
 );
 #endif

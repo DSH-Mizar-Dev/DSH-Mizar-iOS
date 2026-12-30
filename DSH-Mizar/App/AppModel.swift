@@ -1911,9 +1911,9 @@ final class AppModel {
     /// The task consuming host-pushed events.
     private var eventListener: Task<Void, Never>?
     /// The socket whose event stream `eventListener` consumes.
-    @ObservationIgnored private var eventListenerConnection: MizarConnection?
+    @ObservationIgnored private var eventListenerConnection: (any HostLink)?
     /// Guards a second caller while `events()` is registering its subscription.
-    @ObservationIgnored private var eventListenerStartingFor: MizarConnection?
+    @ObservationIgnored private var eventListenerStartingFor: (any HostLink)?
     /// One coalesced session-catalog refresh for a burst of `session.changed`.
     private var sessionChangedRefresh: Task<Void, Never>?
     /// A `session.changed` arrived while the catalog refresh was cooling down.
@@ -2353,9 +2353,9 @@ final class AppModel {
     @ObservationIgnored private let linkWatchdogCoordinator = LinkWatchdogCoordinator()
     @ObservationIgnored private let runningPollCoordinator = RunningPollCoordinator()
 
-    private var connection: MizarConnection? { connectionCoordinator.activeConnection }
+    private var connection: (any HostLink)? { connectionCoordinator.activeConnection }
 
-    private func installConnection(_ next: MizarConnection) {
+    private func installConnection(_ next: any HostLink) {
         let old = connection
         connectionCoordinator.install(next)
         guard old !== next else { return }
@@ -5278,7 +5278,7 @@ final class AppModel {
     /// foreground refresh, reconnect, push, foreground return and the running
     /// poll share ordering, authorization and persistence rules.
     private func refreshSessionCatalog(
-        on connection: MizarConnection,
+        on connection: any HostLink,
         includeLegacyWorkspaces: Bool,
         historyValidity: (@MainActor () -> Bool)? = nil,
     ) async throws -> SessionCatalogApplyOutcome {
@@ -5856,7 +5856,7 @@ final class AppModel {
     /// delivered it. A stream from a replaced connection owns nothing here.
     private func applyEngineStatus(
         _ data: JSONValue,
-        from opened: MizarConnection,
+        from opened: any HostLink,
         tag: HostTag,
     ) {
         guard connection === opened,
@@ -10218,7 +10218,7 @@ final class AppModel {
     private func loggedCall<T: Decodable & Sendable>(
         _ method: String,
         payload: JSONValue? = nil,
-        on connection: MizarConnection,
+        on connection: any HostLink,
         as type: T.Type,
     ) async throws -> T {
         let started = ContinuousClock.now
@@ -11283,7 +11283,7 @@ final class AppModel {
     /// - Returns: the pages that arrived, keyed by session id.
     private func fetchConversationPages(
         _ entries: [ConversationSyncCoordinator.Entry],
-        over connection: MizarConnection,
+        over connection: any HostLink,
         historyValidity: (@MainActor () -> Bool)? = nil,
     ) async -> [String: SessionMessagesResult] {
         guard historyValidity?() ?? true else { return [:] }
@@ -13572,7 +13572,7 @@ final class AppModel {
     private func makeConnection(
         host: PairedHost,
         endpoint: PairedHost.Endpoint,
-    ) -> MizarConnection {
+    ) -> any HostLink {
         // Developer mode is applied here and nowhere else in the dial path:
         // every foreground socket -- a launch, a reconnect, a pairing's first
         // connect -- is built by this function, after the pairing was read from
@@ -13727,7 +13727,45 @@ final class AppModel {
             }
         }
 
-        return MizarConnection(configuration: configuration, makeTransport: makeTransport)
+        let accountId = isSelfHosted ? "" : (account.session?.profile.id ?? "")
+        let handshakeTimeoutMs = UInt64(timeout * 1_000)
+        switch endpoint {
+        case .direct(let authority):
+            return MizarCoreLink(
+                spec: MizarLinkOpen(
+                    authority: authority,
+                    token: host.deviceToken,
+                    appVersion: Self.appVersion,
+                    deviceModel: Self.deviceModel,
+                    engine: host.engine ?? "",
+                    accountId: accountId,
+                    handshakeTimeoutMs: handshakeTimeoutMs,
+                ),
+                timeout: timeout,
+            )
+        case .relay:
+            return MizarCoreLink(
+                spec: MizarLinkOpen(
+                    baseURL: baseURL(of: endpoint),
+                    token: host.deviceToken,
+                    appVersion: Self.appVersion,
+                    deviceModel: Self.deviceModel,
+                    engine: host.engine ?? "",
+                    accountId: accountId,
+                    handshakeTimeoutMs: handshakeTimeoutMs,
+                    headers: relayHeaders.keys.sorted().map { ($0, relayHeaders[$0] ?? "") },
+                ),
+                timeout: timeout,
+            )
+        case .p2p:
+            return MizarConnection(configuration: configuration, makeTransport: makeTransport)
+        }
+    }
+
+    /// The relay room a route names, or empty when the route is not a relay.
+    private func baseURL(of endpoint: PairedHost.Endpoint) -> String {
+        if case .relay(let baseURL) = endpoint { return baseURL }
+        return ""
     }
 
     /// Why the last usage read failed, when it did.
@@ -14710,9 +14748,9 @@ final class AppModel {
 
 @MainActor
 private final class ReconnectSocketCandidate: ReconnectCoordinator.Candidate {
-    let connection: MizarConnection
+    let connection: any HostLink
 
-    init(connection: MizarConnection) {
+    init(connection: any HostLink) {
         self.connection = connection
     }
 
@@ -14722,41 +14760,6 @@ private final class ReconnectSocketCandidate: ReconnectCoordinator.Candidate {
 
     func disconnect() async {
         await connection.disconnect()
-    }
-}
-
-extension MizarConnection: LinkWatchdogCoordinator.Connection {
-    /// One ping with a deadline of its own, not the request timeout.
-    ///
-    /// A dead TCP socket accepts a write and never answers. Racing the call
-    /// against a sleep is what turns that silence into a decision. The pending
-    /// continuation is cleaned up when the watchdog closes the socket.
-    func watchdogPing(within timeout: Duration) async -> Bool {
-        await withTaskGroup(of: Bool.self) { group in
-            group.addTask {
-                do {
-                    _ = try await self.call("ping", as: AppModel.PingResult.self)
-                    return true
-                } catch {
-                    return false
-                }
-            }
-            group.addTask {
-                try? await Task.sleep(for: timeout)
-                return false
-            }
-            let answered = await group.next() ?? false
-            group.cancelAll()
-            return answered
-        }
-    }
-
-    func watchdogDisconnect() async {
-        await disconnect()
-    }
-
-    func watchdogCloseReason() async -> String? {
-        closeReason()
     }
 }
 
