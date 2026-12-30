@@ -617,6 +617,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func recorded()  -> [String]
     
     /**
+     * Queue `push.presence`. The shell reports whether it is on screen.
+     */
+    func reportPresence(foreground: Bool) throws  -> String
+    
+    /**
      * Queue `session.prompt` that names already-uploaded attachments.
      *
      * Empty text is omitted. `mode` is omitted when empty. An empty id list,
@@ -661,6 +666,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * The next event for a subscription opened with `open_events`.
      */
     func takeEvent(id: UInt64)  -> EventPull
+    
+    /**
+     * Queue `push.unregister` with no payload.
+     */
+    func unregisterPush() throws  -> String
     
     /**
      * The welcome frame as JSON, or empty when the link is not ready.
@@ -901,6 +911,17 @@ open func recorded() -> [String]  {
 }
     
     /**
+     * Queue `push.presence`. The shell reports whether it is on screen.
+     */
+open func reportPresence(foreground: Bool)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_report_presence(self.uniffiClonePointer(),
+        FfiConverterBool.lower(foreground),$0
+    )
+})
+}
+    
+    /**
      * Queue `session.prompt` that names already-uploaded attachments.
      *
      * Empty text is omitted. `mode` is omitted when empty. An empty id list,
@@ -999,6 +1020,16 @@ open func takeEvent(id: UInt64) -> EventPull  {
     return try!  FfiConverterTypeEventPull_lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_take_event(self.uniffiClonePointer(),
         FfiConverterUInt64.lower(id),$0
+    )
+})
+}
+    
+    /**
+     * Queue `push.unregister` with no payload.
+     */
+open func unregisterPush()throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_unregister_push(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -2271,6 +2302,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_recorded() != 47573) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_report_presence() != 44460) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_send_attachments() != 12297) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -2293,6 +2327,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_take_event() != 11494) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_unregister_push() != 23251) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_welcome_json() != 44532) {

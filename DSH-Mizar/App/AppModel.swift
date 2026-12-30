@@ -12908,7 +12908,17 @@ final class AppModel {
     private func sendPresence() async {
         guard let connection else { return }
         let payload = JSONValue.object(["foreground": .bool(foreground)])
-        _ = try? await loggedCall("push.presence", payload: payload, on: connection, as: AcceptanceResult.self)
+        let started = ContinuousClock.now
+        do {
+            _ = try await connection.reportPresence(foreground: foreground)
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("push.presence", payload: payload, since: started, error: nil)
+        } catch {
+            logRequest("push.presence", payload: payload, since: started, error: error)
+        }
     }
 
     /// Forget this phone's notification endpoint.
@@ -12917,8 +12927,22 @@ final class AppModel {
     /// being woken for a machine it no longer knows about.
     func forgetPushRegistration() async {
         guard let connection else { return }
-        _ = try? await loggedCall("push.unregister", on: connection, as: PushUnregisterResult.self)
+        await unregisterPush(on: connection)
         log.add(.push, "asked the host to forget this phone's notification endpoint")
+    }
+
+    private func unregisterPush(on connection: any HostLink) async {
+        let started = ContinuousClock.now
+        do {
+            _ = try await connection.unregisterPush()
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("push.unregister", payload: nil, since: started, error: nil)
+        } catch {
+            logRequest("push.unregister", payload: nil, since: started, error: error)
+        }
     }
 
     /// Register for remote notifications if the operator has already agreed.
@@ -12943,11 +12967,7 @@ final class AppModel {
             // a registration left by an earlier build should be retired.
             PushRegistration.storedToken = nil
             if let connection {
-                _ = try? await loggedCall(
-                    "push.unregister",
-                    on: connection,
-                    as: PushUnregisterResult.self,
-                )
+                await unregisterPush(on: connection)
             }
             log.add(.push, "not a mobile install; no push registration kept")
             return

@@ -342,6 +342,11 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_poll(void*_Nonnull ptr, uint64_
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_recorded(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_REPORT_PRESENCE
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_REPORT_PRESENCE
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_report_presence(void*_Nonnull ptr, int8_t foreground, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SEND_ATTACHMENTS
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SEND_ATTACHMENTS
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_send_attachments(void*_Nonnull ptr, RustBuffer session_id, RustBuffer text, RustBuffer request_id, RustBuffer mode, RustBuffer attachment_ids, RustCallStatus *_Nonnull out_status
@@ -380,6 +385,11 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_take_call(void*_Nonnull ptr, Ru
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_TAKE_EVENT
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_TAKE_EVENT
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_take_event(void*_Nonnull ptr, uint64_t id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_UNREGISTER_PUSH
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_UNREGISTER_PUSH
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_unregister_push(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_WELCOME_JSON
@@ -757,6 +767,12 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_recorded(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_REPORT_PRESENCE
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_REPORT_PRESENCE
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_report_presence(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SEND_ATTACHMENTS
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SEND_ATTACHMENTS
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_send_attachments(void
@@ -802,6 +818,12 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_take_call(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_TAKE_EVENT
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_TAKE_EVENT
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_take_event(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_UNREGISTER_PUSH
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_UNREGISTER_PUSH
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_unregister_push(void
     
 );
 #endif

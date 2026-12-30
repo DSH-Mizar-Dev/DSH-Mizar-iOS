@@ -38,6 +38,8 @@ protocol HostLink: AnyObject, MizarCalling, LinkWatchdogCoordinator.Connection {
     func answerQuestion(callId: String, answersJson: String) async throws -> AcceptanceResult
     func createSession(cwd: String) async throws -> CreateSessionResult
     func forkSession(sessionId: String, atSeq: Int64) async throws -> HostForkResult
+    func reportPresence(foreground: Bool) async throws -> AcceptanceResult
+    func unregisterPush() async throws -> PushUnregisterResult
 }
 
 /// The host's answer to `session.archive`. The flag is decoded and then ignored:
@@ -179,6 +181,18 @@ extension HostLink {
             ]),
             as: HostForkResult.self,
         )
+    }
+
+    func reportPresence(foreground: Bool) async throws -> AcceptanceResult {
+        try await call(
+            "push.presence",
+            payload: .object(["foreground": .bool(foreground)]),
+            as: AcceptanceResult.self,
+        )
+    }
+
+    func unregisterPush() async throws -> PushUnregisterResult {
+        try await call("push.unregister", as: PushUnregisterResult.self)
     }
 }
 

@@ -367,6 +367,36 @@ actor MizarCoreLink: HostLink {
         return try value.decoded(as: HostForkResult.self)
     }
 
+    func reportPresence(foreground: Bool) async throws -> AcceptanceResult {
+        let id: String
+        do {
+            id = try core.reportPresence(foreground: foreground)
+        } catch let error as FfiError {
+            throw map(error)
+        }
+        let json = try await waitForCall(id)
+        guard json != "null" else {
+            throw MizarError(code: "EMPTY_RESULT", message: "push.presence answered without a result")
+        }
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        return try value.decoded(as: AcceptanceResult.self)
+    }
+
+    func unregisterPush() async throws -> PushUnregisterResult {
+        let id: String
+        do {
+            id = try core.unregisterPush()
+        } catch let error as FfiError {
+            throw map(error)
+        }
+        let json = try await waitForCall(id)
+        guard json != "null" else {
+            throw MizarError(code: "EMPTY_RESULT", message: "push.unregister answered without a result")
+        }
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        return try value.decoded(as: PushUnregisterResult.self)
+    }
+
     private func sessionCall<Result: Decodable & Sendable>(
         coreCall: () throws -> String,
         method: String,
