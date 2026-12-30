@@ -537,6 +537,11 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 public protocol CoreHandleProtocol: AnyObject, Sendable {
     
     /**
+     * The `account.balance` object.
+     */
+    func accountBalanceJson(client: BalanceClient)  -> String
+    
+    /**
      * Queue `approval.answer`. `outcome` is the host's word, such as `allowed-once`.
      */
     func answerApproval(requestId: String, outcome: String) throws  -> String
@@ -597,6 +602,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func droppedSnapshots()  -> UInt64
     
     /**
+     * The durable `session.create` object.
+     */
+    func durableSessionCreateJson(fields: DurableCreate)  -> String
+    
+    /**
      * Queue `session.fork` at an inclusive log boundary. An empty session id is refused.
      */
     func forkSession(sessionId: String, atSeq: Int64) throws  -> String
@@ -622,6 +632,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func recorded()  -> [String]
     
     /**
+     * The `relay.set` object.
+     */
+    func relaySetJson(url: String)  -> String
+    
+    /**
      * Queue `push.presence`. The shell reports whether it is on screen.
      */
     func reportPresence(foreground: Bool) throws  -> String
@@ -644,6 +659,19 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func sendPrompt(sessionId: String, text: String, requestId: String, mode: String) throws  -> String
     
     func sessionCall(method: String, sessionId: String) throws  -> String
+    
+    /**
+     * The `session.catalog` object. A missing cursor is an empty object.
+     */
+    func sessionCatalogJson(cursor: String, includeCursor: Bool)  -> String
+    
+    /**
+     * `{"sessionId"}` for a session-scoped read or command.
+     *
+     * An empty id is still sent. Callers that must refuse an empty id do that
+     * before they ask for the object.
+     */
+    func sessionIdJson(sessionId: String)  -> String
     
     /**
      * The `session.operation.status` object.
@@ -679,6 +707,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func setPermission(sessionId: String, preset: String) throws  -> String
     
     /**
+     * The `skill.catalog` object. `known` is sent even when it is empty.
+     */
+    func skillCatalogJson(known: [SkillKnown])  -> String
+    
+    /**
      * Whether the host went quiet while promising heartbeats.
      *
      * `now_ms` is the shell's clock. A terminal state is never stale.
@@ -709,6 +742,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * The welcome frame as JSON, or empty when the link is not ready.
      */
     func welcomeJson()  -> String
+    
+    /**
+     * The `workspace.create` object.
+     */
+    func workspaceCreateJson(name: String)  -> String
     
 }
 /**
@@ -775,6 +813,17 @@ public convenience init() {
 
     
 
+    
+    /**
+     * The `account.balance` object.
+     */
+open func accountBalanceJson(client: BalanceClient) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_balance_json(self.uniffiClonePointer(),
+        FfiConverterTypeBalanceClient_lower(client),$0
+    )
+})
+}
     
     /**
      * Queue `approval.answer`. `outcome` is the host's word, such as `allowed-once`.
@@ -901,6 +950,17 @@ open func droppedSnapshots() -> UInt64  {
 }
     
     /**
+     * The durable `session.create` object.
+     */
+open func durableSessionCreateJson(fields: DurableCreate) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_durable_session_create_json(self.uniffiClonePointer(),
+        FfiConverterTypeDurableCreate_lower(fields),$0
+    )
+})
+}
+    
+    /**
      * Queue `session.fork` at an inclusive log boundary. An empty session id is refused.
      */
 open func forkSession(sessionId: String, atSeq: Int64)throws  -> String  {
@@ -950,6 +1010,17 @@ open func pushRegisterJson(fields: PushRegister) -> String  {
 open func recorded() -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_recorded(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * The `relay.set` object.
+     */
+open func relaySetJson(url: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_relay_set_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(url),$0
     )
 })
 }
@@ -1005,6 +1076,32 @@ open func sessionCall(method: String, sessionId: String)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
     uniffi_mizar_ffi_fn_method_corehandle_session_call(self.uniffiClonePointer(),
         FfiConverterString.lower(method),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * The `session.catalog` object. A missing cursor is an empty object.
+     */
+open func sessionCatalogJson(cursor: String, includeCursor: Bool) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_session_catalog_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(cursor),
+        FfiConverterBool.lower(includeCursor),$0
+    )
+})
+}
+    
+    /**
+     * `{"sessionId"}` for a session-scoped read or command.
+     *
+     * An empty id is still sent. Callers that must refuse an empty id do that
+     * before they ask for the object.
+     */
+open func sessionIdJson(sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_session_id_json(self.uniffiClonePointer(),
         FfiConverterString.lower(sessionId),$0
     )
 })
@@ -1081,6 +1178,17 @@ open func setPermission(sessionId: String, preset: String)throws  -> String  {
 }
     
     /**
+     * The `skill.catalog` object. `known` is sent even when it is empty.
+     */
+open func skillCatalogJson(known: [SkillKnown]) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_skill_catalog_json(self.uniffiClonePointer(),
+        FfiConverterSequenceTypeSkillKnown.lower(known),$0
+    )
+})
+}
+    
+    /**
      * Whether the host went quiet while promising heartbeats.
      *
      * `now_ms` is the shell's clock. A terminal state is never stale.
@@ -1147,6 +1255,17 @@ open func welcomeJson() -> String  {
 })
 }
     
+    /**
+     * The `workspace.create` object.
+     */
+open func workspaceCreateJson(name: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_workspace_create_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(name),$0
+    )
+})
+}
+    
 
 }
 
@@ -1201,6 +1320,206 @@ public func FfiConverterTypeCoreHandle_lower(_ value: CoreHandle) -> UnsafeMutab
 }
 
 
+
+
+/**
+ * The `client` object inside `account.balance`.
+ */
+public struct BalanceClient {
+    /**
+     * App version string the shell already resolved.
+     */
+    public var version: String
+    /**
+     * Locale identifier.
+     */
+    public var locale: String
+    /**
+     * Seconds east of UTC. Negative is west.
+     */
+    public var timezoneOffsetSeconds: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * App version string the shell already resolved.
+         */version: String, 
+        /**
+         * Locale identifier.
+         */locale: String, 
+        /**
+         * Seconds east of UTC. Negative is west.
+         */timezoneOffsetSeconds: Int64) {
+        self.version = version
+        self.locale = locale
+        self.timezoneOffsetSeconds = timezoneOffsetSeconds
+    }
+}
+
+#if compiler(>=6)
+extension BalanceClient: Sendable {}
+#endif
+
+
+extension BalanceClient: Equatable, Hashable {
+    public static func ==(lhs: BalanceClient, rhs: BalanceClient) -> Bool {
+        if lhs.version != rhs.version {
+            return false
+        }
+        if lhs.locale != rhs.locale {
+            return false
+        }
+        if lhs.timezoneOffsetSeconds != rhs.timezoneOffsetSeconds {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(version)
+        hasher.combine(locale)
+        hasher.combine(timezoneOffsetSeconds)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBalanceClient: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BalanceClient {
+        return
+            try BalanceClient(
+                version: FfiConverterString.read(from: &buf), 
+                locale: FfiConverterString.read(from: &buf), 
+                timezoneOffsetSeconds: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: BalanceClient, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.version, into: &buf)
+        FfiConverterString.write(value.locale, into: &buf)
+        FfiConverterInt64.write(value.timezoneOffsetSeconds, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBalanceClient_lift(_ buf: RustBuffer) throws -> BalanceClient {
+    return try FfiConverterTypeBalanceClient.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBalanceClient_lower(_ value: BalanceClient) -> RustBuffer {
+    return FfiConverterTypeBalanceClient.lower(value)
+}
+
+
+/**
+ * The durable `session.create` object used by session settings.
+ *
+ * This is not the legacy create, which sends only `cwd`.
+ */
+public struct DurableCreate {
+    /**
+     * Working directory. Empty is sent.
+     */
+    public var cwd: String
+    /**
+     * Client operation id.
+     */
+    public var operationId: String
+    /**
+     * Engine id.
+     */
+    public var engineId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Working directory. Empty is sent.
+         */cwd: String, 
+        /**
+         * Client operation id.
+         */operationId: String, 
+        /**
+         * Engine id.
+         */engineId: String) {
+        self.cwd = cwd
+        self.operationId = operationId
+        self.engineId = engineId
+    }
+}
+
+#if compiler(>=6)
+extension DurableCreate: Sendable {}
+#endif
+
+
+extension DurableCreate: Equatable, Hashable {
+    public static func ==(lhs: DurableCreate, rhs: DurableCreate) -> Bool {
+        if lhs.cwd != rhs.cwd {
+            return false
+        }
+        if lhs.operationId != rhs.operationId {
+            return false
+        }
+        if lhs.engineId != rhs.engineId {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(cwd)
+        hasher.combine(operationId)
+        hasher.combine(engineId)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDurableCreate: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DurableCreate {
+        return
+            try DurableCreate(
+                cwd: FfiConverterString.read(from: &buf), 
+                operationId: FfiConverterString.read(from: &buf), 
+                engineId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DurableCreate, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.cwd, into: &buf)
+        FfiConverterString.write(value.operationId, into: &buf)
+        FfiConverterString.write(value.engineId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDurableCreate_lift(_ buf: RustBuffer) throws -> DurableCreate {
+    return try FfiConverterTypeDurableCreate.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDurableCreate_lower(_ value: DurableCreate) -> RustBuffer {
+    return FfiConverterTypeDurableCreate.lower(value)
+}
 
 
 /**
@@ -1713,6 +2032,91 @@ public func FfiConverterTypeSettingsApply_lift(_ buf: RustBuffer) throws -> Sett
 #endif
 public func FfiConverterTypeSettingsApply_lower(_ value: SettingsApply) -> RustBuffer {
     return FfiConverterTypeSettingsApply.lower(value)
+}
+
+
+/**
+ * One skill the phone already holds, for `skill.catalog`.
+ */
+public struct SkillKnown {
+    /**
+     * Skill id.
+     */
+    public var id: String
+    /**
+     * Fingerprint the host diffs against.
+     */
+    public var fingerprint: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Skill id.
+         */id: String, 
+        /**
+         * Fingerprint the host diffs against.
+         */fingerprint: String) {
+        self.id = id
+        self.fingerprint = fingerprint
+    }
+}
+
+#if compiler(>=6)
+extension SkillKnown: Sendable {}
+#endif
+
+
+extension SkillKnown: Equatable, Hashable {
+    public static func ==(lhs: SkillKnown, rhs: SkillKnown) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.fingerprint != rhs.fingerprint {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(fingerprint)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSkillKnown: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SkillKnown {
+        return
+            try SkillKnown(
+                id: FfiConverterString.read(from: &buf), 
+                fingerprint: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SkillKnown, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.fingerprint, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSkillKnown_lift(_ buf: RustBuffer) throws -> SkillKnown {
+    return try FfiConverterTypeSkillKnown.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSkillKnown_lower(_ value: SkillKnown) -> RustBuffer {
+    return FfiConverterTypeSkillKnown.lower(value)
 }
 
 // Note that we don't yet support `indirect` for enums.
@@ -2751,6 +3155,31 @@ fileprivate struct FfiConverterSequenceTypeHeaderPair: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeSkillKnown: FfiConverterRustBuffer {
+    typealias SwiftType = [SkillKnown]
+
+    public static func write(_ value: [SkillKnown], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSkillKnown.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SkillKnown] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SkillKnown]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSkillKnown.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeShellEvent: FfiConverterRustBuffer {
     typealias SwiftType = [ShellEvent]
 
@@ -2788,6 +3217,9 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_balance_json() != 31584) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_answer_approval() != 7371) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -2821,6 +3253,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_dropped_snapshots() != 6243) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_durable_session_create_json() != 53972) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_fork_session() != 13827) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -2836,6 +3271,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_recorded() != 47573) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_relay_set_json() != 22798) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_report_presence() != 44460) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -2846,6 +3284,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_session_call() != 10599) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_session_catalog_json() != 39902) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_session_id_json() != 6845) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_session_operation_status_json() != 5441) {
@@ -2861,6 +3305,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_set_permission() != 42613) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_skill_catalog_json() != 39239) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_state_is_stale() != 30262) {
@@ -2879,6 +3326,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_welcome_json() != 44532) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_workspace_create_json() != 63651) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_corehandle_new() != 21285) {

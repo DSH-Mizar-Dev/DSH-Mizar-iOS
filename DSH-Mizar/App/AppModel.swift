@@ -2284,11 +2284,11 @@ final class AppModel {
                 readBalance: {
                     try await connection.call(
                         "account.balance",
-                        payload: .object(["client": .object([
-                            "version": .string(Self.appVersion),
-                            "locale": .string(Locale.current.identifier),
-                            "timezoneOffsetSeconds": .number(Double(TimeZone.current.secondsFromGMT())),
-                        ])]),
+                        payload: SessionWirePayload.accountBalance(
+                            version: Self.appVersion,
+                            locale: Locale.current.identifier,
+                            timezoneOffsetSeconds: TimeZone.current.secondsFromGMT(),
+                        ),
                         as: DeepSeekBalanceResponse.self,
                     )
                 },
@@ -2332,7 +2332,7 @@ final class AppModel {
         do {
             return try await connection.call(
                 "session.stream",
-                payload: .object(["sessionId": .string(sessionId)]),
+                payload: SessionWirePayload.sessionId(sessionId),
                 as: StreamReplay.self,
             )
         } catch {
@@ -5282,12 +5282,7 @@ final class AppModel {
 
         if !sessionCatalogLegacyScopes.contains(request.scope) {
             do {
-                let payload: JSONValue
-                if let cursor = request.baselineCursor {
-                    payload = .object(["cursor": .string(cursor)])
-                } else {
-                    payload = .object([:])
-                }
+                let payload = SessionWirePayload.sessionCatalog(cursor: request.baselineCursor)
                 let response = try await loggedCall(
                     "session.catalog",
                     payload: payload,
@@ -6227,16 +6222,11 @@ final class AppModel {
 
         // What this phone holds, in the shape the host diffs against. Empty is
         // a legitimate value: a reinstalled phone asks for everything.
-        let known = agentSkills.map { skill in
-            JSONValue.object([
-                "id": .string(skill.id),
-                "fingerprint": .string(skill.fingerprint),
-            ])
-        }
+        let known = agentSkills.map { (id: $0.id, fingerprint: $0.fingerprint) }
         do {
             let delta = try await loggedCall(
                 "skill.catalog",
-                payload: .object(["known": .array(known)]),
+                payload: SessionWirePayload.skillCatalog(known),
                 on: connection,
                 as: AgentSkillDelta.self,
             )
@@ -6943,7 +6933,7 @@ final class AppModel {
         do {
             let result = try await connection.call(
                 "relay.set",
-                payload: .object(["url": .string(desired)]),
+                payload: SessionWirePayload.relaySet(url: desired),
                 as: RelaySetResult.self,
             )
             guard relayTierIsCurrent(tag, validity: validity) else { return }
@@ -7994,11 +7984,11 @@ final class AppModel {
             )
             let value = try await loggedCall(
                 "session.create",
-                payload: .object([
-                    "cwd": .string(cwd),
-                    "operationId": .string(createID.rawValue),
-                    "engineId": .string(agent.agentId),
-                ]),
+                payload: SessionWirePayload.durableCreate(
+                    cwd: cwd,
+                    operationId: createID.rawValue,
+                    engineId: agent.agentId,
+                ),
                 on: connection,
                 as: JSONValue.self,
             )
@@ -8107,7 +8097,7 @@ final class AppModel {
         if workspaceChoices.contains(where: { $0.title == trimmed }) {
             throw LocalWorkspaceFailure.duplicateName
         }
-        let payload = JSONValue.object(["name": .string(trimmed)])
+        let payload = SessionWirePayload.workspaceCreate(name: trimmed)
         let result = try await loggedCall(
             "workspace.create",
             payload: payload,
@@ -12378,7 +12368,7 @@ final class AppModel {
         defer { compactingSessions.remove(sessionId) }
         _ = try await call(
             "session.compact",
-            payload: JSONValue.object(["sessionId": .string(sessionId)]),
+            payload: SessionWirePayload.sessionId(sessionId),
             as: CompactSessionResult.self,
         )
     }
@@ -12465,7 +12455,7 @@ final class AppModel {
             return nil
         }
         do {
-            let payload = JSONValue.object(["sessionId": .string(sessionId)])
+            let payload = SessionWirePayload.sessionId(sessionId)
             let result = try await call(
                 "session.stats",
                 payload: payload,
@@ -12543,7 +12533,7 @@ final class AppModel {
             // asks again.
             let frame = try await loggedCall(
                 "session.goalPlan",
-                payload: .object(["sessionId": .string(sessionId)]),
+                payload: SessionWirePayload.sessionId(sessionId),
                 on: connection,
                 as: SessionGoalPlanFrame.self,
             )
@@ -12574,7 +12564,7 @@ final class AppModel {
         do {
             let frame = try await loggedCall(
                 "session.backgroundTasks",
-                payload: .object(["sessionId": .string(sessionId)]),
+                payload: SessionWirePayload.sessionId(sessionId),
                 on: connection,
                 as: SessionBackgroundTasksFrame.self,
             )

@@ -267,6 +267,11 @@ void*_Nonnull uniffi_mizar_ffi_fn_constructor_corehandle_new(RustCallStatus *_No
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_ACCOUNT_BALANCE_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_ACCOUNT_BALANCE_JSON
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_account_balance_json(void*_Nonnull ptr, RustBuffer client, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_ANSWER_APPROVAL
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_ANSWER_APPROVAL
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_answer_approval(void*_Nonnull ptr, RustBuffer request_id, RustBuffer outcome, RustCallStatus *_Nonnull out_status
@@ -322,6 +327,11 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_drain_state_frames(void*_Nonnul
 uint64_t uniffi_mizar_ffi_fn_method_corehandle_dropped_snapshots(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_DURABLE_SESSION_CREATE_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_DURABLE_SESSION_CREATE_JSON
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_durable_session_create_json(void*_Nonnull ptr, RustBuffer fields, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_FORK_SESSION
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_FORK_SESSION
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_fork_session(void*_Nonnull ptr, RustBuffer session_id, int64_t at_seq, RustCallStatus *_Nonnull out_status
@@ -347,6 +357,11 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_push_register_json(void*_Nonnul
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_recorded(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RELAY_SET_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RELAY_SET_JSON
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_relay_set_json(void*_Nonnull ptr, RustBuffer url, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_REPORT_PRESENCE
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_REPORT_PRESENCE
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_report_presence(void*_Nonnull ptr, int8_t foreground, RustCallStatus *_Nonnull out_status
@@ -365,6 +380,16 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_send_prompt(void*_Nonnull ptr, 
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SESSION_CALL
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SESSION_CALL
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_session_call(void*_Nonnull ptr, RustBuffer method, RustBuffer session_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SESSION_CATALOG_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SESSION_CATALOG_JSON
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_session_catalog_json(void*_Nonnull ptr, RustBuffer cursor, int8_t include_cursor, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SESSION_ID_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SESSION_ID_JSON
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_session_id_json(void*_Nonnull ptr, RustBuffer session_id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SESSION_OPERATION_STATUS_JSON
@@ -390,6 +415,11 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_set_model(void*_Nonnull ptr, Ru
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SET_PERMISSION
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SET_PERMISSION
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_set_permission(void*_Nonnull ptr, RustBuffer session_id, RustBuffer preset, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SKILL_CATALOG_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SKILL_CATALOG_JSON
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_skill_catalog_json(void*_Nonnull ptr, RustBuffer known, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_STATE_IS_STALE
@@ -420,6 +450,11 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_unregister_push(void*_Nonnull p
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_WELCOME_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_WELCOME_JSON
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_welcome_json(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_WORKSPACE_CREATE_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_WORKSPACE_CREATE_JSON
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_workspace_create_json(void*_Nonnull ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_MIZAR_FFI_RUSTBUFFER_ALLOC
@@ -702,6 +737,12 @@ void ffi_mizar_ffi_rust_future_free_void(uint64_t handle
 void ffi_mizar_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_ACCOUNT_BALANCE_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_ACCOUNT_BALANCE_JSON
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_account_balance_json(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_ANSWER_APPROVAL
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_ANSWER_APPROVAL
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_answer_approval(void
@@ -768,6 +809,12 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_dropped_snapshots(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_DURABLE_SESSION_CREATE_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_DURABLE_SESSION_CREATE_JSON
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_durable_session_create_json(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_FORK_SESSION
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_FORK_SESSION
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_fork_session(void
@@ -798,6 +845,12 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_recorded(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_RELAY_SET_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_RELAY_SET_JSON
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_relay_set_json(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_REPORT_PRESENCE
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_REPORT_PRESENCE
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_report_presence(void
@@ -819,6 +872,18 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_send_prompt(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SESSION_CALL
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SESSION_CALL
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_session_call(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SESSION_CATALOG_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SESSION_CATALOG_JSON
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_session_catalog_json(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SESSION_ID_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SESSION_ID_JSON
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_session_id_json(void
     
 );
 #endif
@@ -849,6 +914,12 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_set_model(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SET_PERMISSION
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SET_PERMISSION
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_set_permission(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SKILL_CATALOG_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SKILL_CATALOG_JSON
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_skill_catalog_json(void
     
 );
 #endif
@@ -885,6 +956,12 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_unregister_push(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_WELCOME_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_WELCOME_JSON
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_welcome_json(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_WORKSPACE_CREATE_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_WORKSPACE_CREATE_JSON
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_workspace_create_json(void
     
 );
 #endif
