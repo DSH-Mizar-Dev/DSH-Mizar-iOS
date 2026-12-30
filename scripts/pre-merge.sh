@@ -18,6 +18,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 SNAP_DERIVED=".devcache/DerivedData-snap"
 
+scripts/check-mizar-core.sh
+
 # Print "<name>|<udid>" for the simulator to use. Preference order:
 # MIZAR_SIMULATOR, "Mizar Runs", then the first available iPhone. `simctl list -j`
 # is parsed with node (already a dependency of the kernel suite), so a renamed or
