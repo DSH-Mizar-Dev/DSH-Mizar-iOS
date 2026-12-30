@@ -16,15 +16,18 @@ struct MizarLinkOpen: Sendable {
     var handshakeTimeoutMs: UInt64 = 0
     /// Upgrade headers, in send order. A direct dial leaves this empty.
     var headers: [(String, String)] = []
+    /// Far endpoint key. Empty for a direct or relay dial.
+    var endpointId = ""
 }
 
-/// Direct and relay socket driven by the Rust connection pump.
+/// Direct, relay, and punched sockets driven by the Rust connection pump.
 ///
 /// One task reads the socket. Calls and the event stream wait for that read.
-/// A punched route does not use this type: the pump refuses `mizar-net:` URLs.
+/// A punched route passes a punch transport. The plain socket refuses a
+/// `mizar-net:` URL, and the punch transport is only asked to open one.
 actor MizarCoreLink: HostLink {
     private let core = CoreHandle()
-    private let transport: URLSessionWebSocketTransport
+    private let transport: any WebSocketTransport
     private let spec: MizarLinkOpen
     private let started = Date()
     private var pump: Task<Void, Never>?
@@ -32,9 +35,13 @@ actor MizarCoreLink: HostLink {
     private var frameGeneration: UInt64 = 0
     private var stopped = false
 
-    init(spec: MizarLinkOpen, timeout: TimeInterval = 20) {
+    init(
+        spec: MizarLinkOpen,
+        timeout: TimeInterval = 20,
+        transport: (any WebSocketTransport)? = nil,
+    ) {
         self.spec = spec
-        transport = URLSessionWebSocketTransport(timeout: timeout)
+        self.transport = transport ?? URLSessionWebSocketTransport(timeout: timeout)
     }
 
     func connect() async throws -> WelcomeFrame {
@@ -210,6 +217,7 @@ actor MizarCoreLink: HostLink {
             locale: spec.locale,
             handshakeTimeoutMs: spec.handshakeTimeoutMs,
             headers: headers,
+            endpointId: spec.endpointId,
         ))
         try await applyPending()
         startPumpIfNeeded()
@@ -389,12 +397,21 @@ actor MizarCoreLink: HostLink {
                 guard let parsed = URL(string: url) else {
                     throw MizarError(code: "BAD_AUTHORITY", message: "cannot dial \(url)", retryable: false)
                 }
+                let punch = parsed.scheme == "mizar-net"
+                if punch != !spec.endpointId.isEmpty {
+                    throw MizarError(
+                        code: "P2P_TICKET_INVALID",
+                        message: "the ticket could not be used",
+                        retryable: false,
+                    )
+                }
                 var http: [String: String] = [:]
                 http.reserveCapacity(headers.count)
                 for header in headers {
                     http[header.name] = header.value
                 }
                 try await transport.connect(url: parsed, headers: http)
+                startPumpIfNeeded()
             case .outbound(let text):
                 try await transport.send(text: text)
             case .hangup:

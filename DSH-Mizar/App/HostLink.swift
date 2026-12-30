@@ -3,9 +3,9 @@ import MizarKit
 
 /// The live socket AppModel keeps, whether the pump is Swift or Rust.
 ///
-/// Direct and relay routes use ``MizarCoreLink``. A punched route and the
-/// on-device kernel still use ``MizarConnection``. Both answer this protocol,
-/// so the screen has one writer for a connection.
+/// Direct, relay, and punched routes use ``MizarCoreLink``. The on-device
+/// kernel still uses ``MizarConnection``. Both answer this protocol, so the
+/// screen has one writer for a connection.
 protocol HostLink: AnyObject, MizarCalling, LinkWatchdogCoordinator.Connection {
     func connect() async throws -> WelcomeFrame
     func disconnect() async

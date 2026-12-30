@@ -1093,11 +1093,14 @@ public enum Command {
          */revision: UInt64
     )
     /**
-     * Open a direct or relay session. The shell performs the dial.
+     * Open a direct, relay, or punched session. The shell performs the dial.
      *
-     * An empty `authority` and an empty `base_url` fail without a dial.
-     * When both are set, the direct authority wins. Empty hello fields are omitted.
+     * An empty `authority`, an empty `base_url`, and an empty `endpoint_id`
+     * fail without a dial. A punched route wins when `endpoint_id` is set:
+     * `base_url` is then only the relay hint inside the ticket. Otherwise a
+     * direct authority wins over `base_url`. Empty hello fields are omitted.
      * `handshake_timeout_ms` of zero keeps the 20 second default.
+     * The shell must open a `mizar-net:` URL with a punch transport.
      */
     case connect(
         /**
@@ -1129,7 +1132,10 @@ public enum Command {
          */handshakeTimeoutMs: UInt64, 
         /**
          * Upgrade headers. Direct dials pass an empty list.
-         */headers: [HeaderPair]
+         */headers: [HeaderPair], 
+        /**
+         * Far endpoint's base64url public key. Empty for a direct or relay dial.
+         */endpointId: String
     )
     /**
      * Queue text for a session. Empty text is refused.
@@ -1263,7 +1269,7 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
         case 1: return .publishSnapshot(domain: try FfiConverterTypeSnapshotDomain.read(from: &buf), revision: try FfiConverterUInt64.read(from: &buf)
         )
         
-        case 2: return .connect(authority: try FfiConverterString.read(from: &buf), baseUrl: try FfiConverterString.read(from: &buf), token: try FfiConverterString.read(from: &buf), appVersion: try FfiConverterString.read(from: &buf), deviceModel: try FfiConverterString.read(from: &buf), engine: try FfiConverterString.read(from: &buf), accountId: try FfiConverterString.read(from: &buf), locale: try FfiConverterString.read(from: &buf), handshakeTimeoutMs: try FfiConverterUInt64.read(from: &buf), headers: try FfiConverterSequenceTypeHeaderPair.read(from: &buf)
+        case 2: return .connect(authority: try FfiConverterString.read(from: &buf), baseUrl: try FfiConverterString.read(from: &buf), token: try FfiConverterString.read(from: &buf), appVersion: try FfiConverterString.read(from: &buf), deviceModel: try FfiConverterString.read(from: &buf), engine: try FfiConverterString.read(from: &buf), accountId: try FfiConverterString.read(from: &buf), locale: try FfiConverterString.read(from: &buf), handshakeTimeoutMs: try FfiConverterUInt64.read(from: &buf), headers: try FfiConverterSequenceTypeHeaderPair.read(from: &buf), endpointId: try FfiConverterString.read(from: &buf)
         )
         
         case 3: return .send(sessionId: try FfiConverterString.read(from: &buf), text: try FfiConverterString.read(from: &buf)
@@ -1318,7 +1324,7 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
             FfiConverterUInt64.write(revision, into: &buf)
             
         
-        case let .connect(authority,baseUrl,token,appVersion,deviceModel,engine,accountId,locale,handshakeTimeoutMs,headers):
+        case let .connect(authority,baseUrl,token,appVersion,deviceModel,engine,accountId,locale,handshakeTimeoutMs,headers,endpointId):
             writeInt(&buf, Int32(2))
             FfiConverterString.write(authority, into: &buf)
             FfiConverterString.write(baseUrl, into: &buf)
@@ -1330,6 +1336,7 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
             FfiConverterString.write(locale, into: &buf)
             FfiConverterUInt64.write(handshakeTimeoutMs, into: &buf)
             FfiConverterSequenceTypeHeaderPair.write(headers, into: &buf)
+            FfiConverterString.write(endpointId, into: &buf)
             
         
         case let .send(sessionId,text):

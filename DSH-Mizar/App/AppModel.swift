@@ -13644,91 +13644,9 @@ final class AppModel {
             signalHeaders = [:]
         }
 
-        let configuration: MizarConnection.Configuration
-        switch endpoint {
-        case .direct(let authority):
-            configuration = .init(
-                authority: authority,
-                token: host.deviceToken,
-                appVersion: Self.appVersion,
-                deviceModel: Self.deviceModel,
-                // The agent this pairing was opened for. The computer filters
-                // everything it sends by it, and a token the relay scoped wins
-                // over it on the computer's side, so this cannot widen anything.
-                engine: host.engine,
-                // Which account this phone is signed in to, when it is. A
-                // computer signed in to another one refuses the socket.
-                accountId: isSelfHosted ? nil : account.session?.profile.id,
-                // The handshake is given the same leash as the dial. A socket
-                // that opens and then says nothing is otherwise a screen stuck
-                // on "Connecting…" for as long as the process lives, and this
-                // route has already been given its chance by then.
-                handshakeTimeout: .seconds(timeout),
-                relayHeaders: relayHeaders,
-            )
-        case .relay(let baseURL):
-            configuration = .init(
-                authority: nil,
-                token: host.deviceToken,
-                appVersion: Self.appVersion,
-                deviceModel: Self.deviceModel,
-                engine: host.engine,
-                accountId: isSelfHosted ? nil : account.session?.profile.id,
-                baseURL: baseURL,
-                handshakeTimeout: .seconds(timeout),
-                relayHeaders: relayHeaders,
-            )
-        case .p2p(let relayBaseURL, let endpointId):
-            configuration = .init(
-                authority: nil,
-                token: host.deviceToken,
-                appVersion: Self.appVersion,
-                deviceModel: Self.deviceModel,
-                engine: host.engine,
-                accountId: isSelfHosted ? nil : account.session?.profile.id,
-                handshakeTimeout: .seconds(timeout),
-                relayHeaders: relayHeaders,
-                p2p: P2PRoute(relayBaseURL: relayBaseURL, endpointId: endpointId),
-            )
-        }
-
-        // Which wire the frames travel on. A punched route is the same Mizar
-        // protocol over a UDP stream the kernel negotiated, so the connection
-        // above is unchanged and only the transport differs — which is what the
-        // kernel's transport seam was for.
-        let makeTransport: @Sendable () -> any WebSocketTransport
-        switch endpoint {
-        case .direct, .relay:
-            makeTransport = { URLSessionWebSocketTransport(timeout: timeout) }
-        case .p2p(let relayBaseURL, _):
-            makeTransport = {
-                P2PWebSocketTransport(
-                    makeEngine: {
-                        // Derived from the device token, so the identity is
-                        // stable for the life of the pairing and needs no
-                        // storage of its own.
-                        MizarNetQUICEngine(identity: .device(forDeviceToken: host.deviceToken))
-                    },
-                    makeSignaling: {
-                        guard let url = PairingURI.relaySignalWebSocketURL(baseURL: relayBaseURL) else {
-                            throw MizarNetError.signalingFailed(reason: "the room does not form a URL")
-                        }
-                        let channel = WebSocketSignalingTransport(
-                            socket: URLSessionWebSocketTransport(timeout: timeout),
-                        )
-                        try await channel.open(url: url, headers: signalHeaders)
-                        return channel
-                    },
-                    // The desktop's signal endpoint says nothing until it
-                    // knows whose channel this is, so the same token that
-                    // authenticates the Mizar handshake goes first.
-                    deviceToken: host.deviceToken,
-                )
-            }
-        }
-
         let accountId = isSelfHosted ? "" : (account.session?.profile.id ?? "")
         let handshakeTimeoutMs = UInt64(timeout * 1_000)
+        let locale = MizarClientLocale.wireCode()
         switch endpoint {
         case .direct(let authority):
             return MizarCoreLink(
@@ -13739,6 +13657,7 @@ final class AppModel {
                     deviceModel: Self.deviceModel,
                     engine: host.engine ?? "",
                     accountId: accountId,
+                    locale: locale,
                     handshakeTimeoutMs: handshakeTimeoutMs,
                 ),
                 timeout: timeout,
@@ -13752,13 +13671,47 @@ final class AppModel {
                     deviceModel: Self.deviceModel,
                     engine: host.engine ?? "",
                     accountId: accountId,
+                    locale: locale,
                     handshakeTimeoutMs: handshakeTimeoutMs,
                     headers: relayHeaders.keys.sorted().map { ($0, relayHeaders[$0] ?? "") },
                 ),
                 timeout: timeout,
             )
-        case .p2p:
-            return MizarConnection(configuration: configuration, makeTransport: makeTransport)
+        case .p2p(let relayBaseURL, let endpointId):
+            // The punched route is the same pump over a transport that punches.
+            // The relay never sees the data socket, so the upgrade headers stay
+            // on the signal channel this transport opens.
+            let punch = P2PWebSocketTransport(
+                makeEngine: {
+                    MizarNetQUICEngine(identity: .device(forDeviceToken: host.deviceToken))
+                },
+                makeSignaling: {
+                    guard let url = PairingURI.relaySignalWebSocketURL(baseURL: relayBaseURL) else {
+                        throw MizarNetError.signalingFailed(reason: "the room does not form a URL")
+                    }
+                    let channel = WebSocketSignalingTransport(
+                        socket: URLSessionWebSocketTransport(timeout: timeout),
+                    )
+                    try await channel.open(url: url, headers: signalHeaders)
+                    return channel
+                },
+                deviceToken: host.deviceToken,
+            )
+            return MizarCoreLink(
+                spec: MizarLinkOpen(
+                    baseURL: relayBaseURL,
+                    token: host.deviceToken,
+                    appVersion: Self.appVersion,
+                    deviceModel: Self.deviceModel,
+                    engine: host.engine ?? "",
+                    accountId: accountId,
+                    locale: locale,
+                    handshakeTimeoutMs: handshakeTimeoutMs,
+                    endpointId: endpointId,
+                ),
+                timeout: timeout,
+                transport: punch,
+            )
         }
     }
 
