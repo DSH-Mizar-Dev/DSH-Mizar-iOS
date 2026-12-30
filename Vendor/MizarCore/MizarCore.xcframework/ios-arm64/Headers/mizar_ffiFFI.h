@@ -267,6 +267,11 @@ void*_Nonnull uniffi_mizar_ffi_fn_constructor_corehandle_new(RustCallStatus *_No
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_BEGIN_CALL
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_BEGIN_CALL
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_begin_call(void*_Nonnull ptr, RustBuffer method, RustBuffer payload_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_DISPATCH
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_DISPATCH
 void uniffi_mizar_ffi_fn_method_corehandle_dispatch(void*_Nonnull ptr, RustBuffer command, RustCallStatus *_Nonnull out_status
@@ -285,6 +290,11 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_poll(void*_Nonnull ptr, uint64_
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RECORDED
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RECORDED
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_recorded(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_TAKE_CALL
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_TAKE_CALL
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_take_call(void*_Nonnull ptr, RustBuffer id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_MIZAR_FFI_RUSTBUFFER_ALLOC
@@ -567,6 +577,12 @@ void ffi_mizar_ffi_rust_future_free_void(uint64_t handle
 void ffi_mizar_ffi_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_BEGIN_CALL
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_BEGIN_CALL
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_begin_call(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_DISPATCH
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_DISPATCH
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_dispatch(void
@@ -588,6 +604,12 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_poll(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_RECORDED
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_RECORDED
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_recorded(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_TAKE_CALL
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_TAKE_CALL
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_take_call(void
     
 );
 #endif

@@ -20,6 +20,24 @@ actor MizarCoreLink {
         try await applyPending()
     }
 
+    /// Send one request and wait until the host answers.
+    ///
+    /// An empty payload omits the JSON body. The result is JSON text, or `null`.
+    func call(method: String, payloadJSON: String = "") async throws -> String {
+        let id = try core.beginCall(method: method, payloadJson: payloadJSON)
+        try await applyPending()
+        while true {
+            switch core.takeCall(id: id) {
+            case .pending:
+                try await receiveNext()
+            case .ready(let json):
+                return json
+            case .failed(let code, let message):
+                throw MizarError(code: code, message: message, retryable: false)
+            }
+        }
+    }
+
     /// Read one socket frame into the pump and perform whatever it queues next.
     func receiveNext() async throws {
         let frame: WebSocketFrame?

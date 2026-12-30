@@ -505,6 +505,13 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 public protocol CoreHandleProtocol: AnyObject, Sendable {
     
     /**
+     * Send one request on the open link. The shell transmits the queued frame.
+     *
+     * An empty `payload_json` omits the payload. Any other text must be JSON.
+     */
+    func beginCall(method: String, payloadJson: String) throws  -> String
+    
+    /**
      * Apply one command. Snapshot commands enter the mailbox at the core clock.
      */
     func dispatch(command: Command) throws 
@@ -523,6 +530,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Commands accepted so far, in order. Empty sends are absent.
      */
     func recorded()  -> [String]
+    
+    /**
+     * The answer for `id`, once. Pending stays pending.
+     */
+    func takeCall(id: String)  -> CallState
     
 }
 /**
@@ -591,6 +603,20 @@ public convenience init() {
 
     
     /**
+     * Send one request on the open link. The shell transmits the queued frame.
+     *
+     * An empty `payload_json` omits the payload. Any other text must be JSON.
+     */
+open func beginCall(method: String, payloadJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_begin_call(self.uniffiClonePointer(),
+        FfiConverterString.lower(method),
+        FfiConverterString.lower(payloadJson),$0
+    )
+})
+}
+    
+    /**
      * Apply one command. Snapshot commands enter the mailbox at the core clock.
      */
 open func dispatch(command: Command)throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
@@ -627,6 +653,17 @@ open func poll(nowMs: UInt64) -> [ShellEvent]  {
 open func recorded() -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_recorded(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * The answer for `id`, once. Pending stays pending.
+     */
+open func takeCall(id: String) -> CallState  {
+    return try!  FfiConverterTypeCallState_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_take_call(self.uniffiClonePointer(),
+        FfiConverterString.lower(id),$0
     )
 })
 }
@@ -683,6 +720,111 @@ public func FfiConverterTypeCoreHandle_lift(_ pointer: UnsafeMutableRawPointer) 
 public func FfiConverterTypeCoreHandle_lower(_ value: CoreHandle) -> UnsafeMutableRawPointer {
     return FfiConverterTypeCoreHandle.lower(value)
 }
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * A request the shell asked the pump to send.
+ */
+
+public enum CallState {
+    
+    /**
+     * The host has not answered.
+     */
+    case pending
+    /**
+     * The host answered. `null` is an empty result.
+     */
+    case ready(
+        /**
+         * JSON text of the result.
+         */json: String
+    )
+    /**
+     * The host rejected the call, or it timed out.
+     */
+    case failed(
+        /**
+         * Stable code.
+         */code: String, 
+        /**
+         * Sentence the shell may show.
+         */message: String
+    )
+}
+
+
+#if compiler(>=6)
+extension CallState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCallState: FfiConverterRustBuffer {
+    typealias SwiftType = CallState
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CallState {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .pending
+        
+        case 2: return .ready(json: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .failed(code: try FfiConverterString.read(from: &buf), message: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: CallState, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .pending:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .ready(json):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(json, into: &buf)
+            
+        
+        case let .failed(code,message):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(code, into: &buf)
+            FfiConverterString.write(message, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCallState_lift(_ buf: RustBuffer) throws -> CallState {
+    return try FfiConverterTypeCallState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCallState_lower(_ value: CallState) -> RustBuffer {
+    return FfiConverterTypeCallState.lower(value)
+}
+
+
+extension CallState: Equatable, Hashable {}
+
+
+
 
 
 
@@ -1015,6 +1157,14 @@ public enum FfiError: Swift.Error {
      * `Send` carried no text.
      */
     case EmptyText
+    /**
+     * `begin_call` ran before a welcome, or the socket was gone.
+     */
+    case NotOpen
+    /**
+     * `begin_call` was given payload text that is not JSON.
+     */
+    case BadPayload
 }
 
 
@@ -1032,6 +1182,8 @@ public struct FfiConverterTypeFfiError: FfiConverterRustBuffer {
 
         
         case 1: return .EmptyText
+        case 2: return .NotOpen
+        case 3: return .BadPayload
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -1046,6 +1198,14 @@ public struct FfiConverterTypeFfiError: FfiConverterRustBuffer {
         
         case .EmptyText:
             writeInt(&buf, Int32(1))
+        
+        
+        case .NotOpen:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .BadPayload:
+            writeInt(&buf, Int32(3))
         
         }
     }
@@ -1444,6 +1604,9 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_begin_call() != 59791) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_dispatch() != 59521) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -1454,6 +1617,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_recorded() != 47573) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_take_call() != 13367) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_corehandle_new() != 21285) {
