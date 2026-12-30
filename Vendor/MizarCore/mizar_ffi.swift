@@ -568,6 +568,15 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func recorded()  -> [String]
     
     /**
+     * Queue `session.prompt`. `mode` is omitted when empty, which is `queue`.
+     *
+     * The returned id is the wire id. The shell sends the queued frame and
+     * reads the answer with `take_call`. Empty text is refused. An empty
+     * request id is refused. A link without a welcome is not open.
+     */
+    func sendPrompt(sessionId: String, text: String, requestId: String, mode: String) throws  -> String
+    
+    /**
      * Wire code of the session's state, or `-1` when the host has not said.
      */
     func sessionStateCode(sessionId: String)  -> Int16
@@ -756,6 +765,24 @@ open func poll(nowMs: UInt64) -> [ShellEvent]  {
 open func recorded() -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_recorded(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Queue `session.prompt`. `mode` is omitted when empty, which is `queue`.
+     *
+     * The returned id is the wire id. The shell sends the queued frame and
+     * reads the answer with `take_call`. Empty text is refused. An empty
+     * request id is refused. A link without a welcome is not open.
+     */
+open func sendPrompt(sessionId: String, text: String, requestId: String, mode: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_send_prompt(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(text),
+        FfiConverterString.lower(requestId),
+        FfiConverterString.lower(mode),$0
     )
 })
 }
@@ -2066,6 +2093,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_recorded() != 47573) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_send_prompt() != 25054) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_session_state_code() != 41759) {

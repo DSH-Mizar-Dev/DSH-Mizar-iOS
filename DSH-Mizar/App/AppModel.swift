@@ -6348,6 +6348,7 @@ final class AppModel {
         // same prompt idempotent, and reusing one would make a second, genuinely
         // different prompt look like a duplicate.
         let requestId = UUID().uuidString
+        let modeWire = mode.isExplicitOnTheWire ? mode.rawValue : ""
         var fields: [String: JSONValue] = [
             "sessionId": .string(sessionId),
             "text": .string(text),
@@ -6357,14 +6358,26 @@ final class AppModel {
         // has never heard of the field; spelling out the default on every send
         // would put every ordinary prompt behind a newer plugin. See
         // ``PromptMode/isExplicitOnTheWire``.
-        if mode.isExplicitOnTheWire { fields["mode"] = .string(mode.rawValue) }
+        if !modeWire.isEmpty { fields["mode"] = .string(modeWire) }
         do {
-            let result = try await loggedCall(
-                "session.prompt",
-                payload: .object(fields),
-                on: connection,
-                as: PromptResult.self,
-            )
+            let started = ContinuousClock.now
+            let result: PromptResult
+            do {
+                result = try await connection.sendSessionPrompt(
+                    sessionId: sessionId,
+                    text: text,
+                    requestId: requestId,
+                    mode: modeWire,
+                )
+                if self.connection === connection {
+                    lastHostContactAt = Date()
+                    refreshHostLiveness()
+                }
+                logRequest("session.prompt", payload: .object(fields), since: started, error: nil)
+            } catch {
+                logRequest("session.prompt", payload: .object(fields), since: started, error: error)
+                throw error
+            }
             // Direct evidence, before any list read: the host has accepted a
             // prompt, so a turn is executing for this session whether or not the
             // list the app holds says so. See ``notePromptAccepted(for:)``.

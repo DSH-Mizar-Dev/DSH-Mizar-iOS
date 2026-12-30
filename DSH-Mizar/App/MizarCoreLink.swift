@@ -235,6 +235,34 @@ actor MizarCoreLink: HostLink {
         return core.welcomeJson()
     }
 
+    func sendSessionPrompt(
+        sessionId: String,
+        text: String,
+        requestId: String,
+        mode: String,
+    ) async throws -> PromptResult {
+        let id: String
+        do {
+            id = try core.sendPrompt(
+                sessionId: sessionId,
+                text: text,
+                requestId: requestId,
+                mode: mode,
+            )
+        } catch let error as FfiError {
+            throw map(error)
+        }
+        let json = try await waitForCall(id)
+        guard json != "null" else {
+            throw MizarError(
+                code: "EMPTY_RESULT",
+                message: "session.prompt answered without a result",
+            )
+        }
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        return try value.decoded(as: PromptResult.self)
+    }
+
     private func callJSON(method: String, payload: JSONValue?) async throws -> String {
         let id = try begin(method, payload: payload)
         try await applyPending()
@@ -261,13 +289,32 @@ actor MizarCoreLink: HostLink {
         do {
             return try core.beginCall(method: method, payloadJson: payloadJSON)
         } catch let error as FfiError {
-            switch error {
-            case .NotOpen:
-                throw MizarError(code: "NOT_OPEN", message: "the link is not open", retryable: true)
-            case .BadPayload:
-                throw MizarError(code: "BAD_PAYLOAD", message: "the payload is not json", retryable: false)
-            case .EmptyText:
-                throw MizarError(code: "EMPTY_TEXT", message: "the text is empty", retryable: false)
+            throw map(error)
+        }
+    }
+
+    private func map(_ error: FfiError) -> MizarError {
+        switch error {
+        case .NotOpen:
+            MizarError(code: "NOT_OPEN", message: "the link is not open", retryable: true)
+        case .BadPayload:
+            MizarError(code: "BAD_PAYLOAD", message: "the payload is not json", retryable: false)
+        case .EmptyText:
+            MizarError(code: "EMPTY_TEXT", message: "the text is empty", retryable: false)
+        }
+    }
+
+    private func waitForCall(_ id: String) async throws -> String {
+        try await applyPending()
+        while true {
+            switch core.takeCall(id: id) {
+            case .pending:
+                let seen = frameGeneration
+                try await waitForFrame(after: seen)
+            case .ready(let json):
+                return json
+            case .failed(let code, let message):
+                throw MizarError(code: code, message: message, retryable: false)
             }
         }
     }

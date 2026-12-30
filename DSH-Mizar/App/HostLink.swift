@@ -19,6 +19,12 @@ protocol HostLink: AnyObject, MizarCalling, LinkWatchdogCoordinator.Connection {
     func streamedText(_ sessionId: String) async -> String
     func isStateStale(_ sessionId: String) async -> Bool
     func drainStateFrames(_ sessionId: String) async -> [StateFrame]
+    func sendSessionPrompt(
+        sessionId: String,
+        text: String,
+        requestId: String,
+        mode: String,
+    ) async throws -> PromptResult
 }
 
 extension HostLink {
@@ -48,6 +54,23 @@ extension HostLink {
 
     func watchdogCloseReason() async -> String? {
         await closeReason()
+    }
+
+    func sendSessionPrompt(
+        sessionId: String,
+        text: String,
+        requestId: String,
+        mode: String,
+    ) async throws -> PromptResult {
+        var fields: [String: JSONValue] = [
+            "sessionId": .string(sessionId),
+            "text": .string(text),
+            "requestId": .string(requestId),
+        ]
+        if !mode.isEmpty {
+            fields["mode"] = .string(mode)
+        }
+        return try await call("session.prompt", payload: .object(fields), as: PromptResult.self)
     }
 }
 
