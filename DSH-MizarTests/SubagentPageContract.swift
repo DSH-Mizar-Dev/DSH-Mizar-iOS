@@ -29,15 +29,24 @@ import Testing
 struct SubagentPageContract {
     @Test
     func aChildsPageIsReadThroughItsParent() throws {
+        // Resolved from the row, and only for a delegated child: the host's
+        // own `origin` mark, not the mere presence of a parent. A fork carries
+        // a parent and is not marked `isSubagent`, so it never reaches the page.
         try AppSourceContract.expectFragments(
             [
-                // The key the plugin turns back into a subagent address.
-                #"fields["parentSessionId"] = .string(parentSessionId)"#,
-                // Resolved from the row, and only for a delegated child: the
-                // host's own `origin` mark, not the mere presence of a parent.
                 #"$0.sessionId == sessionId && $0.isSubagent"#,
             ],
             in: "DSH-Mizar/App/AppModel.swift",
+            describing: "subagent page addressing",
+        )
+        // The key the plugin turns back into a subagent address. The kernel
+        // inserts it when a parent was supplied; the fallback object does too.
+        try AppSourceContract.expectFragments(
+            [
+                "includeParent: page.parentSessionId != nil",
+                #"fields["parentSessionId"] = .string(parent)"#,
+            ],
+            in: "DSH-Mizar/App/SessionWirePayload.swift",
             describing: "subagent page addressing",
         )
     }
