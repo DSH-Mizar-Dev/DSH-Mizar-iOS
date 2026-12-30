@@ -521,6 +521,11 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 public protocol CoreHandleProtocol: AnyObject, Sendable {
     
     /**
+     * Queue `approval.answer`. `outcome` is the host's word, such as `allowed-once`.
+     */
+    func answerApproval(requestId: String, outcome: String) throws  -> String
+    
+    /**
      * Queue `session.archive`. The host refuses a session whose turn is running.
      */
     func archiveSession(sessionId: String) throws  -> String
@@ -685,6 +690,18 @@ public convenience init() {
 
     
 
+    
+    /**
+     * Queue `approval.answer`. `outcome` is the host's word, such as `allowed-once`.
+     */
+open func answerApproval(requestId: String, outcome: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_answer_approval(self.uniffiClonePointer(),
+        FfiConverterString.lower(requestId),
+        FfiConverterString.lower(outcome),$0
+    )
+})
+}
     
     /**
      * Queue `session.archive`. The host refuses a session whose turn is running.
@@ -2110,6 +2127,9 @@ private let initializationResult: InitializationResult = {
     let scaffolding_contract_version = ffi_mizar_ffi_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_answer_approval() != 7371) {
+        return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_archive_session() != 25005) {
         return InitializationResult.apiChecksumMismatch

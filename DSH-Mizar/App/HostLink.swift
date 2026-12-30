@@ -27,6 +27,7 @@ protocol HostLink: AnyObject, MizarCalling, LinkWatchdogCoordinator.Connection {
     ) async throws -> PromptResult
     func cancelSession(_ sessionId: String) async throws
     func archiveSession(_ sessionId: String) async throws
+    func answerApproval(requestId: String, outcome: String) async throws -> AcceptanceResult
 }
 
 /// The host's answer to `session.archive`. The flag is decoded and then ignored:
@@ -95,6 +96,17 @@ extension HostLink {
             "session.archive",
             payload: .object(["sessionId": .string(sessionId)]),
             as: HostArchiveAck.self,
+        )
+    }
+
+    func answerApproval(requestId: String, outcome: String) async throws -> AcceptanceResult {
+        try await call(
+            "approval.answer",
+            payload: .object([
+                "requestId": .string(requestId),
+                "outcome": .string(outcome),
+            ]),
+            as: AcceptanceResult.self,
         )
     }
 }

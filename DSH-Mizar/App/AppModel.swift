@@ -5920,12 +5920,23 @@ final class AppModel {
             "requestId": .string(approval.requestId),
             "outcome": .string(outcome.rawValue),
         ])
-        let accepted = (try? await loggedCall(
-            "approval.answer",
-            payload: payload,
-            on: connection,
-            as: AcceptanceResult.self,
-        ))?.accepted ?? false
+        let started = ContinuousClock.now
+        let accepted: Bool
+        do {
+            let result = try await connection.answerApproval(
+                requestId: approval.requestId,
+                outcome: outcome.rawValue,
+            )
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("approval.answer", payload: payload, since: started, error: nil)
+            accepted = result.accepted
+        } catch {
+            logRequest("approval.answer", payload: payload, since: started, error: error)
+            accepted = false
+        }
         // An approval that lets the agent continue is a prompt by another name:
         // the host is about to run a turn for this session, and the app does not
         // re-read the list after answering. Direct evidence, like a send.
