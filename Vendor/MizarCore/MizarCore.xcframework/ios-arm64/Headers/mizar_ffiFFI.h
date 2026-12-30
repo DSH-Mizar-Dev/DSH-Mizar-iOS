@@ -272,6 +272,16 @@ void*_Nonnull uniffi_mizar_ffi_fn_constructor_corehandle_new(RustCallStatus *_No
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_begin_call(void*_Nonnull ptr, RustBuffer method, RustBuffer payload_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CLOSE_LINK
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CLOSE_LINK
+void uniffi_mizar_ffi_fn_method_corehandle_close_link(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CLOSE_REASON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CLOSE_REASON
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_close_reason(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_DISPATCH
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_DISPATCH
 void uniffi_mizar_ffi_fn_method_corehandle_dispatch(void*_Nonnull ptr, RustBuffer command, RustCallStatus *_Nonnull out_status
@@ -280,6 +290,11 @@ void uniffi_mizar_ffi_fn_method_corehandle_dispatch(void*_Nonnull ptr, RustBuffe
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_DROPPED_SNAPSHOTS
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_DROPPED_SNAPSHOTS
 uint64_t uniffi_mizar_ffi_fn_method_corehandle_dropped_snapshots(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_OPEN_EVENTS
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_OPEN_EVENTS
+uint64_t uniffi_mizar_ffi_fn_method_corehandle_open_events(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_POLL
@@ -295,6 +310,16 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_recorded(void*_Nonnull ptr, Rus
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_TAKE_CALL
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_TAKE_CALL
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_take_call(void*_Nonnull ptr, RustBuffer id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_TAKE_EVENT
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_TAKE_EVENT
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_take_event(void*_Nonnull ptr, uint64_t id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_WELCOME_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_WELCOME_JSON
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_welcome_json(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_MIZAR_FFI_RUSTBUFFER_ALLOC
@@ -583,6 +608,18 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_begin_call(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_CLOSE_LINK
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_CLOSE_LINK
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_close_link(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_CLOSE_REASON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_CLOSE_REASON
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_close_reason(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_DISPATCH
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_DISPATCH
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_dispatch(void
@@ -592,6 +629,12 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_dispatch(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_DROPPED_SNAPSHOTS
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_DROPPED_SNAPSHOTS
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_dropped_snapshots(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_OPEN_EVENTS
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_OPEN_EVENTS
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_open_events(void
     
 );
 #endif
@@ -610,6 +653,18 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_recorded(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_TAKE_CALL
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_TAKE_CALL
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_take_call(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_TAKE_EVENT
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_TAKE_EVENT
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_take_event(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_WELCOME_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_WELCOME_JSON
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_welcome_json(void
     
 );
 #endif

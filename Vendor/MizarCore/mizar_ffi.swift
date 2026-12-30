@@ -512,6 +512,16 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func beginCall(method: String, payloadJson: String) throws  -> String
     
     /**
+     * Close the socket and fail calls that are still open.
+     */
+    func closeLink() 
+    
+    /**
+     * Why the socket closed, or empty when it has not.
+     */
+    func closeReason()  -> String
+    
+    /**
      * Apply one command. Snapshot commands enter the mailbox at the core clock.
      */
     func dispatch(command: Command) throws 
@@ -520,6 +530,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Snapshots that never reached the shell.
      */
     func droppedSnapshots()  -> UInt64
+    
+    /**
+     * Subscribe to host events. Zero means there is no link.
+     */
+    func openEvents()  -> UInt64
     
     /**
      * Advance the clock and return every event that is ready.
@@ -535,6 +550,16 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * The answer for `id`, once. Pending stays pending.
      */
     func takeCall(id: String)  -> CallState
+    
+    /**
+     * The next event for a subscription opened with `open_events`.
+     */
+    func takeEvent(id: UInt64)  -> EventPull
+    
+    /**
+     * The welcome frame as JSON, or empty when the link is not ready.
+     */
+    func welcomeJson()  -> String
     
 }
 /**
@@ -617,6 +642,25 @@ open func beginCall(method: String, payloadJson: String)throws  -> String  {
 }
     
     /**
+     * Close the socket and fail calls that are still open.
+     */
+open func closeLink()  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_close_link(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * Why the socket closed, or empty when it has not.
+     */
+open func closeReason() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_close_reason(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
      * Apply one command. Snapshot commands enter the mailbox at the core clock.
      */
 open func dispatch(command: Command)throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
@@ -632,6 +676,16 @@ open func dispatch(command: Command)throws   {try rustCallWithError(FfiConverter
 open func droppedSnapshots() -> UInt64  {
     return try!  FfiConverterUInt64.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_dropped_snapshots(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Subscribe to host events. Zero means there is no link.
+     */
+open func openEvents() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_open_events(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -664,6 +718,27 @@ open func takeCall(id: String) -> CallState  {
     return try!  FfiConverterTypeCallState_lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_take_call(self.uniffiClonePointer(),
         FfiConverterString.lower(id),$0
+    )
+})
+}
+    
+    /**
+     * The next event for a subscription opened with `open_events`.
+     */
+open func takeEvent(id: UInt64) -> EventPull  {
+    return try!  FfiConverterTypeEventPull_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_take_event(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(id),$0
+    )
+})
+}
+    
+    /**
+     * The welcome frame as JSON, or empty when the link is not ready.
+     */
+open func welcomeJson() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_welcome_json(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -722,6 +797,91 @@ public func FfiConverterTypeCoreHandle_lower(_ value: CoreHandle) -> UnsafeMutab
 }
 
 
+
+
+/**
+ * One HTTP header on the WebSocket upgrade.
+ */
+public struct HeaderPair {
+    /**
+     * Header name.
+     */
+    public var name: String
+    /**
+     * Header value.
+     */
+    public var value: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Header name.
+         */name: String, 
+        /**
+         * Header value.
+         */value: String) {
+        self.name = name
+        self.value = value
+    }
+}
+
+#if compiler(>=6)
+extension HeaderPair: Sendable {}
+#endif
+
+
+extension HeaderPair: Equatable, Hashable {
+    public static func ==(lhs: HeaderPair, rhs: HeaderPair) -> Bool {
+        if lhs.name != rhs.name {
+            return false
+        }
+        if lhs.value != rhs.value {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(name)
+        hasher.combine(value)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHeaderPair: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HeaderPair {
+        return
+            try HeaderPair(
+                name: FfiConverterString.read(from: &buf), 
+                value: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HeaderPair, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.value, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHeaderPair_lift(_ buf: RustBuffer) throws -> HeaderPair {
+    return try FfiConverterTypeHeaderPair.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHeaderPair_lower(_ value: HeaderPair) -> RustBuffer {
+    return FfiConverterTypeHeaderPair.lower(value)
+}
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
@@ -848,15 +1008,43 @@ public enum Command {
          */revision: UInt64
     )
     /**
-     * Open a direct session. The shell performs the dial.
+     * Open a direct or relay session. The shell performs the dial.
+     *
+     * An empty `authority` and an empty `base_url` fail without a dial.
+     * When both are set, the direct authority wins. Empty hello fields are omitted.
+     * `handshake_timeout_ms` of zero keeps the 20 second default.
      */
     case connect(
         /**
-         * Host authority, `host:port`.
+         * Host authority, `host:port`. Empty when this is a relay dial.
          */authority: String, 
         /**
+         * Relay room URL. Empty when this is a direct dial.
+         */baseUrl: String, 
+        /**
          * Device token inside hello. Not a relay header.
-         */token: String
+         */token: String, 
+        /**
+         * `appVersion` in hello. Empty omits it.
+         */appVersion: String, 
+        /**
+         * `deviceModel` in hello. Empty omits it.
+         */deviceModel: String, 
+        /**
+         * `engine` in hello. Empty omits it.
+         */engine: String, 
+        /**
+         * `accountId` in hello. Empty omits it.
+         */accountId: String, 
+        /**
+         * `locale` in hello. Empty omits it.
+         */locale: String, 
+        /**
+         * How long the hello may go unanswered, in milliseconds.
+         */handshakeTimeoutMs: UInt64, 
+        /**
+         * Upgrade headers. Direct dials pass an empty list.
+         */headers: [HeaderPair]
     )
     /**
      * Queue text for a session. Empty text is refused.
@@ -990,7 +1178,7 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
         case 1: return .publishSnapshot(domain: try FfiConverterTypeSnapshotDomain.read(from: &buf), revision: try FfiConverterUInt64.read(from: &buf)
         )
         
-        case 2: return .connect(authority: try FfiConverterString.read(from: &buf), token: try FfiConverterString.read(from: &buf)
+        case 2: return .connect(authority: try FfiConverterString.read(from: &buf), baseUrl: try FfiConverterString.read(from: &buf), token: try FfiConverterString.read(from: &buf), appVersion: try FfiConverterString.read(from: &buf), deviceModel: try FfiConverterString.read(from: &buf), engine: try FfiConverterString.read(from: &buf), accountId: try FfiConverterString.read(from: &buf), locale: try FfiConverterString.read(from: &buf), handshakeTimeoutMs: try FfiConverterUInt64.read(from: &buf), headers: try FfiConverterSequenceTypeHeaderPair.read(from: &buf)
         )
         
         case 3: return .send(sessionId: try FfiConverterString.read(from: &buf), text: try FfiConverterString.read(from: &buf)
@@ -1045,10 +1233,18 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
             FfiConverterUInt64.write(revision, into: &buf)
             
         
-        case let .connect(authority,token):
+        case let .connect(authority,baseUrl,token,appVersion,deviceModel,engine,accountId,locale,handshakeTimeoutMs,headers):
             writeInt(&buf, Int32(2))
             FfiConverterString.write(authority, into: &buf)
+            FfiConverterString.write(baseUrl, into: &buf)
             FfiConverterString.write(token, into: &buf)
+            FfiConverterString.write(appVersion, into: &buf)
+            FfiConverterString.write(deviceModel, into: &buf)
+            FfiConverterString.write(engine, into: &buf)
+            FfiConverterString.write(accountId, into: &buf)
+            FfiConverterString.write(locale, into: &buf)
+            FfiConverterUInt64.write(handshakeTimeoutMs, into: &buf)
+            FfiConverterSequenceTypeHeaderPair.write(headers, into: &buf)
             
         
         case let .send(sessionId,text):
@@ -1139,6 +1335,101 @@ public func FfiConverterTypeCommand_lower(_ value: Command) -> RustBuffer {
 
 
 extension Command: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * One host event the shell has subscribed to.
+ */
+
+public enum EventPull {
+    
+    /**
+     * Nothing new is queued.
+     */
+    case pending
+    /**
+     * The subscription is closed.
+     */
+    case closed
+    /**
+     * One server frame, as JSON text.
+     */
+    case frame(
+        /**
+         * JSON the shell can decode as a server frame.
+         */json: String
+    )
+}
+
+
+#if compiler(>=6)
+extension EventPull: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEventPull: FfiConverterRustBuffer {
+    typealias SwiftType = EventPull
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EventPull {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .pending
+        
+        case 2: return .closed
+        
+        case 3: return .frame(json: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: EventPull, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .pending:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .closed:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .frame(json):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(json, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEventPull_lift(_ buf: RustBuffer) throws -> EventPull {
+    return try FfiConverterTypeEventPull.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEventPull_lower(_ value: EventPull) -> RustBuffer {
+    return FfiConverterTypeEventPull.lower(value)
+}
+
+
+extension EventPull: Equatable, Hashable {}
 
 
 
@@ -1290,7 +1581,10 @@ public enum ShellEvent {
     case dial(
         /**
          * `ws://` or `wss://` URL.
-         */url: String
+         */url: String, 
+        /**
+         * Upgrade headers. A direct dial carries none.
+         */headers: [HeaderPair]
     )
     /**
      * Text the shell must send on the socket it opened.
@@ -1344,7 +1638,7 @@ public struct FfiConverterTypeShellEvent: FfiConverterRustBuffer {
         case 4: return .platformRequest(id: try FfiConverterString.read(from: &buf)
         )
         
-        case 5: return .dial(url: try FfiConverterString.read(from: &buf)
+        case 5: return .dial(url: try FfiConverterString.read(from: &buf), headers: try FfiConverterSequenceTypeHeaderPair.read(from: &buf)
         )
         
         case 6: return .outbound(text: try FfiConverterString.read(from: &buf)
@@ -1384,9 +1678,10 @@ public struct FfiConverterTypeShellEvent: FfiConverterRustBuffer {
             FfiConverterString.write(id, into: &buf)
             
         
-        case let .dial(url):
+        case let .dial(url,headers):
             writeInt(&buf, Int32(5))
             FfiConverterString.write(url, into: &buf)
+            FfiConverterSequenceTypeHeaderPair.write(headers, into: &buf)
             
         
         case let .outbound(text):
@@ -1567,6 +1862,31 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeHeaderPair: FfiConverterRustBuffer {
+    typealias SwiftType = [HeaderPair]
+
+    public static func write(_ value: [HeaderPair], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeHeaderPair.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [HeaderPair] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [HeaderPair]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeHeaderPair.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeShellEvent: FfiConverterRustBuffer {
     typealias SwiftType = [ShellEvent]
 
@@ -1607,10 +1927,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_begin_call() != 59791) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_close_link() != 27221) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_close_reason() != 8751) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_dispatch() != 59521) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_dropped_snapshots() != 6243) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_open_events() != 55475) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_poll() != 147) {
@@ -1620,6 +1949,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_take_call() != 13367) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_take_event() != 11494) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_welcome_json() != 44532) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_corehandle_new() != 21285) {
