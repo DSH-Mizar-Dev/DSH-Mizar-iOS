@@ -40,6 +40,14 @@ protocol HostLink: AnyObject, MizarCalling, LinkWatchdogCoordinator.Connection {
     func forkSession(sessionId: String, atSeq: Int64) async throws -> HostForkResult
     func reportPresence(foreground: Bool) async throws -> AcceptanceResult
     func unregisterPush() async throws -> PushUnregisterResult
+    func setSessionModel(
+        sessionId: String,
+        provider: String,
+        model: String,
+        effort: String,
+        includeEffort: Bool,
+    ) async throws -> SelectModelResult
+    func setSessionPermission(sessionId: String, preset: String) async throws -> SetPermissionResult
 }
 
 /// The host's answer to `session.archive`. The flag is decoded and then ignored:
@@ -193,6 +201,39 @@ extension HostLink {
 
     func unregisterPush() async throws -> PushUnregisterResult {
         try await call("push.unregister", as: PushUnregisterResult.self)
+    }
+
+    func setSessionModel(
+        sessionId: String,
+        provider: String,
+        model: String,
+        effort: String,
+        includeEffort: Bool,
+    ) async throws -> SelectModelResult {
+        var fields: [String: JSONValue] = [
+            "sessionId": .string(sessionId),
+            "provider": .string(provider),
+            "model": .string(model),
+        ]
+        if includeEffort {
+            fields["reasoningEffort"] = .string(effort)
+        }
+        return try await call(
+            "session.model.set",
+            payload: .object(fields),
+            as: SelectModelResult.self,
+        )
+    }
+
+    func setSessionPermission(sessionId: String, preset: String) async throws -> SetPermissionResult {
+        try await call(
+            "session.permission.set",
+            payload: .object([
+                "sessionId": .string(sessionId),
+                "preset": .string(preset),
+            ]),
+            as: SetPermissionResult.self,
+        )
     }
 }
 

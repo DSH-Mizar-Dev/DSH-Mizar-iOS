@@ -646,6 +646,17 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func sessionStateCode(sessionId: String)  -> Int16
     
     /**
+     * Queue `session.model.set`. `reasoningEffort` is sent only when `include_effort` is set,
+     * including when that effort is an empty string.
+     */
+    func setModel(sessionId: String, provider: String, model: String, effort: String, includeEffort: Bool) throws  -> String
+    
+    /**
+     * Queue `session.permission.set`.
+     */
+    func setPermission(sessionId: String, preset: String) throws  -> String
+    
+    /**
      * Whether the host went quiet while promising heartbeats.
      *
      * `now_ms` is the shell's clock. A terminal state is never stale.
@@ -973,6 +984,34 @@ open func sessionStateCode(sessionId: String) -> Int16  {
     return try!  FfiConverterInt16.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_session_state_code(self.uniffiClonePointer(),
         FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Queue `session.model.set`. `reasoningEffort` is sent only when `include_effort` is set,
+     * including when that effort is an empty string.
+     */
+open func setModel(sessionId: String, provider: String, model: String, effort: String, includeEffort: Bool)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_set_model(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(provider),
+        FfiConverterString.lower(model),
+        FfiConverterString.lower(effort),
+        FfiConverterBool.lower(includeEffort),$0
+    )
+})
+}
+    
+    /**
+     * Queue `session.permission.set`.
+     */
+open func setPermission(sessionId: String, preset: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_set_permission(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(preset),$0
     )
 })
 }
@@ -2315,6 +2354,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_session_state_code() != 41759) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_set_model() != 21982) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_set_permission() != 42613) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_state_is_stale() != 30262) {

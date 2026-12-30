@@ -8437,13 +8437,20 @@ final class AppModel {
             "model": .string(model),
         ]
         if let effort { fields["reasoningEffort"] = .string(effort) }
+        let started = ContinuousClock.now
         do {
-            _ = try await loggedCall(
-                "session.model.set",
-                payload: .object(fields),
-                on: connection,
-                as: SelectModelResult.self,
+            _ = try await connection.setSessionModel(
+                sessionId: sessionId,
+                provider: provider,
+                model: model,
+                effort: effort ?? "",
+                includeEffort: effort != nil,
             )
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("session.model.set", payload: .object(fields), since: started, error: nil)
             recordLocalModelNotice(
                 sessionId: sessionId,
                 previous: previousSelection,
@@ -8452,6 +8459,7 @@ final class AppModel {
             )
             return true
         } catch {
+            logRequest("session.model.set", payload: .object(fields), since: started, error: error)
             // Only if it is still the choice being taken back. A read cannot
             // overtake this -- the actor runs one call at a time -- but the
             // operator can choose again while this one is in flight, and
@@ -8553,12 +8561,21 @@ final class AppModel {
             "sessionId": .string(sessionId),
             "preset": .string(preset),
         ])
-        guard let result = try? await loggedCall(
-            "session.permission.set",
-            payload: payload,
-            on: connection,
-            as: SetPermissionResult.self,
-        ), result.commandResult.succeeded else {
+        let started = ContinuousClock.now
+        let result: SetPermissionResult
+        do {
+            result = try await connection.setSessionPermission(sessionId: sessionId, preset: preset)
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("session.permission.set", payload: payload, since: started, error: nil)
+        } catch {
+            logRequest("session.permission.set", payload: payload, since: started, error: error)
+            log.add(.request, "permission switch refused: \(preset)")
+            return nil
+        }
+        guard result.commandResult.succeeded else {
             log.add(.request, "permission switch refused: \(preset)")
             return nil
         }

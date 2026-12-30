@@ -397,6 +397,48 @@ actor MizarCoreLink: HostLink {
         return try value.decoded(as: PushUnregisterResult.self)
     }
 
+    func setSessionModel(
+        sessionId: String,
+        provider: String,
+        model: String,
+        effort: String,
+        includeEffort: Bool,
+    ) async throws -> SelectModelResult {
+        let id: String
+        do {
+            id = try core.setModel(
+                sessionId: sessionId,
+                provider: provider,
+                model: model,
+                effort: effort,
+                includeEffort: includeEffort,
+            )
+        } catch let error as FfiError {
+            throw map(error)
+        }
+        let json = try await waitForCall(id)
+        guard json != "null" else {
+            throw MizarError(code: "EMPTY_RESULT", message: "session.model.set answered without a result")
+        }
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        return try value.decoded(as: SelectModelResult.self)
+    }
+
+    func setSessionPermission(sessionId: String, preset: String) async throws -> SetPermissionResult {
+        let id: String
+        do {
+            id = try core.setPermission(sessionId: sessionId, preset: preset)
+        } catch let error as FfiError {
+            throw map(error)
+        }
+        let json = try await waitForCall(id)
+        guard json != "null" else {
+            throw MizarError(code: "EMPTY_RESULT", message: "session.permission.set answered without a result")
+        }
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        return try value.decoded(as: SetPermissionResult.self)
+    }
+
     private func sessionCall<Result: Decodable & Sendable>(
         coreCall: () throws -> String,
         method: String,

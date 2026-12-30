@@ -367,6 +367,16 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_session_call(void*_Nonnull ptr,
 int16_t uniffi_mizar_ffi_fn_method_corehandle_session_state_code(void*_Nonnull ptr, RustBuffer session_id, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SET_MODEL
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SET_MODEL
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_set_model(void*_Nonnull ptr, RustBuffer session_id, RustBuffer provider, RustBuffer model, RustBuffer effort, int8_t include_effort, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SET_PERMISSION
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SET_PERMISSION
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_set_permission(void*_Nonnull ptr, RustBuffer session_id, RustBuffer preset, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_STATE_IS_STALE
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_STATE_IS_STALE
 int8_t uniffi_mizar_ffi_fn_method_corehandle_state_is_stale(void*_Nonnull ptr, RustBuffer session_id, uint64_t now_ms, RustCallStatus *_Nonnull out_status
@@ -794,6 +804,18 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_session_call(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SESSION_STATE_CODE
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SESSION_STATE_CODE
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_session_state_code(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SET_MODEL
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SET_MODEL
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_set_model(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SET_PERMISSION
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SET_PERMISSION
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_set_permission(void
     
 );
 #endif
