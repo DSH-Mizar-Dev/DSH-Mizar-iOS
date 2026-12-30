@@ -83,6 +83,114 @@ enum SessionWirePayload {
             ?? .object(["name": .string(name)])
     }
 
+    /// One `session.messages` object, also one item inside `session.sync`.
+    struct Page {
+        var sessionId: String
+        var parentSessionId: String?
+        var beforeSeq: Int?
+        var afterSeq: SessionMessagesCursor
+        var maxMessages: Int
+        var updatedAt: Double?
+    }
+
+    /// The `session.messages` object.
+    ///
+    /// `.unstated` omits `afterSeq`, `.empty` sends null, and `.after` sends the
+    /// integer. A coverage instant that is not a finite whole millisecond keeps
+    /// the previous object, because the kernel stores `updatedAt` as an integer.
+    static func messages(_ page: Page) -> JSONValue {
+        guard let query = query(page) else { return legacyMessages(page) }
+        return decode(CoreHandle().sessionMessagesJson(query: query)) ?? legacyMessages(page)
+    }
+
+    /// The `session.sync` object. `maxBytes` and `maxItems` are integers.
+    static func sync(items: [Page], maxBytes: Int, maxItems: Int) -> JSONValue {
+        let legacy = legacySync(items: items, maxBytes: maxBytes, maxItems: maxItems)
+        var queries: [SessionMessagesQuery] = []
+        queries.reserveCapacity(items.count)
+        for item in items {
+            guard let built = query(item) else { return legacy }
+            queries.append(built)
+        }
+        let json = CoreHandle().sessionSyncJson(
+            items: queries,
+            maxBytes: Int64(maxBytes),
+            maxItems: Int64(maxItems),
+        )
+        return decode(json) ?? legacy
+    }
+
+    private static func query(_ page: Page) -> SessionMessagesQuery? {
+        let updatedMs: Int64
+        let includeUpdated: Bool
+        if let updatedAt = page.updatedAt {
+            guard updatedAt.isFinite, let exact = Int64(exactly: updatedAt) else { return nil }
+            updatedMs = exact
+            includeUpdated = true
+        } else {
+            updatedMs = 0
+            includeUpdated = false
+        }
+        let afterIsNull: Bool
+        let includeAfter: Bool
+        let afterValue: Int64
+        switch page.afterSeq {
+        case .unstated:
+            afterIsNull = false
+            includeAfter = false
+            afterValue = 0
+        case .empty:
+            afterIsNull = true
+            includeAfter = false
+            afterValue = 0
+        case .after(let seq):
+            afterIsNull = false
+            includeAfter = true
+            afterValue = Int64(seq)
+        }
+        return SessionMessagesQuery(
+            sessionId: page.sessionId,
+            parentSessionId: page.parentSessionId ?? "",
+            includeParent: page.parentSessionId != nil,
+            beforeSeq: page.beforeSeq.map { Int64($0) } ?? 0,
+            includeBefore: page.beforeSeq != nil,
+            afterSeq: afterValue,
+            includeAfter: includeAfter,
+            afterIsNull: afterIsNull,
+            maxMessages: Int64(page.maxMessages),
+            updatedAtMs: updatedMs,
+            includeUpdatedAt: includeUpdated,
+        )
+    }
+
+    private static func legacyMessages(_ page: Page) -> JSONValue {
+        var fields: [String: JSONValue] = [
+            "sessionId": .string(page.sessionId),
+            "maxMessages": .number(Double(page.maxMessages)),
+        ]
+        if let parent = page.parentSessionId {
+            fields["parentSessionId"] = .string(parent)
+        }
+        if let before = page.beforeSeq {
+            fields["beforeSeq"] = .integer(Int64(before))
+        }
+        if let cursor = page.afterSeq.fieldValue {
+            fields["afterSeq"] = cursor
+        }
+        if let updatedAt = page.updatedAt {
+            fields["updatedAt"] = .number(updatedAt)
+        }
+        return .object(fields)
+    }
+
+    private static func legacySync(items: [Page], maxBytes: Int, maxItems: Int) -> JSONValue {
+        .object([
+            "items": .array(items.map { legacyMessages($0) }),
+            "maxBytes": .number(Double(maxBytes)),
+            "maxItems": .number(Double(maxItems)),
+        ])
+    }
+
     private static func decode(_ json: String) -> JSONValue? {
         try? JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
     }

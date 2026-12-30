@@ -674,6 +674,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func sessionIdJson(sessionId: String)  -> String
     
     /**
+     * The `session.messages` object. `updatedAt` stays off this path.
+     */
+    func sessionMessagesJson(query: SessionMessagesQuery)  -> String
+    
+    /**
      * The `session.operation.status` object.
      *
      * A session id wins. With no session id, the engine id is used. Both empty
@@ -694,6 +699,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Wire code of the session's state, or `-1` when the host has not said.
      */
     func sessionStateCode(sessionId: String)  -> Int16
+    
+    /**
+     * The `session.sync` object. Each item may include `updatedAt`.
+     */
+    func sessionSyncJson(items: [SessionMessagesQuery], maxBytes: Int64, maxItems: Int64)  -> String
     
     /**
      * Queue `session.model.set`. `reasoningEffort` is sent only when `include_effort` is set,
@@ -1108,6 +1118,17 @@ open func sessionIdJson(sessionId: String) -> String  {
 }
     
     /**
+     * The `session.messages` object. `updatedAt` stays off this path.
+     */
+open func sessionMessagesJson(query: SessionMessagesQuery) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_session_messages_json(self.uniffiClonePointer(),
+        FfiConverterTypeSessionMessagesQuery_lower(query),$0
+    )
+})
+}
+    
+    /**
      * The `session.operation.status` object.
      *
      * A session id wins. With no session id, the engine id is used. Both empty
@@ -1145,6 +1166,19 @@ open func sessionStateCode(sessionId: String) -> Int16  {
     return try!  FfiConverterInt16.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_session_state_code(self.uniffiClonePointer(),
         FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * The `session.sync` object. Each item may include `updatedAt`.
+     */
+open func sessionSyncJson(items: [SessionMessagesQuery], maxBytes: Int64, maxItems: Int64) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_session_sync_json(self.uniffiClonePointer(),
+        FfiConverterSequenceTypeSessionMessagesQuery.lower(items),
+        FfiConverterInt64.lower(maxBytes),
+        FfiConverterInt64.lower(maxItems),$0
     )
 })
 }
@@ -1833,6 +1867,220 @@ public func FfiConverterTypePushRegister_lift(_ buf: RustBuffer) throws -> PushR
 #endif
 public func FfiConverterTypePushRegister_lower(_ value: PushRegister) -> RustBuffer {
     return FfiConverterTypePushRegister.lower(value)
+}
+
+
+/**
+ * One `session.messages` object, also used as one `session.sync` item.
+ *
+ * `after_is_null` sends `afterSeq: null`. Otherwise `include_after` sends the
+ * integer, and both false omits the key. `updatedAt` is only for a sync item.
+ */
+public struct SessionMessagesQuery {
+    /**
+     * Session id.
+     */
+    public var sessionId: String
+    /**
+     * Parent session. Ignored unless `include_parent` is set.
+     */
+    public var parentSessionId: String
+    /**
+     * When false, `parentSessionId` is omitted.
+     */
+    public var includeParent: Bool
+    /**
+     * Page-back position. Ignored unless `include_before` is set.
+     */
+    public var beforeSeq: Int64
+    /**
+     * When false, `beforeSeq` is omitted.
+     */
+    public var includeBefore: Bool
+    /**
+     * Delta position. Ignored unless `include_after` is set and `after_is_null` is false.
+     */
+    public var afterSeq: Int64
+    /**
+     * When false, and `after_is_null` is false, `afterSeq` is omitted.
+     */
+    public var includeAfter: Bool
+    /**
+     * Send `afterSeq` as JSON null. This wins over `include_after`.
+     */
+    public var afterIsNull: Bool
+    /**
+     * Page size.
+     */
+    public var maxMessages: Int64
+    /**
+     * Coverage instant in milliseconds. Ignored unless `include_updated_at` is set.
+     */
+    public var updatedAtMs: Int64
+    /**
+     * When false, `updatedAt` is omitted.
+     */
+    public var includeUpdatedAt: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Session id.
+         */sessionId: String, 
+        /**
+         * Parent session. Ignored unless `include_parent` is set.
+         */parentSessionId: String, 
+        /**
+         * When false, `parentSessionId` is omitted.
+         */includeParent: Bool, 
+        /**
+         * Page-back position. Ignored unless `include_before` is set.
+         */beforeSeq: Int64, 
+        /**
+         * When false, `beforeSeq` is omitted.
+         */includeBefore: Bool, 
+        /**
+         * Delta position. Ignored unless `include_after` is set and `after_is_null` is false.
+         */afterSeq: Int64, 
+        /**
+         * When false, and `after_is_null` is false, `afterSeq` is omitted.
+         */includeAfter: Bool, 
+        /**
+         * Send `afterSeq` as JSON null. This wins over `include_after`.
+         */afterIsNull: Bool, 
+        /**
+         * Page size.
+         */maxMessages: Int64, 
+        /**
+         * Coverage instant in milliseconds. Ignored unless `include_updated_at` is set.
+         */updatedAtMs: Int64, 
+        /**
+         * When false, `updatedAt` is omitted.
+         */includeUpdatedAt: Bool) {
+        self.sessionId = sessionId
+        self.parentSessionId = parentSessionId
+        self.includeParent = includeParent
+        self.beforeSeq = beforeSeq
+        self.includeBefore = includeBefore
+        self.afterSeq = afterSeq
+        self.includeAfter = includeAfter
+        self.afterIsNull = afterIsNull
+        self.maxMessages = maxMessages
+        self.updatedAtMs = updatedAtMs
+        self.includeUpdatedAt = includeUpdatedAt
+    }
+}
+
+#if compiler(>=6)
+extension SessionMessagesQuery: Sendable {}
+#endif
+
+
+extension SessionMessagesQuery: Equatable, Hashable {
+    public static func ==(lhs: SessionMessagesQuery, rhs: SessionMessagesQuery) -> Bool {
+        if lhs.sessionId != rhs.sessionId {
+            return false
+        }
+        if lhs.parentSessionId != rhs.parentSessionId {
+            return false
+        }
+        if lhs.includeParent != rhs.includeParent {
+            return false
+        }
+        if lhs.beforeSeq != rhs.beforeSeq {
+            return false
+        }
+        if lhs.includeBefore != rhs.includeBefore {
+            return false
+        }
+        if lhs.afterSeq != rhs.afterSeq {
+            return false
+        }
+        if lhs.includeAfter != rhs.includeAfter {
+            return false
+        }
+        if lhs.afterIsNull != rhs.afterIsNull {
+            return false
+        }
+        if lhs.maxMessages != rhs.maxMessages {
+            return false
+        }
+        if lhs.updatedAtMs != rhs.updatedAtMs {
+            return false
+        }
+        if lhs.includeUpdatedAt != rhs.includeUpdatedAt {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(sessionId)
+        hasher.combine(parentSessionId)
+        hasher.combine(includeParent)
+        hasher.combine(beforeSeq)
+        hasher.combine(includeBefore)
+        hasher.combine(afterSeq)
+        hasher.combine(includeAfter)
+        hasher.combine(afterIsNull)
+        hasher.combine(maxMessages)
+        hasher.combine(updatedAtMs)
+        hasher.combine(includeUpdatedAt)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSessionMessagesQuery: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SessionMessagesQuery {
+        return
+            try SessionMessagesQuery(
+                sessionId: FfiConverterString.read(from: &buf), 
+                parentSessionId: FfiConverterString.read(from: &buf), 
+                includeParent: FfiConverterBool.read(from: &buf), 
+                beforeSeq: FfiConverterInt64.read(from: &buf), 
+                includeBefore: FfiConverterBool.read(from: &buf), 
+                afterSeq: FfiConverterInt64.read(from: &buf), 
+                includeAfter: FfiConverterBool.read(from: &buf), 
+                afterIsNull: FfiConverterBool.read(from: &buf), 
+                maxMessages: FfiConverterInt64.read(from: &buf), 
+                updatedAtMs: FfiConverterInt64.read(from: &buf), 
+                includeUpdatedAt: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SessionMessagesQuery, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.sessionId, into: &buf)
+        FfiConverterString.write(value.parentSessionId, into: &buf)
+        FfiConverterBool.write(value.includeParent, into: &buf)
+        FfiConverterInt64.write(value.beforeSeq, into: &buf)
+        FfiConverterBool.write(value.includeBefore, into: &buf)
+        FfiConverterInt64.write(value.afterSeq, into: &buf)
+        FfiConverterBool.write(value.includeAfter, into: &buf)
+        FfiConverterBool.write(value.afterIsNull, into: &buf)
+        FfiConverterInt64.write(value.maxMessages, into: &buf)
+        FfiConverterInt64.write(value.updatedAtMs, into: &buf)
+        FfiConverterBool.write(value.includeUpdatedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSessionMessagesQuery_lift(_ buf: RustBuffer) throws -> SessionMessagesQuery {
+    return try FfiConverterTypeSessionMessagesQuery.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSessionMessagesQuery_lower(_ value: SessionMessagesQuery) -> RustBuffer {
+    return FfiConverterTypeSessionMessagesQuery.lower(value)
 }
 
 
@@ -3155,6 +3403,31 @@ fileprivate struct FfiConverterSequenceTypeHeaderPair: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeSessionMessagesQuery: FfiConverterRustBuffer {
+    typealias SwiftType = [SessionMessagesQuery]
+
+    public static func write(_ value: [SessionMessagesQuery], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSessionMessagesQuery.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SessionMessagesQuery] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SessionMessagesQuery]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSessionMessagesQuery.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeSkillKnown: FfiConverterRustBuffer {
     typealias SwiftType = [SkillKnown]
 
@@ -3292,6 +3565,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_session_id_json() != 6845) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_session_messages_json() != 21864) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_session_operation_status_json() != 5441) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3299,6 +3575,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_session_state_code() != 41759) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_session_sync_json() != 13217) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_set_model() != 21982) {

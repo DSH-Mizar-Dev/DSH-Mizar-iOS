@@ -11407,30 +11407,30 @@ final class AppModel {
         historyValidity: (@MainActor () -> Bool)? = nil,
     ) async -> ConversationSyncCoordinator.Batch {
         guard historyValidity?() ?? true else { return .failed("history pass expired") }
-        var items: [JSONValue] = []
+        var items: [SessionWirePayload.Page] = []
         items.reserveCapacity(entries.count)
         for entry in entries {
-            // The same payload the single read builds, plus the coverage
-            // instant the host's skip decision needs.
-            var fields = messagesFields(
+            // The same page the single read builds, plus the coverage instant
+            // the host's skip decision needs.
+            items.append(SessionWirePayload.Page(
                 sessionId: entry.session.sessionId,
+                parentSessionId: subagentParentId(for: entry.session.sessionId),
+                beforeSeq: nil,
                 afterSeq: entry.cursor,
                 maxMessages: 200,
-            )
-            fields["updatedAt"] = .number(entry.coveredAt)
-            items.append(.object(fields))
+                updatedAt: entry.coveredAt,
+            ))
         }
         do {
+            // Under the relay's 900 KiB frame cap; the host also clamps this,
+            // so a client that asks for more does not get a frame the phone drops.
             let result = try await call(
                 "session.sync",
-                payload: .object([
-                    "items": .array(items),
-                    // Under the relay's 900 KiB frame cap; the host also clamps
-                    // this, so a client that asks for more does not get a frame
-                    // the phone would drop.
-                    "maxBytes": .number(Double(ConversationSyncCoordinator.maxBytes)),
-                    "maxItems": .number(Double(ConversationSyncCoordinator.windowSize)),
-                ]),
+                payload: SessionWirePayload.sync(
+                    items: items,
+                    maxBytes: ConversationSyncCoordinator.maxBytes,
+                    maxItems: ConversationSyncCoordinator.windowSize,
+                ),
                 as: SessionSyncResult.self,
                 historyValidity: historyValidity,
             )
@@ -12309,31 +12309,29 @@ final class AppModel {
     ///   - afterSeq: what this phone already holds; only newer records travel.
     ///   - maxMessages: how many records to ask for.
     /// - Returns: the object to send as the frame's payload.
+    /// Only a delegated child has one. A fork carries a parent and is not a
+    /// subagent, so sending that parent would claim a log that is not a child's.
+    private func subagentParentId(for sessionId: String) -> String? {
+        sessions
+            .first { $0.sessionId == sessionId && $0.isSubagent }?
+            .parentSessionId
+    }
+
     private func messagesFields(
         sessionId: String,
         beforeSeq: Int? = nil,
         afterSeq: SessionMessagesCursor,
         maxMessages: Int,
     ) -> [String: JSONValue] {
-        // Only a delegated child has one. A fork carries a parent and is not a
-        // subagent -- it is the operator's own conversation, addressable as a
-        // session like any other, and sending a parent for it would be a claim
-        // about a log that is not a child's.
-        let parentSessionId: String? = sessions
-            .first { $0.sessionId == sessionId && $0.isSubagent }?
-            .parentSessionId
-        var fields: [String: JSONValue] = [
-            "sessionId": .string(sessionId),
-            // The host trims the page to what the transport can carry; asking
-            // for more only costs a bigger request.
-            "maxMessages": .number(Double(maxMessages)),
-        ]
-        if let parentSessionId { fields["parentSessionId"] = .string(parentSessionId) }
-        if let beforeSeq { fields["beforeSeq"] = .integer(Int64(beforeSeq)) }
-        // `.unstated` leaves the key out on purpose: the host may then answer
-        // from what it has already delivered to this device.
-        if let cursor = afterSeq.fieldValue { fields["afterSeq"] = cursor }
-        return fields
+        let page = SessionWirePayload.Page(
+            sessionId: sessionId,
+            parentSessionId: subagentParentId(for: sessionId),
+            beforeSeq: beforeSeq,
+            afterSeq: afterSeq,
+            maxMessages: maxMessages,
+            updatedAt: nil,
+        )
+        return SessionWirePayload.messages(page).objectValue ?? [:]
     }
 
     /// Sessions whose context compaction is still in flight.
