@@ -478,6 +478,24 @@ fileprivate struct FfiConverterString: FfiConverter {
     }
 }
 
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterData: FfiConverterRustBuffer {
+    typealias SwiftType = Data
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Data {
+        let len: Int32 = try readInt(&buf)
+        return Data(try readBytes(&buf, count: Int(len)))
+    }
+
+    public static func write(_ value: Data, into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        writeBytes(&buf, value)
+    }
+}
+
 
 
 
@@ -688,12 +706,15 @@ public enum Command {
          */revision: UInt64
     )
     /**
-     * Open a direct or relay session.
+     * Open a direct session. The shell performs the dial.
      */
     case connect(
         /**
-         * Host authority or base URL.
-         */authority: String
+         * Host authority, `host:port`.
+         */authority: String, 
+        /**
+         * Device token inside hello. Not a relay header.
+         */token: String
     )
     /**
      * Queue text for a session. Empty text is refused.
@@ -783,6 +804,30 @@ public enum Command {
          * Service name.
          */name: String
     )
+    /**
+     * One text frame the shell read from the socket.
+     */
+    case socketText(
+        /**
+         * Server frame JSON.
+         */text: String
+    )
+    /**
+     * One binary frame the shell read from the socket.
+     */
+    case socketBinary(
+        /**
+         * Frame bytes.
+         */bytes: Data
+    )
+    /**
+     * The peer closed the socket. An empty reason is a close with no reason.
+     */
+    case socketClosed(
+        /**
+         * Close reason, or empty.
+         */reason: String
+    )
 }
 
 
@@ -803,7 +848,7 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
         case 1: return .publishSnapshot(domain: try FfiConverterTypeSnapshotDomain.read(from: &buf), revision: try FfiConverterUInt64.read(from: &buf)
         )
         
-        case 2: return .connect(authority: try FfiConverterString.read(from: &buf)
+        case 2: return .connect(authority: try FfiConverterString.read(from: &buf), token: try FfiConverterString.read(from: &buf)
         )
         
         case 3: return .send(sessionId: try FfiConverterString.read(from: &buf), text: try FfiConverterString.read(from: &buf)
@@ -835,6 +880,15 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
         case 12: return .bonjour(name: try FfiConverterString.read(from: &buf)
         )
         
+        case 13: return .socketText(text: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 14: return .socketBinary(bytes: try FfiConverterData.read(from: &buf)
+        )
+        
+        case 15: return .socketClosed(reason: try FfiConverterString.read(from: &buf)
+        )
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -849,9 +903,10 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
             FfiConverterUInt64.write(revision, into: &buf)
             
         
-        case let .connect(authority):
+        case let .connect(authority,token):
             writeInt(&buf, Int32(2))
             FfiConverterString.write(authority, into: &buf)
+            FfiConverterString.write(token, into: &buf)
             
         
         case let .send(sessionId,text):
@@ -905,6 +960,21 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
         case let .bonjour(name):
             writeInt(&buf, Int32(12))
             FfiConverterString.write(name, into: &buf)
+            
+        
+        case let .socketText(text):
+            writeInt(&buf, Int32(13))
+            FfiConverterString.write(text, into: &buf)
+            
+        
+        case let .socketBinary(bytes):
+            writeInt(&buf, Int32(14))
+            FfiConverterData.write(bytes, into: &buf)
+            
+        
+        case let .socketClosed(reason):
+            writeInt(&buf, Int32(15))
+            FfiConverterString.write(reason, into: &buf)
             
         }
     }
@@ -1054,6 +1124,37 @@ public enum ShellEvent {
          * Stable id.
          */id: String
     )
+    /**
+     * Open this WebSocket. The pump does not dial.
+     */
+    case dial(
+        /**
+         * `ws://` or `wss://` URL.
+         */url: String
+    )
+    /**
+     * Text the shell must send on the socket it opened.
+     */
+    case outbound(
+        /**
+         * One Mizar frame.
+         */text: String
+    )
+    /**
+     * The pump stopped. The shell closes its socket.
+     */
+    case hangup
+    /**
+     * The link failed before or after the dial.
+     */
+    case linkFailed(
+        /**
+         * Stable code.
+         */code: String, 
+        /**
+         * Sentence the shell may show.
+         */message: String
+    )
 }
 
 
@@ -1083,6 +1184,17 @@ public struct FfiConverterTypeShellEvent: FfiConverterRustBuffer {
         case 4: return .platformRequest(id: try FfiConverterString.read(from: &buf)
         )
         
+        case 5: return .dial(url: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 6: return .outbound(text: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 7: return .hangup
+        
+        case 8: return .linkFailed(code: try FfiConverterString.read(from: &buf), message: try FfiConverterString.read(from: &buf)
+        )
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -1110,6 +1222,26 @@ public struct FfiConverterTypeShellEvent: FfiConverterRustBuffer {
         case let .platformRequest(id):
             writeInt(&buf, Int32(4))
             FfiConverterString.write(id, into: &buf)
+            
+        
+        case let .dial(url):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(url, into: &buf)
+            
+        
+        case let .outbound(text):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(text, into: &buf)
+            
+        
+        case .hangup:
+            writeInt(&buf, Int32(7))
+        
+        
+        case let .linkFailed(code,message):
+            writeInt(&buf, Int32(8))
+            FfiConverterString.write(code, into: &buf)
+            FfiConverterString.write(message, into: &buf)
             
         }
     }
