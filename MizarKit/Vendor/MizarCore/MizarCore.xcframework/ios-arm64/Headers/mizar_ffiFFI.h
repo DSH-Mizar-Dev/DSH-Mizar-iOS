@@ -287,6 +287,16 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_answer_question(void*_Nonnull p
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_archive_session(void*_Nonnull ptr, RustBuffer session_id, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_BACKOFF_CLAMPED_JITTER
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_BACKOFF_CLAMPED_JITTER
+double uniffi_mizar_ffi_fn_method_corehandle_backoff_clamped_jitter(void*_Nonnull ptr, double jitter, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_BACKOFF_NEXT_DELAY
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_BACKOFF_NEXT_DELAY
+double uniffi_mizar_ffi_fn_method_corehandle_backoff_next_delay(void*_Nonnull ptr, RustBuffer steps, double jitter, uint32_t attempt, double random, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_BEGIN_CALL
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_BEGIN_CALL
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_begin_call(void*_Nonnull ptr, RustBuffer method, RustBuffer payload_json, RustCallStatus *_Nonnull out_status
@@ -305,6 +315,21 @@ void uniffi_mizar_ffi_fn_method_corehandle_close_link(void*_Nonnull ptr, RustCal
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CLOSE_REASON
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CLOSE_REASON
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_close_reason(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CONVERSATION_LOAD_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CONVERSATION_LOAD_JSON
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_conversation_load_json(void*_Nonnull ptr, RustBuffer directory, RustBuffer session_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CONVERSATION_PATH
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CONVERSATION_PATH
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_conversation_path(void*_Nonnull ptr, RustBuffer directory, RustBuffer session_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CONVERSATION_STORE_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CONVERSATION_STORE_JSON
+void uniffi_mizar_ffi_fn_method_corehandle_conversation_store_json(void*_Nonnull ptr, RustBuffer directory, RustBuffer session_id, RustBuffer conversation_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_CREATE_SESSION
@@ -1113,6 +1138,18 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_archive_session(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_BACKOFF_CLAMPED_JITTER
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_BACKOFF_CLAMPED_JITTER
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_backoff_clamped_jitter(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_BACKOFF_NEXT_DELAY
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_BACKOFF_NEXT_DELAY
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_backoff_next_delay(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_BEGIN_CALL
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_BEGIN_CALL
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_begin_call(void
@@ -1134,6 +1171,24 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_close_link(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_CLOSE_REASON
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_CLOSE_REASON
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_close_reason(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_CONVERSATION_LOAD_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_CONVERSATION_LOAD_JSON
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_conversation_load_json(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_CONVERSATION_PATH
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_CONVERSATION_PATH
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_conversation_path(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_CONVERSATION_STORE_JSON
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_CONVERSATION_STORE_JSON
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_conversation_store_json(void
     
 );
 #endif

@@ -506,6 +506,7 @@ extension ConversationItem: Codable {
 /// The real cache: one JSON file per session.
 public actor FileConversationCache: ConversationCache {
     private let directory: URL
+    private let core = CoreHandle()
 
     /// - Parameter directory: where to keep the files. Defaults to Application
     ///   Support, which is backed up and not visible to the Files app -- a
@@ -521,15 +522,10 @@ public actor FileConversationCache: ConversationCache {
     }
 
     private func url(for sessionId: String) -> URL {
-        // The session id is a UUID from the host, but it arrives over the wire
-        // and a path built from unvalidated input is how a cache becomes a
-        // directory traversal. Anything outside a conservative set is escaped.
-        let safe = sessionId.replacingOccurrences(
-            of: "[^A-Za-z0-9._-]",
-            with: "_",
-            options: .regularExpression,
-        )
-        return directory.appendingPathComponent("\(safe).json")
+        URL(fileURLWithPath: core.conversationPath(
+            directory: directory.path,
+            sessionId: sessionId,
+        ))
     }
 
     public func load(sessionId: String) async -> CachedConversation? {
@@ -584,7 +580,11 @@ public actor FileConversationCache: ConversationCache {
     /// - Parameter sessionId: the session.
     /// - Returns: what is stored, or `nil`.
     private func read(sessionId: String) -> CachedConversation? {
-        guard let data = try? Data(contentsOf: url(for: sessionId)) else { return nil }
+        let json = core.conversationLoadJson(
+            directory: directory.path,
+            sessionId: sessionId,
+        )
+        guard json != "null", let data = json.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(CachedConversation.self, from: data)
     }
 
@@ -594,13 +594,14 @@ public actor FileConversationCache: ConversationCache {
     ///   best-effort behaviour and ignore this; a checked write reports it.
     @discardableResult
     private func write(_ conversation: CachedConversation) -> Bool {
+        guard let data = try? JSONEncoder().encode(conversation),
+              let json = String(data: data, encoding: .utf8) else { return false }
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let data = try JSONEncoder().encode(conversation)
-            // Written atomically: a cache that is half-written reads as absent,
-            // and absent means the conversation looks lost, which is the thing
-            // this file exists to prevent.
-            try data.write(to: url(for: conversation.sessionId), options: .atomic)
+            try core.conversationStoreJson(
+                directory: directory.path,
+                sessionId: conversation.sessionId,
+                conversationJson: json,
+            )
             return true
         } catch {
             // A cache that cannot be written is a cache that does not exist, not

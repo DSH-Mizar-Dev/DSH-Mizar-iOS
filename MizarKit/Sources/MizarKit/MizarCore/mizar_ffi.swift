@@ -464,6 +464,22 @@ fileprivate struct FfiConverterInt64: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
+    typealias FfiType = Double
+    typealias SwiftType = Double
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Double {
+        return try lift(readDouble(&buf))
+    }
+
+    public static func write(_ value: Double, into buf: inout [UInt8]) {
+        writeDouble(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterBool : FfiConverter {
     typealias FfiType = Int8
     typealias SwiftType = Bool
@@ -576,6 +592,16 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func archiveSession(sessionId: String) throws  -> String
     
     /**
+     * Clamp a jitter fraction into `[0, 0.99]`.
+     */
+    func backoffClampedJitter(jitter: Double)  -> Double
+    
+    /**
+     * Next backoff delay in seconds for one attempt and random draw.
+     */
+    func backoffNextDelay(steps: [Double], jitter: Double, attempt: UInt32, random: Double) throws  -> Double
+    
+    /**
      * Send one request on the open link. The shell transmits the queued frame.
      *
      * An empty `payload_json` omits the payload. Any other text must be JSON.
@@ -596,6 +622,21 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Why the socket closed, or empty when it has not.
      */
     func closeReason()  -> String
+    
+    /**
+     * One conversation JSON, or `null` when missing or unreadable.
+     */
+    func conversationLoadJson(directory: String, sessionId: String)  -> String
+    
+    /**
+     * `{directory}/{sanitized session id}.json`.
+     */
+    func conversationPath(directory: String, sessionId: String)  -> String
+    
+    /**
+     * Validate and atomically write one conversation JSON.
+     */
+    func conversationStoreJson(directory: String, sessionId: String, conversationJson: String) throws 
     
     /**
      * Queue `session.create` for a working directory. An empty directory is sent.
@@ -1072,6 +1113,31 @@ open func archiveSession(sessionId: String)throws  -> String  {
 }
     
     /**
+     * Clamp a jitter fraction into `[0, 0.99]`.
+     */
+open func backoffClampedJitter(jitter: Double) -> Double  {
+    return try!  FfiConverterDouble.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_backoff_clamped_jitter(self.uniffiClonePointer(),
+        FfiConverterDouble.lower(jitter),$0
+    )
+})
+}
+    
+    /**
+     * Next backoff delay in seconds for one attempt and random draw.
+     */
+open func backoffNextDelay(steps: [Double], jitter: Double, attempt: UInt32, random: Double)throws  -> Double  {
+    return try  FfiConverterDouble.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_backoff_next_delay(self.uniffiClonePointer(),
+        FfiConverterSequenceDouble.lower(steps),
+        FfiConverterDouble.lower(jitter),
+        FfiConverterUInt32.lower(attempt),
+        FfiConverterDouble.lower(random),$0
+    )
+})
+}
+    
+    /**
      * Send one request on the open link. The shell transmits the queued frame.
      *
      * An empty `payload_json` omits the payload. Any other text must be JSON.
@@ -1113,6 +1179,42 @@ open func closeReason() -> String  {
     uniffi_mizar_ffi_fn_method_corehandle_close_reason(self.uniffiClonePointer(),$0
     )
 })
+}
+    
+    /**
+     * One conversation JSON, or `null` when missing or unreadable.
+     */
+open func conversationLoadJson(directory: String, sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_conversation_load_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(directory),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * `{directory}/{sanitized session id}.json`.
+     */
+open func conversationPath(directory: String, sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_conversation_path(self.uniffiClonePointer(),
+        FfiConverterString.lower(directory),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Validate and atomically write one conversation JSON.
+     */
+open func conversationStoreJson(directory: String, sessionId: String, conversationJson: String)throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_conversation_store_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(directory),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(conversationJson),$0
+    )
+}
 }
     
     /**
@@ -5201,6 +5303,31 @@ fileprivate struct FfiConverterSequenceInt64: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceDouble: FfiConverterRustBuffer {
+    typealias SwiftType = [Double]
+
+    public static func write(_ value: [Double], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterDouble.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Double] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Double]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterDouble.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceBool: FfiConverterRustBuffer {
     typealias SwiftType = [Bool]
 
@@ -5425,6 +5552,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_archive_session() != 25005) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_backoff_clamped_jitter() != 6971) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_backoff_next_delay() != 12070) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_begin_call() != 59791) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5435,6 +5568,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_close_reason() != 8751) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_conversation_load_json() != 3191) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_conversation_path() != 61250) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_conversation_store_json() != 10438) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_create_session() != 44172) {
