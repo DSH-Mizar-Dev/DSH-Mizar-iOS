@@ -786,6 +786,31 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func markdownParseJson(source: String)  -> String
     
     /**
+     * Build an ack packet.
+     */
+    func mizarNetAckPacket(connectionId: UInt64, acks: [UInt32])  -> Data
+    
+    /**
+     * Build a close packet.
+     */
+    func mizarNetClosePacket(connectionId: UInt64, reason: String)  -> Data
+    
+    /**
+     * Build a data packet.
+     */
+    func mizarNetDataPacket(connectionId: UInt64, packetNumber: UInt32, acks: [UInt32], messageLength: UInt32, sealed: Data)  -> Data
+    
+    /**
+     * Canonical hello signing bytes.
+     */
+    func mizarNetHandshakeMessage(kind: UInt8, connectionId: UInt64, ephemeralPublicKey: Data, endpointId: String) throws  -> Data
+    
+    /**
+     * Build a client/server hello packet.
+     */
+    func mizarNetHello(kind: UInt8, connectionId: UInt64, endpointId: String, ephemeralPublicKey: Data, signature: Data) throws  -> Data
+    
+    /**
      * Identity derived from a secret and purpose (`host` / `device`).
      */
     func mizarNetIdentityDerived(secret: Data, purpose: String) throws  -> IdentityInfo
@@ -809,6 +834,41 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Verify a signature against an endpoint id.
      */
     func mizarNetIdentityVerify(signature: Data, message: Data, endpointId: String)  -> Bool
+    
+    /**
+     * Build a keepalive packet.
+     */
+    func mizarNetKeepalive(connectionId: UInt64)  -> Data
+    
+    /**
+     * Build one `MZP1` header.
+     */
+    func mizarNetPacketHeader(kind: UInt8, connectionId: UInt64, payloadLength: UInt32) throws  -> Data
+    
+    /**
+     * Parse an ack packet.
+     */
+    func mizarNetParseAcks(data: Data)  -> AcksInfo?
+    
+    /**
+     * Parse a close packet.
+     */
+    func mizarNetParseClose(data: Data)  -> CloseInfo?
+    
+    /**
+     * Parse a data packet.
+     */
+    func mizarNetParseData(data: Data)  -> DataPacketInfo?
+    
+    /**
+     * Parse one `MZP1` header.
+     */
+    func mizarNetParseHeader(data: Data)  -> PacketHeaderInfo?
+    
+    /**
+     * Parse a client/server hello packet.
+     */
+    func mizarNetParseHello(data: Data)  -> ParsedHello?
     
     /**
      * Parse a base64url ticket wire form.
@@ -1781,6 +1841,74 @@ open func markdownParseJson(source: String) -> String  {
 }
     
     /**
+     * Build an ack packet.
+     */
+open func mizarNetAckPacket(connectionId: UInt64, acks: [UInt32]) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_ack_packet(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(connectionId),
+        FfiConverterSequenceUInt32.lower(acks),$0
+    )
+})
+}
+    
+    /**
+     * Build a close packet.
+     */
+open func mizarNetClosePacket(connectionId: UInt64, reason: String) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_close_packet(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(connectionId),
+        FfiConverterString.lower(reason),$0
+    )
+})
+}
+    
+    /**
+     * Build a data packet.
+     */
+open func mizarNetDataPacket(connectionId: UInt64, packetNumber: UInt32, acks: [UInt32], messageLength: UInt32, sealed: Data) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_data_packet(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(connectionId),
+        FfiConverterUInt32.lower(packetNumber),
+        FfiConverterSequenceUInt32.lower(acks),
+        FfiConverterUInt32.lower(messageLength),
+        FfiConverterData.lower(sealed),$0
+    )
+})
+}
+    
+    /**
+     * Canonical hello signing bytes.
+     */
+open func mizarNetHandshakeMessage(kind: UInt8, connectionId: UInt64, ephemeralPublicKey: Data, endpointId: String)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_handshake_message(self.uniffiClonePointer(),
+        FfiConverterUInt8.lower(kind),
+        FfiConverterUInt64.lower(connectionId),
+        FfiConverterData.lower(ephemeralPublicKey),
+        FfiConverterString.lower(endpointId),$0
+    )
+})
+}
+    
+    /**
+     * Build a client/server hello packet.
+     */
+open func mizarNetHello(kind: UInt8, connectionId: UInt64, endpointId: String, ephemeralPublicKey: Data, signature: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_hello(self.uniffiClonePointer(),
+        FfiConverterUInt8.lower(kind),
+        FfiConverterUInt64.lower(connectionId),
+        FfiConverterString.lower(endpointId),
+        FfiConverterData.lower(ephemeralPublicKey),
+        FfiConverterData.lower(signature),$0
+    )
+})
+}
+    
+    /**
      * Identity derived from a secret and purpose (`host` / `device`).
      */
 open func mizarNetIdentityDerived(secret: Data, purpose: String)throws  -> IdentityInfo  {
@@ -1835,6 +1963,85 @@ open func mizarNetIdentityVerify(signature: Data, message: Data, endpointId: Str
         FfiConverterData.lower(signature),
         FfiConverterData.lower(message),
         FfiConverterString.lower(endpointId),$0
+    )
+})
+}
+    
+    /**
+     * Build a keepalive packet.
+     */
+open func mizarNetKeepalive(connectionId: UInt64) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_keepalive(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(connectionId),$0
+    )
+})
+}
+    
+    /**
+     * Build one `MZP1` header.
+     */
+open func mizarNetPacketHeader(kind: UInt8, connectionId: UInt64, payloadLength: UInt32)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_packet_header(self.uniffiClonePointer(),
+        FfiConverterUInt8.lower(kind),
+        FfiConverterUInt64.lower(connectionId),
+        FfiConverterUInt32.lower(payloadLength),$0
+    )
+})
+}
+    
+    /**
+     * Parse an ack packet.
+     */
+open func mizarNetParseAcks(data: Data) -> AcksInfo?  {
+    return try!  FfiConverterOptionTypeAcksInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_parse_acks(self.uniffiClonePointer(),
+        FfiConverterData.lower(data),$0
+    )
+})
+}
+    
+    /**
+     * Parse a close packet.
+     */
+open func mizarNetParseClose(data: Data) -> CloseInfo?  {
+    return try!  FfiConverterOptionTypeCloseInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_parse_close(self.uniffiClonePointer(),
+        FfiConverterData.lower(data),$0
+    )
+})
+}
+    
+    /**
+     * Parse a data packet.
+     */
+open func mizarNetParseData(data: Data) -> DataPacketInfo?  {
+    return try!  FfiConverterOptionTypeDataPacketInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_parse_data(self.uniffiClonePointer(),
+        FfiConverterData.lower(data),$0
+    )
+})
+}
+    
+    /**
+     * Parse one `MZP1` header.
+     */
+open func mizarNetParseHeader(data: Data) -> PacketHeaderInfo?  {
+    return try!  FfiConverterOptionTypePacketHeaderInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_parse_header(self.uniffiClonePointer(),
+        FfiConverterData.lower(data),$0
+    )
+})
+}
+    
+    /**
+     * Parse a client/server hello packet.
+     */
+open func mizarNetParseHello(data: Data) -> ParsedHello?  {
+    return try!  FfiConverterOptionTypeParsedHello.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_parse_hello(self.uniffiClonePointer(),
+        FfiConverterData.lower(data),$0
     )
 })
 }
@@ -4841,6 +5048,76 @@ public func FfiConverterTypeStateChannelCore_lower(_ value: StateChannelCore) ->
 
 
 
+public struct AcksInfo {
+    public var connectionId: UInt64
+    public var acks: [UInt32]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(connectionId: UInt64, acks: [UInt32]) {
+        self.connectionId = connectionId
+        self.acks = acks
+    }
+}
+
+#if compiler(>=6)
+extension AcksInfo: Sendable {}
+#endif
+
+
+extension AcksInfo: Equatable, Hashable {
+    public static func ==(lhs: AcksInfo, rhs: AcksInfo) -> Bool {
+        if lhs.connectionId != rhs.connectionId {
+            return false
+        }
+        if lhs.acks != rhs.acks {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(connectionId)
+        hasher.combine(acks)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAcksInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AcksInfo {
+        return
+            try AcksInfo(
+                connectionId: FfiConverterUInt64.read(from: &buf), 
+                acks: FfiConverterSequenceUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AcksInfo, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.connectionId, into: &buf)
+        FfiConverterSequenceUInt32.write(value.acks, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAcksInfo_lift(_ buf: RustBuffer) throws -> AcksInfo {
+    return try FfiConverterTypeAcksInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAcksInfo_lower(_ value: AcksInfo) -> RustBuffer {
+    return FfiConverterTypeAcksInfo.lower(value)
+}
+
+
 /**
  * The `client` object inside `account.balance`.
  */
@@ -4937,6 +5214,178 @@ public func FfiConverterTypeBalanceClient_lift(_ buf: RustBuffer) throws -> Bala
 #endif
 public func FfiConverterTypeBalanceClient_lower(_ value: BalanceClient) -> RustBuffer {
     return FfiConverterTypeBalanceClient.lower(value)
+}
+
+
+public struct CloseInfo {
+    public var connectionId: UInt64
+    public var reason: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(connectionId: UInt64, reason: String) {
+        self.connectionId = connectionId
+        self.reason = reason
+    }
+}
+
+#if compiler(>=6)
+extension CloseInfo: Sendable {}
+#endif
+
+
+extension CloseInfo: Equatable, Hashable {
+    public static func ==(lhs: CloseInfo, rhs: CloseInfo) -> Bool {
+        if lhs.connectionId != rhs.connectionId {
+            return false
+        }
+        if lhs.reason != rhs.reason {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(connectionId)
+        hasher.combine(reason)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCloseInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CloseInfo {
+        return
+            try CloseInfo(
+                connectionId: FfiConverterUInt64.read(from: &buf), 
+                reason: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CloseInfo, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.connectionId, into: &buf)
+        FfiConverterString.write(value.reason, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCloseInfo_lift(_ buf: RustBuffer) throws -> CloseInfo {
+    return try FfiConverterTypeCloseInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCloseInfo_lower(_ value: CloseInfo) -> RustBuffer {
+    return FfiConverterTypeCloseInfo.lower(value)
+}
+
+
+public struct DataPacketInfo {
+    public var connectionId: UInt64
+    public var packetNumber: UInt32
+    public var acks: [UInt32]
+    public var messageLength: UInt32
+    public var sealed: Data
+    public var authenticated: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(connectionId: UInt64, packetNumber: UInt32, acks: [UInt32], messageLength: UInt32, sealed: Data, authenticated: Data) {
+        self.connectionId = connectionId
+        self.packetNumber = packetNumber
+        self.acks = acks
+        self.messageLength = messageLength
+        self.sealed = sealed
+        self.authenticated = authenticated
+    }
+}
+
+#if compiler(>=6)
+extension DataPacketInfo: Sendable {}
+#endif
+
+
+extension DataPacketInfo: Equatable, Hashable {
+    public static func ==(lhs: DataPacketInfo, rhs: DataPacketInfo) -> Bool {
+        if lhs.connectionId != rhs.connectionId {
+            return false
+        }
+        if lhs.packetNumber != rhs.packetNumber {
+            return false
+        }
+        if lhs.acks != rhs.acks {
+            return false
+        }
+        if lhs.messageLength != rhs.messageLength {
+            return false
+        }
+        if lhs.sealed != rhs.sealed {
+            return false
+        }
+        if lhs.authenticated != rhs.authenticated {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(connectionId)
+        hasher.combine(packetNumber)
+        hasher.combine(acks)
+        hasher.combine(messageLength)
+        hasher.combine(sealed)
+        hasher.combine(authenticated)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDataPacketInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DataPacketInfo {
+        return
+            try DataPacketInfo(
+                connectionId: FfiConverterUInt64.read(from: &buf), 
+                packetNumber: FfiConverterUInt32.read(from: &buf), 
+                acks: FfiConverterSequenceUInt32.read(from: &buf), 
+                messageLength: FfiConverterUInt32.read(from: &buf), 
+                sealed: FfiConverterData.read(from: &buf), 
+                authenticated: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DataPacketInfo, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.connectionId, into: &buf)
+        FfiConverterUInt32.write(value.packetNumber, into: &buf)
+        FfiConverterSequenceUInt32.write(value.acks, into: &buf)
+        FfiConverterUInt32.write(value.messageLength, into: &buf)
+        FfiConverterData.write(value.sealed, into: &buf)
+        FfiConverterData.write(value.authenticated, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDataPacketInfo_lift(_ buf: RustBuffer) throws -> DataPacketInfo {
+    return try FfiConverterTypeDataPacketInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDataPacketInfo_lower(_ value: DataPacketInfo) -> RustBuffer {
+    return FfiConverterTypeDataPacketInfo.lower(value)
 }
 
 
@@ -5135,6 +5584,84 @@ public func FfiConverterTypeDurableCreate_lift(_ buf: RustBuffer) throws -> Dura
 #endif
 public func FfiConverterTypeDurableCreate_lower(_ value: DurableCreate) -> RustBuffer {
     return FfiConverterTypeDurableCreate.lower(value)
+}
+
+
+public struct HandshakeInfo {
+    public var endpointId: String
+    public var ephemeralPublicKey: Data
+    public var signature: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(endpointId: String, ephemeralPublicKey: Data, signature: Data) {
+        self.endpointId = endpointId
+        self.ephemeralPublicKey = ephemeralPublicKey
+        self.signature = signature
+    }
+}
+
+#if compiler(>=6)
+extension HandshakeInfo: Sendable {}
+#endif
+
+
+extension HandshakeInfo: Equatable, Hashable {
+    public static func ==(lhs: HandshakeInfo, rhs: HandshakeInfo) -> Bool {
+        if lhs.endpointId != rhs.endpointId {
+            return false
+        }
+        if lhs.ephemeralPublicKey != rhs.ephemeralPublicKey {
+            return false
+        }
+        if lhs.signature != rhs.signature {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(endpointId)
+        hasher.combine(ephemeralPublicKey)
+        hasher.combine(signature)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHandshakeInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HandshakeInfo {
+        return
+            try HandshakeInfo(
+                endpointId: FfiConverterString.read(from: &buf), 
+                ephemeralPublicKey: FfiConverterData.read(from: &buf), 
+                signature: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HandshakeInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.endpointId, into: &buf)
+        FfiConverterData.write(value.ephemeralPublicKey, into: &buf)
+        FfiConverterData.write(value.signature, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHandshakeInfo_lift(_ buf: RustBuffer) throws -> HandshakeInfo {
+    return try FfiConverterTypeHandshakeInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHandshakeInfo_lower(_ value: HandshakeInfo) -> RustBuffer {
+    return FfiConverterTypeHandshakeInfo.lower(value)
 }
 
 
@@ -5542,6 +6069,84 @@ public func FfiConverterTypeNarrativeTurnRef_lower(_ value: NarrativeTurnRef) ->
 }
 
 
+public struct PacketHeaderInfo {
+    public var kind: UInt8
+    public var connectionId: UInt64
+    public var payloadLength: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: UInt8, connectionId: UInt64, payloadLength: UInt32) {
+        self.kind = kind
+        self.connectionId = connectionId
+        self.payloadLength = payloadLength
+    }
+}
+
+#if compiler(>=6)
+extension PacketHeaderInfo: Sendable {}
+#endif
+
+
+extension PacketHeaderInfo: Equatable, Hashable {
+    public static func ==(lhs: PacketHeaderInfo, rhs: PacketHeaderInfo) -> Bool {
+        if lhs.kind != rhs.kind {
+            return false
+        }
+        if lhs.connectionId != rhs.connectionId {
+            return false
+        }
+        if lhs.payloadLength != rhs.payloadLength {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(kind)
+        hasher.combine(connectionId)
+        hasher.combine(payloadLength)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePacketHeaderInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PacketHeaderInfo {
+        return
+            try PacketHeaderInfo(
+                kind: FfiConverterUInt8.read(from: &buf), 
+                connectionId: FfiConverterUInt64.read(from: &buf), 
+                payloadLength: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PacketHeaderInfo, into buf: inout [UInt8]) {
+        FfiConverterUInt8.write(value.kind, into: &buf)
+        FfiConverterUInt64.write(value.connectionId, into: &buf)
+        FfiConverterUInt32.write(value.payloadLength, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePacketHeaderInfo_lift(_ buf: RustBuffer) throws -> PacketHeaderInfo {
+    return try FfiConverterTypePacketHeaderInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePacketHeaderInfo_lower(_ value: PacketHeaderInfo) -> RustBuffer {
+    return FfiConverterTypePacketHeaderInfo.lower(value)
+}
+
+
 public struct PairingTargetInfo {
     public var authority: String?
     public var code: String
@@ -5633,6 +6238,76 @@ public func FfiConverterTypePairingTargetInfo_lift(_ buf: RustBuffer) throws -> 
 #endif
 public func FfiConverterTypePairingTargetInfo_lower(_ value: PairingTargetInfo) -> RustBuffer {
     return FfiConverterTypePairingTargetInfo.lower(value)
+}
+
+
+public struct ParsedHello {
+    public var header: PacketHeaderInfo
+    public var handshake: HandshakeInfo
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(header: PacketHeaderInfo, handshake: HandshakeInfo) {
+        self.header = header
+        self.handshake = handshake
+    }
+}
+
+#if compiler(>=6)
+extension ParsedHello: Sendable {}
+#endif
+
+
+extension ParsedHello: Equatable, Hashable {
+    public static func ==(lhs: ParsedHello, rhs: ParsedHello) -> Bool {
+        if lhs.header != rhs.header {
+            return false
+        }
+        if lhs.handshake != rhs.handshake {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(header)
+        hasher.combine(handshake)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeParsedHello: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ParsedHello {
+        return
+            try ParsedHello(
+                header: FfiConverterTypePacketHeaderInfo.read(from: &buf), 
+                handshake: FfiConverterTypeHandshakeInfo.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ParsedHello, into buf: inout [UInt8]) {
+        FfiConverterTypePacketHeaderInfo.write(value.header, into: &buf)
+        FfiConverterTypeHandshakeInfo.write(value.handshake, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeParsedHello_lift(_ buf: RustBuffer) throws -> ParsedHello {
+    return try FfiConverterTypeParsedHello.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeParsedHello_lower(_ value: ParsedHello) -> RustBuffer {
+    return FfiConverterTypeParsedHello.lower(value)
 }
 
 
@@ -8218,6 +8893,78 @@ fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeAcksInfo: FfiConverterRustBuffer {
+    typealias SwiftType = AcksInfo?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAcksInfo.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAcksInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeCloseInfo: FfiConverterRustBuffer {
+    typealias SwiftType = CloseInfo?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeCloseInfo.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeCloseInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDataPacketInfo: FfiConverterRustBuffer {
+    typealias SwiftType = DataPacketInfo?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDataPacketInfo.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDataPacketInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeNarrativeTurnRef: FfiConverterRustBuffer {
     typealias SwiftType = NarrativeTurnRef?
 
@@ -8242,6 +8989,30 @@ fileprivate struct FfiConverterOptionTypeNarrativeTurnRef: FfiConverterRustBuffe
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypePacketHeaderInfo: FfiConverterRustBuffer {
+    typealias SwiftType = PacketHeaderInfo?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePacketHeaderInfo.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePacketHeaderInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypePairingTargetInfo: FfiConverterRustBuffer {
     typealias SwiftType = PairingTargetInfo?
 
@@ -8258,6 +9029,30 @@ fileprivate struct FfiConverterOptionTypePairingTargetInfo: FfiConverterRustBuff
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypePairingTargetInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeParsedHello: FfiConverterRustBuffer {
+    typealias SwiftType = ParsedHello?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeParsedHello.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeParsedHello.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -8308,6 +9103,31 @@ fileprivate struct FfiConverterOptionTypeRouteEndpoint: FfiConverterRustBuffer {
         case 1: return try FfiConverterTypeRouteEndpoint.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceUInt32: FfiConverterRustBuffer {
+    typealias SwiftType = [UInt32]
+
+    public static func write(_ value: [UInt32], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterUInt32.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UInt32] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [UInt32]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterUInt32.read(from: &buf))
+        }
+        return seq
     }
 }
 
@@ -8684,6 +9504,21 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_markdown_parse_json() != 9411) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_ack_packet() != 56453) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_close_packet() != 26519) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_data_packet() != 61690) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_handshake_message() != 26664) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_hello() != 40018) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_identity_derived() != 25842) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8697,6 +9532,27 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_identity_verify() != 48972) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_keepalive() != 11610) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_packet_header() != 48552) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_parse_acks() != 12320) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_parse_close() != 49153) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_parse_data() != 14409) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_parse_header() != 16675) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_parse_hello() != 18686) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_ticket_decode() != 46534) {
