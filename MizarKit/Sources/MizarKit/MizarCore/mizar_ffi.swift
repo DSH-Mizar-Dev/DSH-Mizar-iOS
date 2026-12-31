@@ -624,6 +624,26 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func closeReason()  -> String
     
     /**
+     * Highlighted spans as JSON with UTF-16 offsets.
+     */
+    func codeHighlightTokenizeJson(source: String, language: String, byteLimit: UInt64)  -> String
+    
+    /**
+     * Language wire code from a file name or path.
+     */
+    func codeSyntaxLanguageDetectFileName(fileName: String)  -> String
+    
+    /**
+     * Language wire code from a Markdown fence info string.
+     */
+    func codeSyntaxLanguageDetectHint(languageHint: String?)  -> String
+    
+    /**
+     * Drawn name for one language wire code.
+     */
+    func codeSyntaxLanguageDisplayName(language: String)  -> String
+    
+    /**
      * One conversation JSON, or `null` when missing or unreadable.
      */
     func conversationLoadJson(directory: String, sessionId: String)  -> String
@@ -667,6 +687,21 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Queue `session.fork` at an inclusive log boundary. An empty session id is refused.
      */
     func forkSession(sessionId: String, atSeq: Int64) throws  -> String
+    
+    /**
+     * One Markdown image reference and its character length, or `null`.
+     */
+    func markdownImageReferenceJson(source: String)  -> String
+    
+    /**
+     * Every image reference a paragraph is made of, or `null`.
+     */
+    func markdownImagesJson(lines: [String])  -> String
+    
+    /**
+     * Parsed Markdown blocks as JSON.
+     */
+    func markdownParseJson(source: String)  -> String
     
     /**
      * Exact per-entry suppression decisions for a turn's assistant content.
@@ -983,6 +1018,16 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func takeEvent(id: UInt64)  -> EventPull
     
     /**
+     * Unified diff rows as JSON.
+     */
+    func unifiedDiffParseJson(patch: String)  -> String
+    
+    /**
+     * File name and optional directory for one git path.
+     */
+    func unifiedDiffSplitPath(path: String)  -> SplitPathResult
+    
+    /**
      * Queue `push.unregister` with no payload.
      */
     func unregisterPush() throws  -> String
@@ -1182,6 +1227,52 @@ open func closeReason() -> String  {
 }
     
     /**
+     * Highlighted spans as JSON with UTF-16 offsets.
+     */
+open func codeHighlightTokenizeJson(source: String, language: String, byteLimit: UInt64) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_code_highlight_tokenize_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(source),
+        FfiConverterString.lower(language),
+        FfiConverterUInt64.lower(byteLimit),$0
+    )
+})
+}
+    
+    /**
+     * Language wire code from a file name or path.
+     */
+open func codeSyntaxLanguageDetectFileName(fileName: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_code_syntax_language_detect_file_name(self.uniffiClonePointer(),
+        FfiConverterString.lower(fileName),$0
+    )
+})
+}
+    
+    /**
+     * Language wire code from a Markdown fence info string.
+     */
+open func codeSyntaxLanguageDetectHint(languageHint: String?) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_code_syntax_language_detect_hint(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(languageHint),$0
+    )
+})
+}
+    
+    /**
+     * Drawn name for one language wire code.
+     */
+open func codeSyntaxLanguageDisplayName(language: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_code_syntax_language_display_name(self.uniffiClonePointer(),
+        FfiConverterString.lower(language),$0
+    )
+})
+}
+    
+    /**
      * One conversation JSON, or `null` when missing or unreadable.
      */
 open func conversationLoadJson(directory: String, sessionId: String) -> String  {
@@ -1278,6 +1369,39 @@ open func forkSession(sessionId: String, atSeq: Int64)throws  -> String  {
     uniffi_mizar_ffi_fn_method_corehandle_fork_session(self.uniffiClonePointer(),
         FfiConverterString.lower(sessionId),
         FfiConverterInt64.lower(atSeq),$0
+    )
+})
+}
+    
+    /**
+     * One Markdown image reference and its character length, or `null`.
+     */
+open func markdownImageReferenceJson(source: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_markdown_image_reference_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(source),$0
+    )
+})
+}
+    
+    /**
+     * Every image reference a paragraph is made of, or `null`.
+     */
+open func markdownImagesJson(lines: [String]) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_markdown_images_json(self.uniffiClonePointer(),
+        FfiConverterSequenceString.lower(lines),$0
+    )
+})
+}
+    
+    /**
+     * Parsed Markdown blocks as JSON.
+     */
+open func markdownParseJson(source: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_markdown_parse_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(source),$0
     )
 })
 }
@@ -2015,6 +2139,28 @@ open func takeEvent(id: UInt64) -> EventPull  {
     return try!  FfiConverterTypeEventPull_lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_take_event(self.uniffiClonePointer(),
         FfiConverterUInt64.lower(id),$0
+    )
+})
+}
+    
+    /**
+     * Unified diff rows as JSON.
+     */
+open func unifiedDiffParseJson(patch: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_unified_diff_parse_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(patch),$0
+    )
+})
+}
+    
+    /**
+     * File name and optional directory for one git path.
+     */
+open func unifiedDiffSplitPath(path: String) -> SplitPathResult  {
+    return try!  FfiConverterTypeSplitPathResult_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_unified_diff_split_path(self.uniffiClonePointer(),
+        FfiConverterString.lower(path),$0
     )
 })
 }
@@ -4021,6 +4167,91 @@ public func FfiConverterTypeSkillKnown_lower(_ value: SkillKnown) -> RustBuffer 
     return FfiConverterTypeSkillKnown.lower(value)
 }
 
+
+/**
+ * File name and directory split for a git path.
+ */
+public struct SplitPathResult {
+    /**
+     * Last path component.
+     */
+    public var fileName: String
+    /**
+     * Directory before the file name, when present.
+     */
+    public var directory: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Last path component.
+         */fileName: String, 
+        /**
+         * Directory before the file name, when present.
+         */directory: String?) {
+        self.fileName = fileName
+        self.directory = directory
+    }
+}
+
+#if compiler(>=6)
+extension SplitPathResult: Sendable {}
+#endif
+
+
+extension SplitPathResult: Equatable, Hashable {
+    public static func ==(lhs: SplitPathResult, rhs: SplitPathResult) -> Bool {
+        if lhs.fileName != rhs.fileName {
+            return false
+        }
+        if lhs.directory != rhs.directory {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(fileName)
+        hasher.combine(directory)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSplitPathResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SplitPathResult {
+        return
+            try SplitPathResult(
+                fileName: FfiConverterString.read(from: &buf), 
+                directory: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SplitPathResult, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.fileName, into: &buf)
+        FfiConverterOptionString.write(value.directory, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSplitPathResult_lift(_ buf: RustBuffer) throws -> SplitPathResult {
+    return try FfiConverterTypeSplitPathResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSplitPathResult_lower(_ value: SplitPathResult) -> RustBuffer {
+    return FfiConverterTypeSplitPathResult.lower(value)
+}
+
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
@@ -5230,6 +5461,30 @@ fileprivate struct FfiConverterOptionBool: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
+    typealias SwiftType = String?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterString.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeNarrativeTurnRef: FfiConverterRustBuffer {
     typealias SwiftType = NarrativeTurnRef?
 
@@ -5570,6 +5825,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_close_reason() != 8751) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_code_highlight_tokenize_json() != 45165) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_code_syntax_language_detect_file_name() != 25494) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_code_syntax_language_detect_hint() != 18108) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_code_syntax_language_display_name() != 6571) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_conversation_load_json() != 3191) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5595,6 +5862,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_fork_session() != 13827) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_markdown_image_reference_json() != 58579) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_markdown_images_json() != 47224) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_markdown_parse_json() != 9411) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_assistant_visibility_json() != 50390) {
@@ -5772,6 +6048,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_take_event() != 11494) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_unified_diff_parse_json() != 27354) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_unified_diff_split_path() != 56809) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_unregister_push() != 23251) {

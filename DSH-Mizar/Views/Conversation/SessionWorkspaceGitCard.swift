@@ -42,79 +42,38 @@ enum UnifiedDiffParser {
     /// headers keep their function context, and line numbers are tracked from
     /// each `@@ -a,b +c,d @@` range (including single-line hunks without a
     /// comma).
+    private struct LineJSON: Decodable {
+        let id: Int
+        let kind: String
+        let text: String
+        let oldLine: Int?
+        let newLine: Int?
+    }
+
     static func parse(_ patch: String) -> [UnifiedDiffLine] {
-        var result: [UnifiedDiffLine] = []
-        var oldLine = 0
-        var newLine = 0
-        var inHunk = false
-        var nextID = 0
-
-        func append(
-            _ kind: UnifiedDiffLine.Kind,
-            _ text: String,
-            old: Int?,
-            new: Int?,
-        ) {
-            result.append(
-                UnifiedDiffLine(
-                    id: nextID,
-                    kind: kind,
-                    text: text,
-                    oldLine: old,
-                    newLine: new,
-                ),
+        let json = CoreHandle().unifiedDiffParseJson(patch: patch)
+        guard let data = json.data(using: .utf8),
+              let rows = try? JSONDecoder().decode([LineJSON].self, from: data) else {
+            return []
+        }
+        return rows.map { row in
+            let kind: UnifiedDiffLine.Kind
+            switch row.kind {
+            case "fileHeader": kind = .fileHeader
+            case "hunkHeader": kind = .hunkHeader
+            case "context": kind = .context
+            case "addition": kind = .addition
+            case "deletion": kind = .deletion
+            default: kind = .meta
+            }
+            return UnifiedDiffLine(
+                id: row.id,
+                kind: kind,
+                text: row.text,
+                oldLine: row.oldLine,
+                newLine: row.newLine,
             )
-            nextID += 1
         }
-
-        for raw in patch.split(separator: "\n", omittingEmptySubsequences: false) {
-            var line = String(raw)
-            if line.hasSuffix("\r") { line.removeLast() }
-            if line.isEmpty { continue }
-
-            if line.hasPrefix("@@") {
-                if let range = parseHunkRange(line) {
-                    oldLine = range.oldStart
-                    newLine = range.newStart
-                    inHunk = true
-                    append(.hunkHeader, line.trimmingCharacters(in: .whitespaces), old: nil, new: nil)
-                }
-                continue
-            }
-
-            if line.hasPrefix("\\") {
-                append(.meta, line.trimmingCharacters(in: .whitespaces), old: nil, new: nil)
-                continue
-            }
-
-            if isNoisyGitHeader(line) {
-                continue
-            }
-
-            if line.hasPrefix("Binary files ") || line.hasPrefix("Only in ") {
-                append(.fileHeader, line, old: nil, new: nil)
-                continue
-            }
-
-            guard inHunk else { continue }
-
-            if line.hasPrefix("+") {
-                append(.addition, String(line.dropFirst()), old: nil, new: newLine)
-                newLine += 1
-            } else if line.hasPrefix("-") {
-                append(.deletion, String(line.dropFirst()), old: oldLine, new: nil)
-                oldLine += 1
-            } else if line.hasPrefix(" ") {
-                append(.context, String(line.dropFirst()), old: oldLine, new: newLine)
-                oldLine += 1
-                newLine += 1
-            } else {
-                // Malformed or unexpected hunk body: keep it quiet rather than
-                // dropping content the operator may need to read.
-                append(.meta, line, old: nil, new: nil)
-            }
-        }
-        return result
     }
 
     /// Split a repository path into its file name and optional directory.
@@ -122,57 +81,8 @@ enum UnifiedDiffParser {
     /// `a/b/Foo.swift` becomes `("Foo.swift", "a/b")`; `README.md` becomes
     /// `("README.md", nil)`.
     static func splitPath(_ path: String) -> (fileName: String, directory: String?) {
-        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let slash = trimmed.lastIndex(of: "/") else {
-            return (trimmed, nil)
-        }
-        let file = String(trimmed[trimmed.index(after: slash)...])
-        var directory = String(trimmed[..<slash])
-        while directory.hasSuffix("/") { directory.removeLast() }
-        return (
-            file.isEmpty ? trimmed : file,
-            directory.isEmpty ? nil : directory
-        )
-    }
-
-    private static func isNoisyGitHeader(_ line: String) -> Bool {
-        let prefixes = [
-            "diff --git ",
-            "index ",
-            "--- ",
-            "+++ ",
-            "new file mode ",
-            "deleted file mode ",
-            "old mode ",
-            "new mode ",
-            "similarity index ",
-            "rename from ",
-            "rename to ",
-            "copy from ",
-            "copy to ",
-        ]
-        return prefixes.contains { line.hasPrefix($0) }
-    }
-
-    private static func parseHunkRange(_ line: String) -> (oldStart: Int, newStart: Int)? {
-        guard let start = line.range(of: "@@"), let end = line.range(of: "@@", range: start.upperBound..<line.endIndex)
-        else { return nil }
-        let inner = line[start.upperBound..<end.lowerBound]
-            .trimmingCharacters(in: .whitespaces)
-        let tokens = inner.split(separator: " ")
-        guard tokens.count >= 2,
-              let oldStart = parseRangeStart(tokens[0], prefix: "-"),
-              let newStart = parseRangeStart(tokens[1], prefix: "+")
-        else { return nil }
-        return (oldStart, newStart)
-    }
-
-    private static func parseRangeStart(_ token: Substring, prefix: Character) -> Int? {
-        guard token.first == prefix else { return nil }
-        let body = token.dropFirst()
-        let first = body.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false).first
-        guard let first else { return nil }
-        return Int(first)
+        let split = CoreHandle().unifiedDiffSplitPath(path: path)
+        return (split.fileName, split.directory)
     }
 }
 
