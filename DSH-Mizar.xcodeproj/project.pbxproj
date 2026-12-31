@@ -12,7 +12,7 @@
 		BB0000000000000000000002 /* DSH-Mizar-LiveActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000010 /* DSH-Mizar-LiveActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		CC000000000000000000000C /* MizarKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000021 /* MizarKit.framework */; };
 		DD0000000000000000000002 /* MizarCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = DD0000000000000000000001 /* MizarCore.xcframework */; };
-		DD0000000000000000000004 /* mizar_ffi.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0000000000000000000003 /* mizar_ffi.swift */; };
+		DD0000000000000000000006 /* MizarCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = DD0000000000000000000001 /* MizarCore.xcframework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -74,7 +74,6 @@
 		BB0000000000000000000010 /* DSH-Mizar-LiveActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "DSH-Mizar-LiveActivity.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		CC0000000000000000000001 /* DSH-MizarTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "DSH-MizarTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		DD0000000000000000000001 /* MizarCore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = MizarCore.xcframework; sourceTree = "<group>"; };
-		DD0000000000000000000003 /* mizar_ffi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = mizar_ffi.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -119,6 +118,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DD0000000000000000000006 /* MizarCore.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -156,7 +156,7 @@
 				BB0000000000000000000011 /* DSH-Mizar-LiveActivity */,
 				AA0000000000000000000035 /* DSH-MizarUITests */,
 				CC0000000000000000000002 /* DSH-MizarTests */,
-				DD0000000000000000000005 /* Vendor/MizarCore */,
+				DD0000000000000000000005 /* MizarKit/Vendor/MizarCore */,
 				AA0000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -173,13 +173,12 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		DD0000000000000000000005 /* Vendor/MizarCore */ = {
+		DD0000000000000000000005 /* MizarKit/Vendor/MizarCore */ = {
 			isa = PBXGroup;
 			children = (
 				DD0000000000000000000001 /* MizarCore.xcframework */,
-				DD0000000000000000000003 /* mizar_ffi.swift */,
 			);
-			path = Vendor/MizarCore;
+			path = MizarKit/Vendor/MizarCore;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -409,7 +408,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				DD0000000000000000000004 /* mizar_ffi.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -628,6 +628,21 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func forkSession(sessionId: String, atSeq: Int64) throws  -> String
     
     /**
+     * Exact per-entry suppression decisions for a turn's assistant content.
+     */
+    func narrativeAssistantVisibilityJson(entriesJson: String, defendedIdsJson: String) throws  -> String
+    
+    /**
+     * Whether an unanchored segment belongs to the tail turn.
+     */
+    func narrativeClaimsUnanchored(segmentJson: String, turnNumber: Int64?, turnStartedAtMs: Int64?) throws  -> Bool
+    
+    /**
+     * Fold repeated trivial work on one target into groups.
+     */
+    func narrativeCoalesceJson(itemsJson: String) throws  -> String
+    
+    /**
      * Decode a `narrative.update` or `narrative.answer` push into the tagged
      * event JSON. An empty string means the shell ignores the push.
      */
@@ -639,15 +654,40 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func narrativeIsSessionLive(stateJson: String, latestTurn: NarrativeTurnRef?, sessionRunning: Bool?) throws  -> Bool
     
     /**
+     * Whether `narrative_text` is a truncated mid-stream prefix of `history_text`.
+     */
+    func narrativeIsTruncatedPrefix(narrativeText: String, historyText: String)  -> Bool
+    
+    /**
+     * Place each process row under the user bubble it belongs to.
+     */
+    func narrativeLayoutTurnJson(itemsJson: String, segmentsJson: String, turnNumber: Int64?, orderSeq: Int64?, nextAnchorSeq: Int64?, claimsUnanchoredTail: Bool, turnStartedAtMs: Int64?, isNoticeOnly: Bool) throws  -> String
+    
+    /**
      * Mark live narrative rows interrupted after the link dropped.
      */
     func narrativeMarkLinkInterruptedJson(stateJson: String, focus: String) throws  -> String
+    
+    /**
+     * Partition a process list into settled rows and the active cluster.
+     */
+    func narrativePartitionJson(itemsJson: String) throws  -> String
+    
+    /**
+     * Group, then partition.
+     */
+    func narrativePresentJson(itemsJson: String) throws  -> String
     
     /**
      * Apply one tagged narrative event to the JSON state. The state shape is
      * the 1.0.4 `NarrativeState` JSON.
      */
     func narrativeReduceJson(stateJson: String, eventJson: String) throws  -> String
+    
+    /**
+     * Segments between this prompt and the next one.
+     */
+    func narrativeSegmentsJson(anchorSeq: Int64?, nextAnchorSeq: Int64?, allJson: String) throws  -> String
     
     /**
      * Merge two narrative segment lists; `null` on both sides stays `null`.
@@ -1071,6 +1111,42 @@ open func forkSession(sessionId: String, atSeq: Int64)throws  -> String  {
 }
     
     /**
+     * Exact per-entry suppression decisions for a turn's assistant content.
+     */
+open func narrativeAssistantVisibilityJson(entriesJson: String, defendedIdsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_narrative_assistant_visibility_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(entriesJson),
+        FfiConverterString.lower(defendedIdsJson),$0
+    )
+})
+}
+    
+    /**
+     * Whether an unanchored segment belongs to the tail turn.
+     */
+open func narrativeClaimsUnanchored(segmentJson: String, turnNumber: Int64?, turnStartedAtMs: Int64?)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_narrative_claims_unanchored(self.uniffiClonePointer(),
+        FfiConverterString.lower(segmentJson),
+        FfiConverterOptionInt64.lower(turnNumber),
+        FfiConverterOptionInt64.lower(turnStartedAtMs),$0
+    )
+})
+}
+    
+    /**
+     * Fold repeated trivial work on one target into groups.
+     */
+open func narrativeCoalesceJson(itemsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_narrative_coalesce_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(itemsJson),$0
+    )
+})
+}
+    
+    /**
      * Decode a `narrative.update` or `narrative.answer` push into the tagged
      * event JSON. An empty string means the shell ignores the push.
      */
@@ -1097,6 +1173,36 @@ open func narrativeIsSessionLive(stateJson: String, latestTurn: NarrativeTurnRef
 }
     
     /**
+     * Whether `narrative_text` is a truncated mid-stream prefix of `history_text`.
+     */
+open func narrativeIsTruncatedPrefix(narrativeText: String, historyText: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_narrative_is_truncated_prefix(self.uniffiClonePointer(),
+        FfiConverterString.lower(narrativeText),
+        FfiConverterString.lower(historyText),$0
+    )
+})
+}
+    
+    /**
+     * Place each process row under the user bubble it belongs to.
+     */
+open func narrativeLayoutTurnJson(itemsJson: String, segmentsJson: String, turnNumber: Int64?, orderSeq: Int64?, nextAnchorSeq: Int64?, claimsUnanchoredTail: Bool, turnStartedAtMs: Int64?, isNoticeOnly: Bool)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_narrative_layout_turn_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(itemsJson),
+        FfiConverterString.lower(segmentsJson),
+        FfiConverterOptionInt64.lower(turnNumber),
+        FfiConverterOptionInt64.lower(orderSeq),
+        FfiConverterOptionInt64.lower(nextAnchorSeq),
+        FfiConverterBool.lower(claimsUnanchoredTail),
+        FfiConverterOptionInt64.lower(turnStartedAtMs),
+        FfiConverterBool.lower(isNoticeOnly),$0
+    )
+})
+}
+    
+    /**
      * Mark live narrative rows interrupted after the link dropped.
      */
 open func narrativeMarkLinkInterruptedJson(stateJson: String, focus: String)throws  -> String  {
@@ -1104,6 +1210,28 @@ open func narrativeMarkLinkInterruptedJson(stateJson: String, focus: String)thro
     uniffi_mizar_ffi_fn_method_corehandle_narrative_mark_link_interrupted_json(self.uniffiClonePointer(),
         FfiConverterString.lower(stateJson),
         FfiConverterString.lower(focus),$0
+    )
+})
+}
+    
+    /**
+     * Partition a process list into settled rows and the active cluster.
+     */
+open func narrativePartitionJson(itemsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_narrative_partition_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(itemsJson),$0
+    )
+})
+}
+    
+    /**
+     * Group, then partition.
+     */
+open func narrativePresentJson(itemsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_narrative_present_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(itemsJson),$0
     )
 })
 }
@@ -1117,6 +1245,19 @@ open func narrativeReduceJson(stateJson: String, eventJson: String)throws  -> St
     uniffi_mizar_ffi_fn_method_corehandle_narrative_reduce_json(self.uniffiClonePointer(),
         FfiConverterString.lower(stateJson),
         FfiConverterString.lower(eventJson),$0
+    )
+})
+}
+    
+    /**
+     * Segments between this prompt and the next one.
+     */
+open func narrativeSegmentsJson(anchorSeq: Int64?, nextAnchorSeq: Int64?, allJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_narrative_segments_json(self.uniffiClonePointer(),
+        FfiConverterOptionInt64.lower(anchorSeq),
+        FfiConverterOptionInt64.lower(nextAnchorSeq),
+        FfiConverterString.lower(allJson),$0
     )
 })
 }
@@ -4902,16 +5043,40 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_fork_session() != 13827) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_assistant_visibility_json() != 50390) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_claims_unanchored() != 19145) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_coalesce_json() != 28186) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_decode_event_json() != 61340) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_is_session_live() != 46977) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_is_truncated_prefix() != 31479) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_layout_turn_json() != 26619) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_mark_link_interrupted_json() != 43149) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_partition_json() != 4723) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_present_json() != 21459) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_reduce_json() != 21441) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_segments_json() != 19318) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_union_json() != 35203) {

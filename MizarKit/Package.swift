@@ -25,8 +25,15 @@ let package = Package(
         .executable(name: "mizar-net-probe", targets: ["MizarNetProbe"]),
     ],
     targets: [
+        // The Rust runtime, committed for a lone checkout with no Rust toolchain.
+        // Only MizarKit links it; the Live Activity extension never does.
+        .binaryTarget(
+            name: "MizarCore",
+            path: "Vendor/MizarCore/MizarCore.xcframework"
+        ),
         .target(
             name: "MizarKit",
+            dependencies: ["MizarCore"],
             swiftSettings: [
                 // Swift 6 language mode: data-race safety is checked at compile
                 // time rather than discovered in the field.

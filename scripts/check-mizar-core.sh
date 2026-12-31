@@ -5,7 +5,8 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-vendor="$root/Vendor/MizarCore"
+vendor="$root/MizarKit/Vendor/MizarCore"
+binding="$root/MizarKit/Sources/MizarKit/MizarCore/mizar_ffi.swift"
 core="$(cd "$root/../Mizar-Core" 2>/dev/null && pwd || true)"
 project="$root/DSH-Mizar.xcodeproj/project.pbxproj"
 
@@ -15,7 +16,7 @@ fail() {
 }
 
 [ -d "$vendor/MizarCore.xcframework" ] || fail "MizarCore.xcframework is missing"
-[ -f "$vendor/mizar_ffi.swift" ] || fail "mizar_ffi.swift is missing"
+[ -f "$binding" ] || fail "mizar_ffi.swift is missing"
 [ -f "$vendor/stamp.txt" ] || fail "stamp.txt is missing"
 
 if [ -n "$core" ] && [ -x "$core/scripts/build-apple.sh" ]; then
@@ -49,8 +50,11 @@ app_frameworks="$(phase_body AA0000000000000000000007 Frameworks)"
 printf '%s\n' "$app_frameworks" | grep -E 'MizarCore\.xcframework' >/dev/null 2>&1 \
     || fail "the app target does not link MizarCore.xcframework"
 
-app_sources="$(phase_body AA0000000000000000000006 Sources)"
-printf '%s\n' "$app_sources" | grep -E 'mizar_ffi\.swift' >/dev/null 2>&1 \
-    || fail "the app target does not compile mizar_ffi.swift"
+kit_frameworks="$(phase_body AA0000000000000000000023 Frameworks)"
+printf '%s\n' "$kit_frameworks" | grep -E 'MizarCore\.xcframework' >/dev/null 2>&1 \
+    || fail "MizarKit does not link MizarCore.xcframework"
+grep -q 'binaryTarget(.*name: "MizarCore"' "$root/MizarKit/Package.swift" \
+    || grep -q 'name: "MizarCore"' "$root/MizarKit/Package.swift" \
+    || fail "MizarKit package does not declare the MizarCore binary target"
 
 echo "check-mizar-core: ok"
