@@ -105,8 +105,8 @@ final class LANFailoverUITests: XCTestCase {
         let app = launch()
         // Pairing finishes on the session list; the footer is the screen's own
         // answer to "how am I reaching the computer".
-        expect(app.buttons["sessions.new"], "the session list never arrived")
         openSidebar(app)
+        expect(app.buttons["sessions.new"], "the session list never arrived")
         let connection = app.buttons["sidebar.connection"]
         expect(connection, "there is no connection control")
 

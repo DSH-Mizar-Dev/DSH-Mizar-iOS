@@ -4488,11 +4488,22 @@ final class AppModel {
     /// transport differs (`LocalKernelTransport` in place of a socket), which is
     /// what keeps every screen, notification and poll working unmodified.
     func enterLocalAgent() async {
+        // Choosing the on-device agent from the host list sets the persisted
+        // location, and RootView's `.task(id:)` reacts to that change while the
+        // button's own task is still booting the kernel. A second entry while
+        // the first is starting would replace the connection mid-handshake and
+        // drop both session-catalog refreshes against a moving scope.
+        guard localAgent.state != .starting else { return }
         guard !isLocalAgentMode || connection == nil else { return }
         browsingOfflineAgent = false
         disconnectCurrent()
         host = nil
         activeEndpoint = nil
+        // The in-process kernel is the single DSH agent. Give the directory
+        // scope that name so its index store resolves instead of rejecting
+        // every catalog answer as an unstable scope.
+        engineScope = .dsh
+        surfaceScope = nil
         mode = .local
         modelChoice = [:]
         phase = .connecting

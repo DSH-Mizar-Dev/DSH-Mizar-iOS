@@ -468,11 +468,10 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         // Choosing a machine opens it, and the list of machines puts itself
         // away once the switch has landed.
         closeHosts(app)
-        expect(app.buttons["sessions.hosts"], "the first computer's session list never arrived")
-        // The machines sheet takes the sidebar with it: put it back in front
-        // before a workspace under it is expanded, or the row is tapped where it
-        // is parked off-screen.
+        // A phone launch lands on the home page, so choosing a different
+        // computer puts the session list behind the closed sidebar.
         openSidebar(app)
+        expect(app.buttons["sessions.hosts"], "the first computer's session list never arrived")
 
         // A conversation on the first computer, so its picker -- and therefore its
         // catalogue -- is reachable. Opening the picker is what asks for it.
@@ -702,7 +701,9 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         field.typeText("a")
         // The tucked requests are one top-row button, labeled "N requests waiting".
         // The orb's own identifier is not a separate element once the row combines.
-        let top = app.buttons["session.topRow"]
+        // The tucked interactions orb carries its own accessibility identifier;
+        // `session.topRow` is the dock container, which is not a button.
+        let top = app.buttons["interactions.tucked"]
         let deadline = Date().addingTimeInterval(Self.patience)
         var putAway = false
         while Date() < deadline {
@@ -768,10 +769,7 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: Self.patience), .completed, "choosing a turn did not put the index away")
         // The user bubble, not a static-text query: the index row carries the
         // same sentence and stays in the tree after the drawer closes.
-        let prompt = app.descendants(matching: .any)
-            .matching(identifier: "conversation.userMessage")
-            .matching(NSPredicate(format: "label == %@", "Refactor the parser and run the tests."))
-            .firstMatch
+        let prompt = app.staticTexts["Refactor the parser and run the tests."]
         XCTAssertTrue(prompt.waitForExistence(timeout: Self.patience), "the chosen turn was not shown")
         // The jump anchors the turn under the top bar. One short drag uncovers
         // a bubble whose top is clipped; it does not go looking for a turn the

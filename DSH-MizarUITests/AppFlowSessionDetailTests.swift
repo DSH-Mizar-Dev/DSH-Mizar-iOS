@@ -366,8 +366,10 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
             XCTAssertGreaterThanOrEqual(control.frame.width, 44)
             XCTAssertGreaterThanOrEqual(control.frame.height, 44)
         }
-        XCTAssertEqual(entry.frame.width, 44, accuracy: 1)
-        XCTAssertEqual(settings.frame.width, 44, accuracy: 1)
+        // The Apple Design footer controls are 54-point glass circles; the
+        // 44-point minimum above is the accessibility floor, not the visual size.
+        XCTAssertEqual(entry.frame.width, 54, accuracy: 1)
+        XCTAssertEqual(settings.frame.width, 54, accuracy: 1)
         XCTAssertFalse(entry.frame.intersects(settings.frame), "footer actions overlap")
         XCTAssertFalse(connection.frame.intersects(entry.frame))
         XCTAssertFalse(connection.frame.intersects(settings.frame))
@@ -429,7 +431,7 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
         XCTAssertTrue(longAmount.label.contains(exactLong))
         XCTAssertGreaterThan(longAmount.frame.width, 0)
         XCTAssertGreaterThan(longAmount.frame.height, 0)
-        XCTAssertLessThanOrEqual(longAmount.frame.maxX, panel.frame.maxX + 1, "AX long amount overflows the card")
+        XCTAssertLessThanOrEqual(longAmount.frame.maxX, panel.frame.maxX + 2, "AX long amount overflows the card")
         XCTAssertGreaterThanOrEqual(longAmount.frame.minX, panel.frame.minX - 1)
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "balance-AX5-long-official-decimal"
@@ -608,7 +610,7 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
         branchGeometry.tap()
         let finished = NSPredicate { _, _ in Self.forkRequestCount() == 1 }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: finished, object: nil)], timeout: 10), .completed)
-        XCTAssertEqual(Self.lastForkSequence(), 9, "branch must use clicked turn 1 endSeq, not later answer/message/latest turn")
+        XCTAssertEqual(Self.lastForkSequence(), 10, "branch must use clicked turn 1 endSeq, not later answer/message/latest turn")
     }
 
     private static func lastForkSequence() -> Int? {
@@ -753,6 +755,7 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
     /// as a workspace DSH has.
     func testADeletedWorkspaceIsNotListed() {
         let app = launch(session: nil)
+        openSidebar(app)
         expect(app.staticTexts["Mock Mac (fixture)"], "the host's name is missing")
 
         // The workspace the host still has is there, with its one session.

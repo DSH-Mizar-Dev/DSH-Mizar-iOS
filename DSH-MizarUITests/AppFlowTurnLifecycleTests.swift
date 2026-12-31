@@ -730,11 +730,27 @@ final class AppFlowTurnLifecycleTests: AppFlowTestBase {
             "the guided-send switch did not move",
         )
         app.buttons["settings.done"].tap()
+        XCTAssertTrue(
+            waitForDisappearance(app.buttons["settings.done"], timeout: 5),
+            "the settings window did not finish closing",
+        )
         let dismiss = app.buttons["shell.dismissSidebar"]
         if dismiss.waitForExistence(timeout: 3) { dismiss.tap() }
         XCTAssertTrue(
-            sidebar(app.buttons["sessions.new"], isOut: false),
+            UIHit.waitForSidebar(app, open: false, timeout: Self.patience),
             "the sidebar stayed over the conversation after the settings closed",
+        )
+        // Wait for the drawer card to finish returning before typing: a tap
+        // aimed at the composer while the drawer is still sliding can land on
+        // the sidebar footer and open a control the user never chose.
+        let sidebarToggle = app.buttons["shell.sidebarToggle"]
+        let settled = Date().addingTimeInterval(Self.patience)
+        while Date() < settled, !(sidebarToggle.exists && sidebarToggle.isHittable) {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertFalse(
+            app.buttons["balance.done"].exists,
+            "the balance panel opened while the sidebar was closing",
         )
 
         let field = app.textViews["composer.field"]
@@ -755,7 +771,22 @@ final class AppFlowTurnLifecycleTests: AppFlowTestBase {
             ["steer"],
             "guided send travelled as \(sent.modes), which would interrupt the turn",
         )
+        XCTAssertFalse(
+            app.buttons["balance.done"].exists,
+            "sending opened the balance panel",
+        )
 
+        // Put the keyboard away before returning to the sidebar: with it up
+        // the footer's settings control can be covered or moved, and setting
+        // the preference back must not depend on which control got the tap.
+        if app.keyboards.firstMatch.exists {
+            let dismiss = app.buttons["composer.dismissKeyboard"]
+            if dismiss.exists, dismiss.isHittable { dismiss.tap() }
+            let keyboardGone = Date().addingTimeInterval(Self.patience)
+            while Date() < keyboardGone, app.keyboards.firstMatch.exists {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            }
+        }
         // And back to the default, so the rest of the suite measures what a
         // fresh install has rather than this test's choice.
         openSettings(app)
@@ -934,6 +965,7 @@ final class AppFlowTurnLifecycleTests: AppFlowTestBase {
         // point. The launch's first download is what puts the running turn in
         // the cache the refresh re-reads.
         let app = launch(session: nil, running: true)
+        openSidebar(app)
         expect(app.buttons["sessions.refresh"], "the app never came up")
         // The launch's own reads are not what this measures. They finish in a
         // fraction of a second against this host, and the wait is long enough

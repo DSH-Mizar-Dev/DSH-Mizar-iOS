@@ -310,6 +310,7 @@ final class Feature094UITests: XCTestCase {
         // Nothing selected: the sidebar, and with it the footer, is the screen
         // that is out when the app comes back.
         let app = launch(session: nil, pending: false)
+        openSidebar(app)
         let footer = app.buttons["sidebar.connection"]
         expect(footer, "there is no connection control")
         XCTAssertTrue(
@@ -380,11 +381,11 @@ final class Feature094UITests: XCTestCase {
         var arguments: [String] = [
             "-mizarPairURI", Self.mockPairingURI,
             "-mizarFreshStart",
-            "-mizarSkipPermissionPrompts", "-mizarSkipLoginGate", "-mizarSkipOnboarding", "-mizarCreditsFixture",
+            "-mizarSkipPermissionPrompts", "-mizarSkipNaming", "-mizarSkipLoginGate", "-mizarSkipOnboarding", "-mizarCreditsFixture",
             // The fixture answers on a direct address; the transport switches
             // default to off, and without this the app lands on "The transport
             // switches are off" instead of a conversation.
-            "-mizarDirectConnection", "-mizarSkipSplash",
+            "-mizarDirectConnection", "-mizarSkipSplash", "-mizarSuppressLiveActivity",
             "-mizarAccountFreshStart",
             "-mizarAccountURL", Self.mockBaseURL,
             "-AppleLanguages", "(en)",
@@ -435,9 +436,32 @@ final class Feature094UITests: XCTestCase {
     private func openSidebar(_ app: XCUIApplication) {
         if UIHit.sidebarIsInFront(app) { return }
         let toggle = app.buttons["shell.sidebarToggle"].firstMatch
-        expect(toggle, "there is no way to open the sidebar")
+        if !toggle.waitForExistence(timeout: Self.patience) {
+            dismissSystemAlertIfPresent(app)
+            if !toggle.waitForExistence(timeout: Self.patience) {
+                expect(toggle, "there is no way to open the sidebar")
+            }
+        }
+        if UIHit.sidebarIsInFront(app) { return }
         toggle.tap()
         XCTAssertTrue(UIHit.waitForSidebar(app, timeout: Self.patience), "the sidebar did not open")
+    }
+
+    /// A system prompt that arrived late covers the shell and eats the tap.
+    private func dismissSystemAlertIfPresent(_ app: XCUIApplication) {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for label in ["Allow", "Allow While Using App", "OK", "Don’t Allow", "Don't Allow"] {
+            let button = springboard.buttons[label]
+            if button.waitForExistence(timeout: 1) {
+                button.tap()
+                return
+            }
+        }
+        let alert = app.alerts.firstMatch
+        if alert.waitForExistence(timeout: 1) {
+            let button = alert.buttons.firstMatch
+            if button.exists { button.tap() }
+        }
     }
 
     // MARK: - The session list
