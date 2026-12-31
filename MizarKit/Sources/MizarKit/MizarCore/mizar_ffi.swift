@@ -416,6 +416,22 @@ fileprivate struct FfiConverterUInt8: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt16: FfiConverterPrimitive {
+    typealias FfiType = UInt16
+    typealias SwiftType = UInt16
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt16 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterInt16: FfiConverterPrimitive {
     typealias FfiType = Int16
     typealias SwiftType = Int16
@@ -768,6 +784,16 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Parsed Markdown blocks as JSON.
      */
     func markdownParseJson(source: String)  -> String
+    
+    /**
+     * Parse a base64url ticket wire form.
+     */
+    func mizarNetTicketDecode(encoded: String) throws  -> MizarNetTicketInfo
+    
+    /**
+     * Base64url ticket wire form.
+     */
+    func mizarNetTicketEncode(v: Int64, endpointId: String, relays: [String], direct: [String])  -> String
     
     /**
      * Exact per-entry suppression decisions for a turn's assistant content.
@@ -1187,6 +1213,26 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Body text of the session's current state interval.
      */
     func streamedText(sessionId: String)  -> String
+    
+    /**
+     * A STUN Binding Request with no attributes.
+     */
+    func stunBindingRequest(transactionId: Data)  -> Data
+    
+    /**
+     * Whether a datagram carries a STUN magic cookie.
+     */
+    func stunLooksLikeStun(data: Data)  -> Bool
+    
+    /**
+     * Parse a STUN Binding Success Response.
+     */
+    func stunParseBindingResponse(data: Data, expectedTransactionId: Data)  -> StunMappedAddress?
+    
+    /**
+     * Twelve-byte STUN transaction id when the datagram is long enough.
+     */
+    func stunTransactionId(data: Data)  -> Data?
     
     /**
      * The answer for `id`, once. Pending stays pending.
@@ -1705,6 +1751,31 @@ open func markdownParseJson(source: String) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_markdown_parse_json(self.uniffiClonePointer(),
         FfiConverterString.lower(source),$0
+    )
+})
+}
+    
+    /**
+     * Parse a base64url ticket wire form.
+     */
+open func mizarNetTicketDecode(encoded: String)throws  -> MizarNetTicketInfo  {
+    return try  FfiConverterTypeMizarNetTicketInfo_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_ticket_decode(self.uniffiClonePointer(),
+        FfiConverterString.lower(encoded),$0
+    )
+})
+}
+    
+    /**
+     * Base64url ticket wire form.
+     */
+open func mizarNetTicketEncode(v: Int64, endpointId: String, relays: [String], direct: [String]) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_ticket_encode(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(v),
+        FfiConverterString.lower(endpointId),
+        FfiConverterSequenceString.lower(relays),
+        FfiConverterSequenceString.lower(direct),$0
     )
 })
 }
@@ -2701,6 +2772,51 @@ open func streamedText(sessionId: String) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_streamed_text(self.uniffiClonePointer(),
         FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * A STUN Binding Request with no attributes.
+     */
+open func stunBindingRequest(transactionId: Data) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stun_binding_request(self.uniffiClonePointer(),
+        FfiConverterData.lower(transactionId),$0
+    )
+})
+}
+    
+    /**
+     * Whether a datagram carries a STUN magic cookie.
+     */
+open func stunLooksLikeStun(data: Data) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stun_looks_like_stun(self.uniffiClonePointer(),
+        FfiConverterData.lower(data),$0
+    )
+})
+}
+    
+    /**
+     * Parse a STUN Binding Success Response.
+     */
+open func stunParseBindingResponse(data: Data, expectedTransactionId: Data) -> StunMappedAddress?  {
+    return try!  FfiConverterOptionTypeStunMappedAddress.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stun_parse_binding_response(self.uniffiClonePointer(),
+        FfiConverterData.lower(data),
+        FfiConverterData.lower(expectedTransactionId),$0
+    )
+})
+}
+    
+    /**
+     * Twelve-byte STUN transaction id when the datagram is long enough.
+     */
+open func stunTransactionId(data: Data) -> Data?  {
+    return try!  FfiConverterOptionData.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stun_transaction_id(self.uniffiClonePointer(),
+        FfiConverterData.lower(data),$0
     )
 })
 }
@@ -4833,6 +4949,92 @@ public func FfiConverterTypeHeaderPair_lower(_ value: HeaderPair) -> RustBuffer 
 }
 
 
+public struct MizarNetTicketInfo {
+    public var v: Int64
+    public var endpointId: String
+    public var relays: [String]
+    public var direct: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(v: Int64, endpointId: String, relays: [String], direct: [String]) {
+        self.v = v
+        self.endpointId = endpointId
+        self.relays = relays
+        self.direct = direct
+    }
+}
+
+#if compiler(>=6)
+extension MizarNetTicketInfo: Sendable {}
+#endif
+
+
+extension MizarNetTicketInfo: Equatable, Hashable {
+    public static func ==(lhs: MizarNetTicketInfo, rhs: MizarNetTicketInfo) -> Bool {
+        if lhs.v != rhs.v {
+            return false
+        }
+        if lhs.endpointId != rhs.endpointId {
+            return false
+        }
+        if lhs.relays != rhs.relays {
+            return false
+        }
+        if lhs.direct != rhs.direct {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(v)
+        hasher.combine(endpointId)
+        hasher.combine(relays)
+        hasher.combine(direct)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMizarNetTicketInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MizarNetTicketInfo {
+        return
+            try MizarNetTicketInfo(
+                v: FfiConverterInt64.read(from: &buf), 
+                endpointId: FfiConverterString.read(from: &buf), 
+                relays: FfiConverterSequenceString.read(from: &buf), 
+                direct: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MizarNetTicketInfo, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.v, into: &buf)
+        FfiConverterString.write(value.endpointId, into: &buf)
+        FfiConverterSequenceString.write(value.relays, into: &buf)
+        FfiConverterSequenceString.write(value.direct, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMizarNetTicketInfo_lift(_ buf: RustBuffer) throws -> MizarNetTicketInfo {
+    return try FfiConverterTypeMizarNetTicketInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMizarNetTicketInfo_lower(_ value: MizarNetTicketInfo) -> RustBuffer {
+    return FfiConverterTypeMizarNetTicketInfo.lower(value)
+}
+
+
 /**
  * The subset of `ConversationTurn` the liveness rule reads.
  */
@@ -5891,6 +6093,76 @@ public func FfiConverterTypeSplitPathResult_lift(_ buf: RustBuffer) throws -> Sp
 #endif
 public func FfiConverterTypeSplitPathResult_lower(_ value: SplitPathResult) -> RustBuffer {
     return FfiConverterTypeSplitPathResult.lower(value)
+}
+
+
+public struct StunMappedAddress {
+    public var ip: String
+    public var port: UInt16
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(ip: String, port: UInt16) {
+        self.ip = ip
+        self.port = port
+    }
+}
+
+#if compiler(>=6)
+extension StunMappedAddress: Sendable {}
+#endif
+
+
+extension StunMappedAddress: Equatable, Hashable {
+    public static func ==(lhs: StunMappedAddress, rhs: StunMappedAddress) -> Bool {
+        if lhs.ip != rhs.ip {
+            return false
+        }
+        if lhs.port != rhs.port {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(ip)
+        hasher.combine(port)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeStunMappedAddress: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StunMappedAddress {
+        return
+            try StunMappedAddress(
+                ip: FfiConverterString.read(from: &buf), 
+                port: FfiConverterUInt16.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: StunMappedAddress, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.ip, into: &buf)
+        FfiConverterUInt16.write(value.port, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStunMappedAddress_lift(_ buf: RustBuffer) throws -> StunMappedAddress {
+    return try FfiConverterTypeStunMappedAddress.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStunMappedAddress_lower(_ value: StunMappedAddress) -> RustBuffer {
+    return FfiConverterTypeStunMappedAddress.lower(value)
 }
 
 // Note that we don't yet support `indirect` for enums.
@@ -7570,6 +7842,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
+    typealias SwiftType = Data?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterData.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterData.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeNarrativeTurnRef: FfiConverterRustBuffer {
     typealias SwiftType = NarrativeTurnRef?
 
@@ -7610,6 +7906,30 @@ fileprivate struct FfiConverterOptionTypePairingTargetInfo: FfiConverterRustBuff
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypePairingTargetInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeStunMappedAddress: FfiConverterRustBuffer {
+    typealias SwiftType = StunMappedAddress?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeStunMappedAddress.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeStunMappedAddress.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -8012,6 +8332,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_markdown_parse_json() != 9411) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_ticket_decode() != 46534) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_ticket_encode() != 48005) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_assistant_visibility_json() != 50390) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8250,6 +8576,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_streamed_text() != 13841) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stun_binding_request() != 57350) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stun_looks_like_stun() != 31107) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stun_parse_binding_response() != 21293) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stun_transaction_id() != 129) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_take_call() != 13367) {
