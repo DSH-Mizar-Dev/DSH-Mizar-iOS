@@ -110,8 +110,10 @@ public struct CachedConversation: Codable, Sendable, Equatable {
     /// The stored watermark was rounded through `Double` and must be re-read
     /// in full once. A flag of `true`, or any ordinary small `seq`, is left alone.
     public var needsSeqPrecisionRepair: Bool {
-        guard let deliveredSeq, deliveredSeq > Self.seqPrecisionLimit else { return false }
-        return seqPrecisionFixed != true
+        CoreHandle().historyNeedsPrecisionRepair(
+            deliveredSeq: deliveredSeq.map(Int64.init),
+            seqPrecisionFixed: seqPrecisionFixed,
+        )
     }
 
     public init(
@@ -217,13 +219,16 @@ public enum HistorySyncPolicy {
         updatedAt: Double,
         contentRevision: String? = nil,
     ) -> Bool {
-        guard let cached, let synced = cached.syncedUpdatedAt, synced >= updatedAt else {
+        guard let cached, let synced = cached.syncedUpdatedAt,
+              synced.isFinite, updatedAt.isFinite else {
             return false
         }
-        guard let contentRevision,
-              !contentRevision.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return true }
-        return cached.contentRevision == contentRevision
+        return CoreHandle().historyIsCurrentAt(
+            syncedUpdatedAt: Int64(synced),
+            contentRevision: cached.contentRevision,
+            updatedAt: Int64(updatedAt),
+            rowContentRevision: contentRevision,
+        )
     }
 }
 

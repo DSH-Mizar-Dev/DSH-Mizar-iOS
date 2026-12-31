@@ -704,6 +704,16 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func forkSession(sessionId: String, atSeq: Int64) throws  -> String
     
     /**
+     * Whether a cached history page covers a session row.
+     */
+    func historyIsCurrentAt(syncedUpdatedAt: Int64?, contentRevision: String?, updatedAt: Int64, rowContentRevision: String?)  -> Bool
+    
+    /**
+     * Whether a cached watermark above `2^53` still needs one full re-read.
+     */
+    func historyNeedsPrecisionRepair(deliveredSeq: Int64?, seqPrecisionFixed: Bool?)  -> Bool
+    
+    /**
      * One Markdown image reference and its character length, or `null`.
      */
     func markdownImageReferenceJson(source: String)  -> String
@@ -1423,6 +1433,32 @@ open func forkSession(sessionId: String, atSeq: Int64)throws  -> String  {
     uniffi_mizar_ffi_fn_method_corehandle_fork_session(self.uniffiClonePointer(),
         FfiConverterString.lower(sessionId),
         FfiConverterInt64.lower(atSeq),$0
+    )
+})
+}
+    
+    /**
+     * Whether a cached history page covers a session row.
+     */
+open func historyIsCurrentAt(syncedUpdatedAt: Int64?, contentRevision: String?, updatedAt: Int64, rowContentRevision: String?) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_history_is_current_at(self.uniffiClonePointer(),
+        FfiConverterOptionInt64.lower(syncedUpdatedAt),
+        FfiConverterOptionString.lower(contentRevision),
+        FfiConverterInt64.lower(updatedAt),
+        FfiConverterOptionString.lower(rowContentRevision),$0
+    )
+})
+}
+    
+    /**
+     * Whether a cached watermark above `2^53` still needs one full re-read.
+     */
+open func historyNeedsPrecisionRepair(deliveredSeq: Int64?, seqPrecisionFixed: Bool?) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_history_needs_precision_repair(self.uniffiClonePointer(),
+        FfiConverterOptionInt64.lower(deliveredSeq),
+        FfiConverterOptionBool.lower(seqPrecisionFixed),$0
     )
 })
 }
@@ -5925,6 +5961,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_fork_session() != 13827) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_history_is_current_at() != 268) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_history_needs_precision_repair() != 35875) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_markdown_image_reference_json() != 58579) {
