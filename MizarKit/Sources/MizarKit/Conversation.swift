@@ -180,10 +180,16 @@ public enum SessionMessagesCursor: Sendable, Equatable {
     /// replaces it. Ordinary DSH / Claude / Codex / Grok positions are far
     /// below the limit and keep their delta.
     public static func resolving(_ known: CachedConversation?) -> SessionMessagesCursor {
-        if known?.needsSeqPrecisionRepair == true { return .empty }
-        if let held = known?.deliveredSeq { return .after(held) }
-        if known == nil { return .empty }
-        return .unstated
+        let kind = CoreHandle().sessionMessagesCursorResolving(
+            hasPage: known != nil,
+            deliveredSeq: known?.deliveredSeq.map(Int64.init),
+            seqPrecisionFixed: known?.seqPrecisionFixed,
+        )
+        switch kind {
+        case .unstated: return .unstated
+        case .empty: return .empty
+        case .after(let seq): return .after(Int(seq))
+        }
     }
 }
 

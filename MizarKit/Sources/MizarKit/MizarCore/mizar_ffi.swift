@@ -984,6 +984,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func sessionIdJson(sessionId: String)  -> String
     
     /**
+     * What the next `session.messages` read should claim.
+     */
+    func sessionMessagesCursorResolving(hasPage: Bool, deliveredSeq: Int64?, seqPrecisionFixed: Bool?)  -> MessagesCursorKind
+    
+    /**
      * The `session.messages` object. `updatedAt` stays off this path.
      */
     func sessionMessagesJson(query: SessionMessagesQuery)  -> String
@@ -1045,6 +1050,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * `{directory}/{host}/{session}.json`.
      */
     func stashPath(directory: String, hostId: String, sessionId: String)  -> String
+    
+    /**
+     * Whether an offline stash pull should run now.
+     */
+    func stashShouldPull(localAgentMode: Bool, connected: Bool, readyPhase: Bool, relayBaseUrl: String?, secondsSinceLastPull: Double?)  -> Bool
     
     /**
      * Validate and atomically write one session's stash records.
@@ -2105,6 +2115,19 @@ open func sessionIdJson(sessionId: String) -> String  {
 }
     
     /**
+     * What the next `session.messages` read should claim.
+     */
+open func sessionMessagesCursorResolving(hasPage: Bool, deliveredSeq: Int64?, seqPrecisionFixed: Bool?) -> MessagesCursorKind  {
+    return try!  FfiConverterTypeMessagesCursorKind_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_session_messages_cursor_resolving(self.uniffiClonePointer(),
+        FfiConverterBool.lower(hasPage),
+        FfiConverterOptionInt64.lower(deliveredSeq),
+        FfiConverterOptionBool.lower(seqPrecisionFixed),$0
+    )
+})
+}
+    
+    /**
      * The `session.messages` object. `updatedAt` stays off this path.
      */
 open func sessionMessagesJson(query: SessionMessagesQuery) -> String  {
@@ -2243,6 +2266,21 @@ open func stashPath(directory: String, hostId: String, sessionId: String) -> Str
         FfiConverterString.lower(directory),
         FfiConverterString.lower(hostId),
         FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Whether an offline stash pull should run now.
+     */
+open func stashShouldPull(localAgentMode: Bool, connected: Bool, readyPhase: Bool, relayBaseUrl: String?, secondsSinceLastPull: Double?) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_should_pull(self.uniffiClonePointer(),
+        FfiConverterBool.lower(localAgentMode),
+        FfiConverterBool.lower(connected),
+        FfiConverterBool.lower(readyPhase),
+        FfiConverterOptionString.lower(relayBaseUrl),
+        FfiConverterOptionDouble.lower(secondsSinceLastPull),$0
     )
 })
 }
@@ -5712,6 +5750,89 @@ extension FrameDecodeResult: Equatable, Hashable {}
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * What the next `session.messages` read should claim.
+ */
+
+public enum MessagesCursorKind {
+    
+    case unstated
+    case empty
+    case after(seq: Int64
+    )
+}
+
+
+#if compiler(>=6)
+extension MessagesCursorKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMessagesCursorKind: FfiConverterRustBuffer {
+    typealias SwiftType = MessagesCursorKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MessagesCursorKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .unstated
+        
+        case 2: return .empty
+        
+        case 3: return .after(seq: try FfiConverterInt64.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MessagesCursorKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .unstated:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .empty:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .after(seq):
+            writeInt(&buf, Int32(3))
+            FfiConverterInt64.write(seq, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMessagesCursorKind_lift(_ buf: RustBuffer) throws -> MessagesCursorKind {
+    return try FfiConverterTypeMessagesCursorKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMessagesCursorKind_lower(_ value: MessagesCursorKind) -> RustBuffer {
+    return FfiConverterTypeMessagesCursorKind.lower(value)
+}
+
+
+extension MessagesCursorKind: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum NoticeKind {
     
@@ -6496,6 +6617,30 @@ fileprivate struct FfiConverterOptionInt64: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionDouble: FfiConverterRustBuffer {
+    typealias SwiftType = Double?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterDouble.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterDouble.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionBool: FfiConverterRustBuffer {
     typealias SwiftType = Bool?
 
@@ -7085,6 +7230,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_session_id_json() != 6845) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_session_messages_cursor_resolving() != 32783) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_session_messages_json() != 21864) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7116,6 +7264,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_stash_path() != 63574) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_should_pull() != 35067) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_stash_store_json() != 36335) {
