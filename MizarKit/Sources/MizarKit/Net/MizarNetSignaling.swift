@@ -107,7 +107,7 @@ extension MizarNetSignal {
     }
 }
 
-private extension MizarNetCandidate {
+extension MizarNetCandidate {
     init?(info: CandidateInfo) {
         guard let kind = Kind(ffiKind: info.kind) else { return nil }
         self.init(

@@ -88,6 +88,28 @@ public struct MizarNetIdentity: Sendable, Equatable {
         core.sign(message: message)
     }
 
+    /// Build a punch engine bound to this identity without exposing its seed.
+    func makeEngineCore(policy: MizarNetPathPolicy) -> PunchEngineCore {
+        let info = PunchPolicyInfo(
+            punchRounds: UInt32(clamping: policy.punchRounds),
+            punchIntervalMs: Self.milliseconds(policy.punchInterval),
+            streamChunkBytes: UInt32(clamping: policy.streamChunkBytes),
+            keepaliveMs: Self.milliseconds(policy.keepaliveInterval),
+            stunBudgetMs: Self.milliseconds(policy.stunBudget),
+            acceptorPunchWindowMs: Self.milliseconds(policy.acceptorPunchWindow),
+            punchAnswerGraceMs: Self.milliseconds(policy.punchAnswerGrace),
+            candidateGraceMs: Self.milliseconds(policy.candidateGrace),
+        )
+        return try! core.makeEngine(policy: info)
+    }
+
+    private static func milliseconds(_ duration: Duration) -> UInt64 {
+        let seconds = max(0, duration.components.seconds)
+        let attoseconds = max(0, duration.components.attoseconds)
+        return UInt64(seconds) * 1_000
+            + UInt64(attoseconds / 1_000_000_000_000_000)
+    }
+
     /// Verify a signature against an endpoint id.
     public static func verify(signature: Data, message: Data, endpointId: String) -> Bool {
         CoreHandle().mizarNetIdentityVerify(

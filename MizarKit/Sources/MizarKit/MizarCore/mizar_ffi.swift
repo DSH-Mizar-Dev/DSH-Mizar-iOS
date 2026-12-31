@@ -601,9 +601,194 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 public protocol CoreHandleProtocol: AnyObject, Sendable {
     
     /**
+     * `appstore/sync` body JSON.
+     */
+    func accountAppStoreSyncBodyJson(signedTransactions: [String])  -> String
+    
+    /**
+     * Local `appstore/sync` count validation (1...100).
+     */
+    func accountAppStoreSyncValidation(transactionCount: UInt32)  -> AccountErrorInfo?
+    
+    /**
+     * `appstore/transaction` body JSON.
+     */
+    func accountAppStoreTransactionBodyJson(signedTransaction: String)  -> String
+    
+    /**
+     * `apple` body JSON. A null full name is omitted.
+     */
+    func accountAppleBodyJson(identityToken: String, nonce: String, device: AccountDevicePayloadInfo, fullName: String?)  -> String
+    
+    /**
+     * Avatar kind wire value, defaulting unknown values to `generated`.
+     */
+    func accountAvatarKindWire(raw: String?)  -> String
+    
+    /**
      * The `account.balance` object.
      */
     func accountBalanceJson(client: BalanceClient)  -> String
+    
+    /**
+     * `bootstrap-read` body JSON.
+     */
+    func accountBootstrapReadBodyJson(deviceId: String, engine: String)  -> String
+    
+    /**
+     * Reject a `bootstrap-read` answer that is not a short-lived read-only credential.
+     */
+    func accountBootstrapReadValidation(answerJson: String)  -> AccountErrorInfo?
+    
+    /**
+     * The fixed cancellation transport error.
+     */
+    func accountCancelledTransportError()  -> AccountErrorInfo
+    
+    /**
+     * `connect` body JSON. A null engine is omitted.
+     */
+    func accountConnectBodyJson(deviceId: String, engine: String?)  -> String
+    
+    /**
+     * `delete` confirmation guard body JSON.
+     */
+    func accountDeleteBodyJson()  -> String
+    
+    /**
+     * Reject an incomplete `desktops` directory answer.
+     */
+    func accountDesktopDirectoryValidation(resultJson: String)  -> AccountErrorInfo?
+    
+    /**
+     * Whether a desktop row belongs in the desktop roster.
+     */
+    func accountDesktopIsMember(platform: String, deviceKind: String?)  -> Bool
+    
+    /**
+     * Whether a desktop row reports a mobile platform.
+     */
+    func accountDesktopIsMobile(platform: String)  -> Bool
+    
+    /**
+     * Parse and clean a developer relay base URL.
+     */
+    func accountDeveloperRelayNormalized(raw: String?)  -> String?
+    
+    /**
+     * Whether a device-ledger row is a phone or tablet.
+     */
+    func accountDeviceIsMobile(platform: String)  -> Bool
+    
+    /**
+     * Device payload object as JSON.
+     */
+    func accountDevicePayloadJson(device: AccountDevicePayloadInfo)  -> String
+    
+    /**
+     * Reject a device removal answer that does not confirm `{ok:true}`.
+     */
+    func accountDeviceRemovalValidation(resultJson: String)  -> AccountErrorInfo?
+    
+    /**
+     * Generated-avatar initials with username fallback.
+     */
+    func accountDisplayInitials(avatarInitials: String, username: String)  -> String
+    
+    /**
+     * `{email}` body JSON.
+     */
+    func accountEmailBodyJson(email: String)  -> String
+    
+    /**
+     * Classify an account HTTP refusal from status and JSON body.
+     */
+    func accountErrorInfo(status: Int64, body: String)  -> AccountErrorInfo
+    
+    /**
+     * Whether a relay origin may receive the account session token.
+     */
+    func accountIsHost(baseUrl: String, developerRelay: String?)  -> Bool
+    
+    /**
+     * Join a route path below a base URL without a double slash.
+     */
+    func accountJoinPath(base: String, path: String)  -> String
+    
+    /**
+     * `login` body JSON.
+     */
+    func accountLoginBodyJson(identifier: String, password: String, device: AccountDevicePayloadInfo)  -> String
+    
+    /**
+     * Whether a notice code is `DEVICE_LIMIT`.
+     */
+    func accountNoticeIsDeviceLimit(code: String)  -> Bool
+    
+    /**
+     * Whether paid sources include `appstore`.
+     */
+    func accountPaidViaAppStore(paidSources: [String])  -> Bool
+    
+    /**
+     * Whether paid sources include `invite` or `admin`.
+     */
+    func accountPaidViaInvite(paidSources: [String])  -> Bool
+    
+    /**
+     * Account plan wire value, defaulting unknown values to `free`.
+     */
+    func accountPlanWire(raw: String?)  -> String
+    
+    /**
+     * `invite/redeem` body JSON.
+     */
+    func accountRedeemBodyJson(code: String)  -> String
+    
+    /**
+     * `register/start` or `register` body JSON. A null code is omitted.
+     */
+    func accountRegisterBodyJson(username: String, email: String, password: String, code: String?, device: AccountDevicePayloadInfo)  -> String
+    
+    /**
+     * Account request base URL after the trusted developer-relay override.
+     */
+    func accountRequestBaseUrl(baseUrl: String, path: String, developerRelay: String?)  -> String
+    
+    /**
+     * Full account request URL (base override plus route path).
+     */
+    func accountRequestUrl(baseUrl: String, path: String, developerRelay: String?)  -> String
+    
+    /**
+     * Whether an account error clears the stored session.
+     */
+    func accountRequiresReauthentication(code: String, status: Int64)  -> Bool
+    
+    /**
+     * `password/reset/complete` body JSON.
+     */
+    func accountResetCompleteBodyJson(email: String, code: String, password: String, device: AccountDevicePayloadInfo)  -> String
+    
+    /**
+     * Whether an HTTP status carries a usable account answer.
+     */
+    func accountStatusIsSuccess(status: Int64)  -> Bool
+    
+    /**
+     * `surveys/submit` body JSON from an answers JSON array.
+     */
+    func accountSurveySubmitBodyJson(surveyId: String, answersJson: String) throws  -> String
+    
+    /**
+     * Wrap a transport failure as a network account error.
+     */
+    func accountTransportError(message: String, cancelled: Bool)  -> AccountErrorInfo
+    
+    /**
+     * Whether an id is a canonical UUID string.
+     */
+    func accountUuidValid(id: String)  -> Bool
     
     /**
      * Queue `approval.answer`. `outcome` is the host's word, such as `allowed-once`.
@@ -1073,6 +1258,21 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func pairingBuild(authority: String, code: String, hostName: String, protocolVersion: Int64, baseUrl: String?)  -> String?
     
     /**
+     * Human description for a pairing HTTP status.
+     */
+    func pairingDescribeStatus(status: Int64)  -> String
+    
+    /**
+     * Map a pairing refusal status and body to an actionable error.
+     */
+    func pairingFailure(status: Int64, body: String)  -> MizarErrorInfo
+    
+    /**
+     * Error for a non-200 `/hello` response.
+     */
+    func pairingHelloFailure(status: Int64)  -> MizarErrorInfo
+    
+    /**
      * Whether a relay base URL can be dialled.
      */
     func pairingIsUsableBaseUrl(value: String)  -> Bool
@@ -1081,6 +1281,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Parse a `mizar://pair?…` URI.
      */
     func pairingParse(input: String)  -> PairingTargetInfo?
+    
+    /**
+     * `BAD_AUTHORITY` error when a target has no dialable address.
+     */
+    func pairingPlanEmptyError()  -> MizarErrorInfo
     
     /**
      * Relay HTTP URL with an explicit path.
@@ -1093,9 +1298,69 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func pairingRelayWebSocketUrl(baseUrl: String, path: String)  -> String?
     
     /**
+     * Address named by a pairing route.
+     */
+    func pairingRouteAddress(route: PairingRouteInfo)  -> String
+    
+    /**
+     * `BAD_AUTHORITY` error for an undialable pairing route.
+     */
+    func pairingRouteBadAuthorityError(route: PairingRouteInfo)  -> MizarErrorInfo
+    
+    /**
+     * Log description of a pairing route.
+     */
+    func pairingRouteDescription(route: PairingRouteInfo)  -> String
+    
+    /**
+     * Whether a pairing route goes through the relay.
+     */
+    func pairingRouteIsRelay(route: PairingRouteInfo)  -> Bool
+    
+    /**
+     * `/mizar/v1/pair` URL over a route.
+     */
+    func pairingRoutePairUrl(route: PairingRouteInfo)  -> String?
+    
+    /**
+     * Route timeout in seconds (direct 6, relay 20).
+     */
+    func pairingRouteTimeoutSeconds(route: PairingRouteInfo)  -> Int64
+    
+    /**
+     * HTTP URL for one pairing step over a route.
+     */
+    func pairingRouteUrl(route: PairingRouteInfo, path: String)  -> String?
+    
+    /**
+     * Ordered pairing routes for a decoded target.
+     */
+    func pairingRoutes(authority: String?, baseUrl: String?)  -> [PairingRouteInfo]
+    
+    /**
      * Build a pairing target for a discovered self-hosted computer.
      */
     func pairingSelfHosted(origin: String, room: String, code: String, name: String?)  -> PairingTargetInfo?
+    
+    /**
+     * Whether a failed pairing route should fall through to the next route.
+     */
+    func pairingShouldFallThrough(hostAnswered: Bool)  -> Bool
+    
+    /**
+     * Single-route selection for the direct pairing entry point.
+     */
+    func pairingSingleRoute(authority: String?, baseUrl: String?)  -> PairingRouteInfo?
+    
+    /**
+     * `BAD_AUTHORITY` error for the single-route selector.
+     */
+    func pairingSingleRouteError(authority: String?, baseUrl: String?)  -> MizarErrorInfo
+    
+    /**
+     * Fallback error when no pairing route answered.
+     */
+    func pairingUnreachableError()  -> MizarErrorInfo
     
     /**
      * Build a direct URL for one authority.
@@ -1608,12 +1873,443 @@ public convenience init() {
 
     
     /**
+     * `appstore/sync` body JSON.
+     */
+open func accountAppStoreSyncBodyJson(signedTransactions: [String]) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_app_store_sync_body_json(self.uniffiClonePointer(),
+        FfiConverterSequenceString.lower(signedTransactions),$0
+    )
+})
+}
+    
+    /**
+     * Local `appstore/sync` count validation (1...100).
+     */
+open func accountAppStoreSyncValidation(transactionCount: UInt32) -> AccountErrorInfo?  {
+    return try!  FfiConverterOptionTypeAccountErrorInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_app_store_sync_validation(self.uniffiClonePointer(),
+        FfiConverterUInt32.lower(transactionCount),$0
+    )
+})
+}
+    
+    /**
+     * `appstore/transaction` body JSON.
+     */
+open func accountAppStoreTransactionBodyJson(signedTransaction: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_app_store_transaction_body_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(signedTransaction),$0
+    )
+})
+}
+    
+    /**
+     * `apple` body JSON. A null full name is omitted.
+     */
+open func accountAppleBodyJson(identityToken: String, nonce: String, device: AccountDevicePayloadInfo, fullName: String?) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_apple_body_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(identityToken),
+        FfiConverterString.lower(nonce),
+        FfiConverterTypeAccountDevicePayloadInfo_lower(device),
+        FfiConverterOptionString.lower(fullName),$0
+    )
+})
+}
+    
+    /**
+     * Avatar kind wire value, defaulting unknown values to `generated`.
+     */
+open func accountAvatarKindWire(raw: String?) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_avatar_kind_wire(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(raw),$0
+    )
+})
+}
+    
+    /**
      * The `account.balance` object.
      */
 open func accountBalanceJson(client: BalanceClient) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_account_balance_json(self.uniffiClonePointer(),
         FfiConverterTypeBalanceClient_lower(client),$0
+    )
+})
+}
+    
+    /**
+     * `bootstrap-read` body JSON.
+     */
+open func accountBootstrapReadBodyJson(deviceId: String, engine: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_bootstrap_read_body_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(deviceId),
+        FfiConverterString.lower(engine),$0
+    )
+})
+}
+    
+    /**
+     * Reject a `bootstrap-read` answer that is not a short-lived read-only credential.
+     */
+open func accountBootstrapReadValidation(answerJson: String) -> AccountErrorInfo?  {
+    return try!  FfiConverterOptionTypeAccountErrorInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_bootstrap_read_validation(self.uniffiClonePointer(),
+        FfiConverterString.lower(answerJson),$0
+    )
+})
+}
+    
+    /**
+     * The fixed cancellation transport error.
+     */
+open func accountCancelledTransportError() -> AccountErrorInfo  {
+    return try!  FfiConverterTypeAccountErrorInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_cancelled_transport_error(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * `connect` body JSON. A null engine is omitted.
+     */
+open func accountConnectBodyJson(deviceId: String, engine: String?) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_connect_body_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(deviceId),
+        FfiConverterOptionString.lower(engine),$0
+    )
+})
+}
+    
+    /**
+     * `delete` confirmation guard body JSON.
+     */
+open func accountDeleteBodyJson() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_delete_body_json(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Reject an incomplete `desktops` directory answer.
+     */
+open func accountDesktopDirectoryValidation(resultJson: String) -> AccountErrorInfo?  {
+    return try!  FfiConverterOptionTypeAccountErrorInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_desktop_directory_validation(self.uniffiClonePointer(),
+        FfiConverterString.lower(resultJson),$0
+    )
+})
+}
+    
+    /**
+     * Whether a desktop row belongs in the desktop roster.
+     */
+open func accountDesktopIsMember(platform: String, deviceKind: String?) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_desktop_is_member(self.uniffiClonePointer(),
+        FfiConverterString.lower(platform),
+        FfiConverterOptionString.lower(deviceKind),$0
+    )
+})
+}
+    
+    /**
+     * Whether a desktop row reports a mobile platform.
+     */
+open func accountDesktopIsMobile(platform: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_desktop_is_mobile(self.uniffiClonePointer(),
+        FfiConverterString.lower(platform),$0
+    )
+})
+}
+    
+    /**
+     * Parse and clean a developer relay base URL.
+     */
+open func accountDeveloperRelayNormalized(raw: String?) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_developer_relay_normalized(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(raw),$0
+    )
+})
+}
+    
+    /**
+     * Whether a device-ledger row is a phone or tablet.
+     */
+open func accountDeviceIsMobile(platform: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_device_is_mobile(self.uniffiClonePointer(),
+        FfiConverterString.lower(platform),$0
+    )
+})
+}
+    
+    /**
+     * Device payload object as JSON.
+     */
+open func accountDevicePayloadJson(device: AccountDevicePayloadInfo) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_device_payload_json(self.uniffiClonePointer(),
+        FfiConverterTypeAccountDevicePayloadInfo_lower(device),$0
+    )
+})
+}
+    
+    /**
+     * Reject a device removal answer that does not confirm `{ok:true}`.
+     */
+open func accountDeviceRemovalValidation(resultJson: String) -> AccountErrorInfo?  {
+    return try!  FfiConverterOptionTypeAccountErrorInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_device_removal_validation(self.uniffiClonePointer(),
+        FfiConverterString.lower(resultJson),$0
+    )
+})
+}
+    
+    /**
+     * Generated-avatar initials with username fallback.
+     */
+open func accountDisplayInitials(avatarInitials: String, username: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_display_initials(self.uniffiClonePointer(),
+        FfiConverterString.lower(avatarInitials),
+        FfiConverterString.lower(username),$0
+    )
+})
+}
+    
+    /**
+     * `{email}` body JSON.
+     */
+open func accountEmailBodyJson(email: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_email_body_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(email),$0
+    )
+})
+}
+    
+    /**
+     * Classify an account HTTP refusal from status and JSON body.
+     */
+open func accountErrorInfo(status: Int64, body: String) -> AccountErrorInfo  {
+    return try!  FfiConverterTypeAccountErrorInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_error_info(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(status),
+        FfiConverterString.lower(body),$0
+    )
+})
+}
+    
+    /**
+     * Whether a relay origin may receive the account session token.
+     */
+open func accountIsHost(baseUrl: String, developerRelay: String?) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_is_host(self.uniffiClonePointer(),
+        FfiConverterString.lower(baseUrl),
+        FfiConverterOptionString.lower(developerRelay),$0
+    )
+})
+}
+    
+    /**
+     * Join a route path below a base URL without a double slash.
+     */
+open func accountJoinPath(base: String, path: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_join_path(self.uniffiClonePointer(),
+        FfiConverterString.lower(base),
+        FfiConverterString.lower(path),$0
+    )
+})
+}
+    
+    /**
+     * `login` body JSON.
+     */
+open func accountLoginBodyJson(identifier: String, password: String, device: AccountDevicePayloadInfo) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_login_body_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(identifier),
+        FfiConverterString.lower(password),
+        FfiConverterTypeAccountDevicePayloadInfo_lower(device),$0
+    )
+})
+}
+    
+    /**
+     * Whether a notice code is `DEVICE_LIMIT`.
+     */
+open func accountNoticeIsDeviceLimit(code: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_notice_is_device_limit(self.uniffiClonePointer(),
+        FfiConverterString.lower(code),$0
+    )
+})
+}
+    
+    /**
+     * Whether paid sources include `appstore`.
+     */
+open func accountPaidViaAppStore(paidSources: [String]) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_paid_via_app_store(self.uniffiClonePointer(),
+        FfiConverterSequenceString.lower(paidSources),$0
+    )
+})
+}
+    
+    /**
+     * Whether paid sources include `invite` or `admin`.
+     */
+open func accountPaidViaInvite(paidSources: [String]) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_paid_via_invite(self.uniffiClonePointer(),
+        FfiConverterSequenceString.lower(paidSources),$0
+    )
+})
+}
+    
+    /**
+     * Account plan wire value, defaulting unknown values to `free`.
+     */
+open func accountPlanWire(raw: String?) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_plan_wire(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(raw),$0
+    )
+})
+}
+    
+    /**
+     * `invite/redeem` body JSON.
+     */
+open func accountRedeemBodyJson(code: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_redeem_body_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(code),$0
+    )
+})
+}
+    
+    /**
+     * `register/start` or `register` body JSON. A null code is omitted.
+     */
+open func accountRegisterBodyJson(username: String, email: String, password: String, code: String?, device: AccountDevicePayloadInfo) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_register_body_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(username),
+        FfiConverterString.lower(email),
+        FfiConverterString.lower(password),
+        FfiConverterOptionString.lower(code),
+        FfiConverterTypeAccountDevicePayloadInfo_lower(device),$0
+    )
+})
+}
+    
+    /**
+     * Account request base URL after the trusted developer-relay override.
+     */
+open func accountRequestBaseUrl(baseUrl: String, path: String, developerRelay: String?) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_request_base_url(self.uniffiClonePointer(),
+        FfiConverterString.lower(baseUrl),
+        FfiConverterString.lower(path),
+        FfiConverterOptionString.lower(developerRelay),$0
+    )
+})
+}
+    
+    /**
+     * Full account request URL (base override plus route path).
+     */
+open func accountRequestUrl(baseUrl: String, path: String, developerRelay: String?) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_request_url(self.uniffiClonePointer(),
+        FfiConverterString.lower(baseUrl),
+        FfiConverterString.lower(path),
+        FfiConverterOptionString.lower(developerRelay),$0
+    )
+})
+}
+    
+    /**
+     * Whether an account error clears the stored session.
+     */
+open func accountRequiresReauthentication(code: String, status: Int64) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_requires_reauthentication(self.uniffiClonePointer(),
+        FfiConverterString.lower(code),
+        FfiConverterInt64.lower(status),$0
+    )
+})
+}
+    
+    /**
+     * `password/reset/complete` body JSON.
+     */
+open func accountResetCompleteBodyJson(email: String, code: String, password: String, device: AccountDevicePayloadInfo) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_reset_complete_body_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(email),
+        FfiConverterString.lower(code),
+        FfiConverterString.lower(password),
+        FfiConverterTypeAccountDevicePayloadInfo_lower(device),$0
+    )
+})
+}
+    
+    /**
+     * Whether an HTTP status carries a usable account answer.
+     */
+open func accountStatusIsSuccess(status: Int64) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_status_is_success(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(status),$0
+    )
+})
+}
+    
+    /**
+     * `surveys/submit` body JSON from an answers JSON array.
+     */
+open func accountSurveySubmitBodyJson(surveyId: String, answersJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_account_survey_submit_body_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(surveyId),
+        FfiConverterString.lower(answersJson),$0
+    )
+})
+}
+    
+    /**
+     * Wrap a transport failure as a network account error.
+     */
+open func accountTransportError(message: String, cancelled: Bool) -> AccountErrorInfo  {
+    return try!  FfiConverterTypeAccountErrorInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_transport_error(self.uniffiClonePointer(),
+        FfiConverterString.lower(message),
+        FfiConverterBool.lower(cancelled),$0
+    )
+})
+}
+    
+    /**
+     * Whether an id is a canonical UUID string.
+     */
+open func accountUuidValid(id: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_account_uuid_valid(self.uniffiClonePointer(),
+        FfiConverterString.lower(id),$0
     )
 })
 }
@@ -2719,6 +3415,40 @@ open func pairingBuild(authority: String, code: String, hostName: String, protoc
 }
     
     /**
+     * Human description for a pairing HTTP status.
+     */
+open func pairingDescribeStatus(status: Int64) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_describe_status(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(status),$0
+    )
+})
+}
+    
+    /**
+     * Map a pairing refusal status and body to an actionable error.
+     */
+open func pairingFailure(status: Int64, body: String) -> MizarErrorInfo  {
+    return try!  FfiConverterTypeMizarErrorInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_failure(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(status),
+        FfiConverterString.lower(body),$0
+    )
+})
+}
+    
+    /**
+     * Error for a non-200 `/hello` response.
+     */
+open func pairingHelloFailure(status: Int64) -> MizarErrorInfo  {
+    return try!  FfiConverterTypeMizarErrorInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_hello_failure(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(status),$0
+    )
+})
+}
+    
+    /**
      * Whether a relay base URL can be dialled.
      */
 open func pairingIsUsableBaseUrl(value: String) -> Bool  {
@@ -2736,6 +3466,16 @@ open func pairingParse(input: String) -> PairingTargetInfo?  {
     return try!  FfiConverterOptionTypePairingTargetInfo.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_pairing_parse(self.uniffiClonePointer(),
         FfiConverterString.lower(input),$0
+    )
+})
+}
+    
+    /**
+     * `BAD_AUTHORITY` error when a target has no dialable address.
+     */
+open func pairingPlanEmptyError() -> MizarErrorInfo  {
+    return try!  FfiConverterTypeMizarErrorInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_plan_empty_error(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -2765,6 +3505,96 @@ open func pairingRelayWebSocketUrl(baseUrl: String, path: String) -> String?  {
 }
     
     /**
+     * Address named by a pairing route.
+     */
+open func pairingRouteAddress(route: PairingRouteInfo) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_route_address(self.uniffiClonePointer(),
+        FfiConverterTypePairingRouteInfo_lower(route),$0
+    )
+})
+}
+    
+    /**
+     * `BAD_AUTHORITY` error for an undialable pairing route.
+     */
+open func pairingRouteBadAuthorityError(route: PairingRouteInfo) -> MizarErrorInfo  {
+    return try!  FfiConverterTypeMizarErrorInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_route_bad_authority_error(self.uniffiClonePointer(),
+        FfiConverterTypePairingRouteInfo_lower(route),$0
+    )
+})
+}
+    
+    /**
+     * Log description of a pairing route.
+     */
+open func pairingRouteDescription(route: PairingRouteInfo) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_route_description(self.uniffiClonePointer(),
+        FfiConverterTypePairingRouteInfo_lower(route),$0
+    )
+})
+}
+    
+    /**
+     * Whether a pairing route goes through the relay.
+     */
+open func pairingRouteIsRelay(route: PairingRouteInfo) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_route_is_relay(self.uniffiClonePointer(),
+        FfiConverterTypePairingRouteInfo_lower(route),$0
+    )
+})
+}
+    
+    /**
+     * `/mizar/v1/pair` URL over a route.
+     */
+open func pairingRoutePairUrl(route: PairingRouteInfo) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_route_pair_url(self.uniffiClonePointer(),
+        FfiConverterTypePairingRouteInfo_lower(route),$0
+    )
+})
+}
+    
+    /**
+     * Route timeout in seconds (direct 6, relay 20).
+     */
+open func pairingRouteTimeoutSeconds(route: PairingRouteInfo) -> Int64  {
+    return try!  FfiConverterInt64.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_route_timeout_seconds(self.uniffiClonePointer(),
+        FfiConverterTypePairingRouteInfo_lower(route),$0
+    )
+})
+}
+    
+    /**
+     * HTTP URL for one pairing step over a route.
+     */
+open func pairingRouteUrl(route: PairingRouteInfo, path: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_route_url(self.uniffiClonePointer(),
+        FfiConverterTypePairingRouteInfo_lower(route),
+        FfiConverterString.lower(path),$0
+    )
+})
+}
+    
+    /**
+     * Ordered pairing routes for a decoded target.
+     */
+open func pairingRoutes(authority: String?, baseUrl: String?) -> [PairingRouteInfo]  {
+    return try!  FfiConverterSequenceTypePairingRouteInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_routes(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(authority),
+        FfiConverterOptionString.lower(baseUrl),$0
+    )
+})
+}
+    
+    /**
      * Build a pairing target for a discovered self-hosted computer.
      */
 open func pairingSelfHosted(origin: String, room: String, code: String, name: String?) -> PairingTargetInfo?  {
@@ -2774,6 +3604,51 @@ open func pairingSelfHosted(origin: String, room: String, code: String, name: St
         FfiConverterString.lower(room),
         FfiConverterString.lower(code),
         FfiConverterOptionString.lower(name),$0
+    )
+})
+}
+    
+    /**
+     * Whether a failed pairing route should fall through to the next route.
+     */
+open func pairingShouldFallThrough(hostAnswered: Bool) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_should_fall_through(self.uniffiClonePointer(),
+        FfiConverterBool.lower(hostAnswered),$0
+    )
+})
+}
+    
+    /**
+     * Single-route selection for the direct pairing entry point.
+     */
+open func pairingSingleRoute(authority: String?, baseUrl: String?) -> PairingRouteInfo?  {
+    return try!  FfiConverterOptionTypePairingRouteInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_single_route(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(authority),
+        FfiConverterOptionString.lower(baseUrl),$0
+    )
+})
+}
+    
+    /**
+     * `BAD_AUTHORITY` error for the single-route selector.
+     */
+open func pairingSingleRouteError(authority: String?, baseUrl: String?) -> MizarErrorInfo  {
+    return try!  FfiConverterTypeMizarErrorInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_single_route_error(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(authority),
+        FfiConverterOptionString.lower(baseUrl),$0
+    )
+})
+}
+    
+    /**
+     * Fallback error when no pairing route answered.
+     */
+open func pairingUnreachableError() -> MizarErrorInfo  {
+    return try!  FfiConverterTypeMizarErrorInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_unreachable_error(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -4053,6 +4928,11 @@ public protocol MizarNetIdentityCoreProtocol: AnyObject, Sendable {
     
     func endpointId()  -> String
     
+    /**
+     * Build a punch engine bound to this identity without exposing its seed.
+     */
+    func makeEngine(policy: PunchPolicyInfo?) throws  -> PunchEngineCore
+    
     func publicKey()  -> Data
     
     func shortId()  -> String
@@ -4152,6 +5032,17 @@ public static func fromSeed(seed: Data)throws  -> MizarNetIdentityCore  {
 open func endpointId() -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_mizarnetidentitycore_endpoint_id(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Build a punch engine bound to this identity without exposing its seed.
+     */
+open func makeEngine(policy: PunchPolicyInfo?)throws  -> PunchEngineCore  {
+    return try  FfiConverterTypePunchEngineCore_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_mizarnetidentitycore_make_engine(self.uniffiClonePointer(),
+        FfiConverterOptionTypePunchPolicyInfo.lower(policy),$0
     )
 })
 }
@@ -4820,6 +5711,11 @@ public protocol PunchEngineCoreProtocol: AnyObject, Sendable {
     func send(connectionId: UInt64, bytes: Data, nowMs: UInt64) throws 
     
     /**
+     * Whether a session is closed or unknown.
+     */
+    func sessionIsClosed(connectionId: UInt64)  -> Bool
+    
+    /**
      * Address the local socket is bound to. Pass it before `start`.
      */
     func setLocalAddress(ip: String, port: UInt16) 
@@ -5156,6 +6052,17 @@ open func send(connectionId: UInt64, bytes: Data, nowMs: UInt64)throws   {try ru
         FfiConverterUInt64.lower(nowMs),$0
     )
 }
+}
+    
+    /**
+     * Whether a session is closed or unknown.
+     */
+open func sessionIsClosed(connectionId: UInt64) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_session_is_closed(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(connectionId),$0
+    )
+})
 }
     
     /**
@@ -6952,6 +7859,534 @@ public func FfiConverterTypeStateChannelCore_lower(_ value: StateChannelCore) ->
 
 
 
+
+
+/**
+ * The chunked attachment upload state machine.
+ *
+ * A thin shell adapter:
+ * 1. constructs `UploadCore` with the file metadata and bytes;
+ * 2. reads `pendingCall()` and performs that bridge method;
+ * 3. feeds the JSON result to `handleResult` (or a host failure to
+ * `handleFailure`);
+ * 4. repeats while the returned step has a `call`, reporting `progress` and
+ * finishing on `attachment` or `error`.
+ */
+public protocol UploadCoreProtocol: AnyObject, Sendable {
+    
+    /**
+     * The protocol's default chunk size (131072 bytes).
+     */
+    func defaultChunkBytes()  -> UInt64
+    
+    /**
+     * Feed a failure from the pending call. `method` must name that call.
+     */
+    func handleFailure(method: String, code: String, message: String, retryable: Bool) throws  -> UploadStepInfo
+    
+    /**
+     * Feed the JSON result of the pending call. `null`/`None` means no result.
+     */
+    func handleResult(resultJson: String?) throws  -> UploadStepInfo
+    
+    /**
+     * Whether the upload terminally failed.
+     */
+    func isFailed()  -> Bool
+    
+    /**
+     * Whether the upload produced its attachment record.
+     */
+    func isFinished()  -> Bool
+    
+    /**
+     * Whether the upload is finished or failed.
+     */
+    func isTerminal()  -> Bool
+    
+    /**
+     * The call currently awaiting an answer, or null when terminal.
+     */
+    func pendingCall()  -> UploadCallInfo?
+    
+}
+/**
+ * The chunked attachment upload state machine.
+ *
+ * A thin shell adapter:
+ * 1. constructs `UploadCore` with the file metadata and bytes;
+ * 2. reads `pendingCall()` and performs that bridge method;
+ * 3. feeds the JSON result to `handleResult` (or a host failure to
+ * `handleFailure`);
+ * 4. repeats while the returned step has a `call`, reporting `progress` and
+ * finishing on `attachment` or `error`.
+ */
+open class UploadCore: UploadCoreProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mizar_ffi_fn_clone_uploadcore(self.pointer, $0) }
+    }
+    /**
+     * Create a sequencer awaiting `upload.begin`.
+     */
+public convenience init(sessionId: String, kind: AttachmentKindInfo, name: String, mediaType: String, data: Data) {
+    let pointer =
+        try! rustCall() {
+    uniffi_mizar_ffi_fn_constructor_uploadcore_new(
+        FfiConverterString.lower(sessionId),
+        FfiConverterTypeAttachmentKindInfo_lower(kind),
+        FfiConverterString.lower(name),
+        FfiConverterString.lower(mediaType),
+        FfiConverterData.lower(data),$0
+    )
+}
+    self.init(unsafeFromRawPointer: pointer)
+}
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mizar_ffi_fn_free_uploadcore(pointer, $0) }
+    }
+
+    
+
+    
+    /**
+     * The protocol's default chunk size (131072 bytes).
+     */
+open func defaultChunkBytes() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_uploadcore_default_chunk_bytes(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Feed a failure from the pending call. `method` must name that call.
+     */
+open func handleFailure(method: String, code: String, message: String, retryable: Bool)throws  -> UploadStepInfo  {
+    return try  FfiConverterTypeUploadStepInfo_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_uploadcore_handle_failure(self.uniffiClonePointer(),
+        FfiConverterString.lower(method),
+        FfiConverterString.lower(code),
+        FfiConverterString.lower(message),
+        FfiConverterBool.lower(retryable),$0
+    )
+})
+}
+    
+    /**
+     * Feed the JSON result of the pending call. `null`/`None` means no result.
+     */
+open func handleResult(resultJson: String?)throws  -> UploadStepInfo  {
+    return try  FfiConverterTypeUploadStepInfo_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_uploadcore_handle_result(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(resultJson),$0
+    )
+})
+}
+    
+    /**
+     * Whether the upload terminally failed.
+     */
+open func isFailed() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_uploadcore_is_failed(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Whether the upload produced its attachment record.
+     */
+open func isFinished() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_uploadcore_is_finished(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Whether the upload is finished or failed.
+     */
+open func isTerminal() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_uploadcore_is_terminal(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * The call currently awaiting an answer, or null when terminal.
+     */
+open func pendingCall() -> UploadCallInfo?  {
+    return try!  FfiConverterOptionTypeUploadCallInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_uploadcore_pending_call(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeUploadCore: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = UploadCore
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> UploadCore {
+        return UploadCore(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: UploadCore) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UploadCore {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: UploadCore, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUploadCore_lift(_ pointer: UnsafeMutableRawPointer) throws -> UploadCore {
+    return try FfiConverterTypeUploadCore.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUploadCore_lower(_ value: UploadCore) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeUploadCore.lower(value)
+}
+
+
+
+
+/**
+ * A device descriptor sent with login, register or Apple sign-in.
+ */
+public struct AccountDevicePayloadInfo {
+    /**
+     * Install id.
+     */
+    public var id: String
+    /**
+     * Device name.
+     */
+    public var name: String
+    /**
+     * Hardware model.
+     */
+    public var model: String
+    /**
+     * Platform wire name.
+     */
+    public var platform: String
+    /**
+     * App marketing version.
+     */
+    public var appVersion: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Install id.
+         */id: String, 
+        /**
+         * Device name.
+         */name: String, 
+        /**
+         * Hardware model.
+         */model: String, 
+        /**
+         * Platform wire name.
+         */platform: String, 
+        /**
+         * App marketing version.
+         */appVersion: String) {
+        self.id = id
+        self.name = name
+        self.model = model
+        self.platform = platform
+        self.appVersion = appVersion
+    }
+}
+
+#if compiler(>=6)
+extension AccountDevicePayloadInfo: Sendable {}
+#endif
+
+
+extension AccountDevicePayloadInfo: Equatable, Hashable {
+    public static func ==(lhs: AccountDevicePayloadInfo, rhs: AccountDevicePayloadInfo) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.name != rhs.name {
+            return false
+        }
+        if lhs.model != rhs.model {
+            return false
+        }
+        if lhs.platform != rhs.platform {
+            return false
+        }
+        if lhs.appVersion != rhs.appVersion {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(name)
+        hasher.combine(model)
+        hasher.combine(platform)
+        hasher.combine(appVersion)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountDevicePayloadInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountDevicePayloadInfo {
+        return
+            try AccountDevicePayloadInfo(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                model: FfiConverterString.read(from: &buf), 
+                platform: FfiConverterString.read(from: &buf), 
+                appVersion: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountDevicePayloadInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.model, into: &buf)
+        FfiConverterString.write(value.platform, into: &buf)
+        FfiConverterString.write(value.appVersion, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountDevicePayloadInfo_lift(_ buf: RustBuffer) throws -> AccountDevicePayloadInfo {
+    return try FfiConverterTypeAccountDevicePayloadInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountDevicePayloadInfo_lower(_ value: AccountDevicePayloadInfo) -> RustBuffer {
+    return FfiConverterTypeAccountDevicePayloadInfo.lower(value)
+}
+
+
+/**
+ * A failed account request.
+ */
+public struct AccountErrorInfo {
+    /**
+     * Documented code, or a local one for transport failures.
+     */
+    public var code: String
+    /**
+     * HTTP status, or `0` when no HTTP answer arrived.
+     */
+    public var status: Int64
+    /**
+     * Human-readable message.
+     */
+    public var message: String
+    /**
+     * Whether retrying the same request could succeed.
+     */
+    public var retryable: Bool
+    /**
+     * Whether the stored session should be cleared.
+     */
+    public var requiresReauthentication: Bool
+    /**
+     * Appeal address attached to a refusal, when one was sent.
+     */
+    public var contact: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Documented code, or a local one for transport failures.
+         */code: String, 
+        /**
+         * HTTP status, or `0` when no HTTP answer arrived.
+         */status: Int64, 
+        /**
+         * Human-readable message.
+         */message: String, 
+        /**
+         * Whether retrying the same request could succeed.
+         */retryable: Bool, 
+        /**
+         * Whether the stored session should be cleared.
+         */requiresReauthentication: Bool, 
+        /**
+         * Appeal address attached to a refusal, when one was sent.
+         */contact: String?) {
+        self.code = code
+        self.status = status
+        self.message = message
+        self.retryable = retryable
+        self.requiresReauthentication = requiresReauthentication
+        self.contact = contact
+    }
+}
+
+#if compiler(>=6)
+extension AccountErrorInfo: Sendable {}
+#endif
+
+
+extension AccountErrorInfo: Equatable, Hashable {
+    public static func ==(lhs: AccountErrorInfo, rhs: AccountErrorInfo) -> Bool {
+        if lhs.code != rhs.code {
+            return false
+        }
+        if lhs.status != rhs.status {
+            return false
+        }
+        if lhs.message != rhs.message {
+            return false
+        }
+        if lhs.retryable != rhs.retryable {
+            return false
+        }
+        if lhs.requiresReauthentication != rhs.requiresReauthentication {
+            return false
+        }
+        if lhs.contact != rhs.contact {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(code)
+        hasher.combine(status)
+        hasher.combine(message)
+        hasher.combine(retryable)
+        hasher.combine(requiresReauthentication)
+        hasher.combine(contact)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountErrorInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountErrorInfo {
+        return
+            try AccountErrorInfo(
+                code: FfiConverterString.read(from: &buf), 
+                status: FfiConverterInt64.read(from: &buf), 
+                message: FfiConverterString.read(from: &buf), 
+                retryable: FfiConverterBool.read(from: &buf), 
+                requiresReauthentication: FfiConverterBool.read(from: &buf), 
+                contact: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountErrorInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.code, into: &buf)
+        FfiConverterInt64.write(value.status, into: &buf)
+        FfiConverterString.write(value.message, into: &buf)
+        FfiConverterBool.write(value.retryable, into: &buf)
+        FfiConverterBool.write(value.requiresReauthentication, into: &buf)
+        FfiConverterOptionString.write(value.contact, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountErrorInfo_lift(_ buf: RustBuffer) throws -> AccountErrorInfo {
+    return try FfiConverterTypeAccountErrorInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountErrorInfo_lower(_ value: AccountErrorInfo) -> RustBuffer {
+    return FfiConverterTypeAccountErrorInfo.lower(value)
+}
+
+
 public struct AcksInfo {
     public var connectionId: UInt64
     public var acks: [UInt32]
@@ -7019,6 +8454,133 @@ public func FfiConverterTypeAcksInfo_lift(_ buf: RustBuffer) throws -> AcksInfo 
 #endif
 public func FfiConverterTypeAcksInfo_lower(_ value: AcksInfo) -> RustBuffer {
     return FfiConverterTypeAcksInfo.lower(value)
+}
+
+
+/**
+ * The host's record of a finished attachment.
+ */
+public struct AttachmentRefInfo {
+    /**
+     * Host attachment id.
+     */
+    public var attachmentId: String
+    /**
+     * Image or file.
+     */
+    public var kind: AttachmentKindInfo
+    /**
+     * Stored file name.
+     */
+    public var name: String
+    /**
+     * Media type.
+     */
+    public var mediaType: String
+    /**
+     * Stored byte size.
+     */
+    public var byteSize: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Host attachment id.
+         */attachmentId: String, 
+        /**
+         * Image or file.
+         */kind: AttachmentKindInfo, 
+        /**
+         * Stored file name.
+         */name: String, 
+        /**
+         * Media type.
+         */mediaType: String, 
+        /**
+         * Stored byte size.
+         */byteSize: Int64) {
+        self.attachmentId = attachmentId
+        self.kind = kind
+        self.name = name
+        self.mediaType = mediaType
+        self.byteSize = byteSize
+    }
+}
+
+#if compiler(>=6)
+extension AttachmentRefInfo: Sendable {}
+#endif
+
+
+extension AttachmentRefInfo: Equatable, Hashable {
+    public static func ==(lhs: AttachmentRefInfo, rhs: AttachmentRefInfo) -> Bool {
+        if lhs.attachmentId != rhs.attachmentId {
+            return false
+        }
+        if lhs.kind != rhs.kind {
+            return false
+        }
+        if lhs.name != rhs.name {
+            return false
+        }
+        if lhs.mediaType != rhs.mediaType {
+            return false
+        }
+        if lhs.byteSize != rhs.byteSize {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(attachmentId)
+        hasher.combine(kind)
+        hasher.combine(name)
+        hasher.combine(mediaType)
+        hasher.combine(byteSize)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAttachmentRefInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AttachmentRefInfo {
+        return
+            try AttachmentRefInfo(
+                attachmentId: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterTypeAttachmentKindInfo.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                mediaType: FfiConverterString.read(from: &buf), 
+                byteSize: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AttachmentRefInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.attachmentId, into: &buf)
+        FfiConverterTypeAttachmentKindInfo.write(value.kind, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.mediaType, into: &buf)
+        FfiConverterInt64.write(value.byteSize, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAttachmentRefInfo_lift(_ buf: RustBuffer) throws -> AttachmentRefInfo {
+    return try FfiConverterTypeAttachmentRefInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAttachmentRefInfo_lower(_ value: AttachmentRefInfo) -> RustBuffer {
+    return FfiConverterTypeAttachmentRefInfo.lower(value)
 }
 
 
@@ -8318,6 +9880,105 @@ public func FfiConverterTypeIdentityInfo_lift(_ buf: RustBuffer) throws -> Ident
 #endif
 public func FfiConverterTypeIdentityInfo_lower(_ value: IdentityInfo) -> RustBuffer {
     return FfiConverterTypeIdentityInfo.lower(value)
+}
+
+
+/**
+ * A host failure (`MizarError`): code, message and retryable flag.
+ */
+public struct MizarErrorInfo {
+    /**
+     * Raw code.
+     */
+    public var code: String
+    /**
+     * Human-readable message.
+     */
+    public var message: String
+    /**
+     * Whether retrying the same call could succeed.
+     */
+    public var retryable: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Raw code.
+         */code: String, 
+        /**
+         * Human-readable message.
+         */message: String, 
+        /**
+         * Whether retrying the same call could succeed.
+         */retryable: Bool) {
+        self.code = code
+        self.message = message
+        self.retryable = retryable
+    }
+}
+
+#if compiler(>=6)
+extension MizarErrorInfo: Sendable {}
+#endif
+
+
+extension MizarErrorInfo: Equatable, Hashable {
+    public static func ==(lhs: MizarErrorInfo, rhs: MizarErrorInfo) -> Bool {
+        if lhs.code != rhs.code {
+            return false
+        }
+        if lhs.message != rhs.message {
+            return false
+        }
+        if lhs.retryable != rhs.retryable {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(code)
+        hasher.combine(message)
+        hasher.combine(retryable)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMizarErrorInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MizarErrorInfo {
+        return
+            try MizarErrorInfo(
+                code: FfiConverterString.read(from: &buf), 
+                message: FfiConverterString.read(from: &buf), 
+                retryable: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MizarErrorInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.code, into: &buf)
+        FfiConverterString.write(value.message, into: &buf)
+        FfiConverterBool.write(value.retryable, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMizarErrorInfo_lift(_ buf: RustBuffer) throws -> MizarErrorInfo {
+    return try FfiConverterTypeMizarErrorInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMizarErrorInfo_lower(_ value: MizarErrorInfo) -> RustBuffer {
+    return FfiConverterTypeMizarErrorInfo.lower(value)
 }
 
 
@@ -10448,6 +12109,204 @@ public func FfiConverterTypeStunMappedAddress_lower(_ value: StunMappedAddress) 
 
 
 /**
+ * One protocol call the shell must perform.
+ */
+public struct UploadCallInfo {
+    /**
+     * Wire method name, e.g. `upload.begin`.
+     */
+    public var method: String
+    /**
+     * Payload object as JSON text.
+     */
+    public var payloadJson: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Wire method name, e.g. `upload.begin`.
+         */method: String, 
+        /**
+         * Payload object as JSON text.
+         */payloadJson: String) {
+        self.method = method
+        self.payloadJson = payloadJson
+    }
+}
+
+#if compiler(>=6)
+extension UploadCallInfo: Sendable {}
+#endif
+
+
+extension UploadCallInfo: Equatable, Hashable {
+    public static func ==(lhs: UploadCallInfo, rhs: UploadCallInfo) -> Bool {
+        if lhs.method != rhs.method {
+            return false
+        }
+        if lhs.payloadJson != rhs.payloadJson {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(method)
+        hasher.combine(payloadJson)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeUploadCallInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UploadCallInfo {
+        return
+            try UploadCallInfo(
+                method: FfiConverterString.read(from: &buf), 
+                payloadJson: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: UploadCallInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.method, into: &buf)
+        FfiConverterString.write(value.payloadJson, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUploadCallInfo_lift(_ buf: RustBuffer) throws -> UploadCallInfo {
+    return try FfiConverterTypeUploadCallInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUploadCallInfo_lower(_ value: UploadCallInfo) -> RustBuffer {
+    return FfiConverterTypeUploadCallInfo.lower(value)
+}
+
+
+/**
+ * One step produced by `UploadCore`.
+ */
+public struct UploadStepInfo {
+    /**
+     * Next call to perform, when there is one.
+     */
+    public var call: UploadCallInfo?
+    /**
+     * Progress fractions to report (usually one chunk boundary).
+     */
+    public var progress: [Double]
+    /**
+     * Present once `upload.finish` succeeds.
+     */
+    public var attachment: AttachmentRefInfo?
+    /**
+     * Present once the upload terminally fails.
+     */
+    public var error: MizarErrorInfo?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Next call to perform, when there is one.
+         */call: UploadCallInfo?, 
+        /**
+         * Progress fractions to report (usually one chunk boundary).
+         */progress: [Double], 
+        /**
+         * Present once `upload.finish` succeeds.
+         */attachment: AttachmentRefInfo?, 
+        /**
+         * Present once the upload terminally fails.
+         */error: MizarErrorInfo?) {
+        self.call = call
+        self.progress = progress
+        self.attachment = attachment
+        self.error = error
+    }
+}
+
+#if compiler(>=6)
+extension UploadStepInfo: Sendable {}
+#endif
+
+
+extension UploadStepInfo: Equatable, Hashable {
+    public static func ==(lhs: UploadStepInfo, rhs: UploadStepInfo) -> Bool {
+        if lhs.call != rhs.call {
+            return false
+        }
+        if lhs.progress != rhs.progress {
+            return false
+        }
+        if lhs.attachment != rhs.attachment {
+            return false
+        }
+        if lhs.error != rhs.error {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(call)
+        hasher.combine(progress)
+        hasher.combine(attachment)
+        hasher.combine(error)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeUploadStepInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UploadStepInfo {
+        return
+            try UploadStepInfo(
+                call: FfiConverterOptionTypeUploadCallInfo.read(from: &buf), 
+                progress: FfiConverterSequenceDouble.read(from: &buf), 
+                attachment: FfiConverterOptionTypeAttachmentRefInfo.read(from: &buf), 
+                error: FfiConverterOptionTypeMizarErrorInfo.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: UploadStepInfo, into buf: inout [UInt8]) {
+        FfiConverterOptionTypeUploadCallInfo.write(value.call, into: &buf)
+        FfiConverterSequenceDouble.write(value.progress, into: &buf)
+        FfiConverterOptionTypeAttachmentRefInfo.write(value.attachment, into: &buf)
+        FfiConverterOptionTypeMizarErrorInfo.write(value.error, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUploadStepInfo_lift(_ buf: RustBuffer) throws -> UploadStepInfo {
+    return try FfiConverterTypeUploadStepInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUploadStepInfo_lower(_ value: UploadStepInfo) -> RustBuffer {
+    return FfiConverterTypeUploadStepInfo.lower(value)
+}
+
+
+/**
  * A control endpoint taken from a UPnP description.
  */
 public struct UpnpDeviceInfo {
@@ -10518,6 +12377,85 @@ public func FfiConverterTypeUpnpDeviceInfo_lift(_ buf: RustBuffer) throws -> Upn
 public func FfiConverterTypeUpnpDeviceInfo_lower(_ value: UpnpDeviceInfo) -> RustBuffer {
     return FfiConverterTypeUpnpDeviceInfo.lower(value)
 }
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * What kind of attachment this is.
+ */
+
+public enum AttachmentKindInfo {
+    
+    /**
+     * A photo, normalised before upload.
+     */
+    case image
+    /**
+     * Any file.
+     */
+    case file
+}
+
+
+#if compiler(>=6)
+extension AttachmentKindInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAttachmentKindInfo: FfiConverterRustBuffer {
+    typealias SwiftType = AttachmentKindInfo
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AttachmentKindInfo {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .image
+        
+        case 2: return .file
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AttachmentKindInfo, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .image:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .file:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAttachmentKindInfo_lift(_ buf: RustBuffer) throws -> AttachmentKindInfo {
+    return try FfiConverterTypeAttachmentKindInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAttachmentKindInfo_lower(_ value: AttachmentKindInfo) -> RustBuffer {
+    return FfiConverterTypeAttachmentKindInfo.lower(value)
+}
+
+
+extension AttachmentKindInfo: Equatable, Hashable {}
+
+
+
+
+
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
@@ -11765,6 +13703,97 @@ extension NoticeKind: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
+ * One way a pairing attempt can reach the computer.
+ */
+
+public enum PairingRouteInfo {
+    
+    /**
+     * Straight to `host:port`.
+     */
+    case direct(
+        /**
+         * Host and port.
+         */authority: String
+    )
+    /**
+     * Through a reverse tunnel.
+     */
+    case relay(
+        /**
+         * Relay base URL including the room path.
+         */baseUrl: String
+    )
+}
+
+
+#if compiler(>=6)
+extension PairingRouteInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePairingRouteInfo: FfiConverterRustBuffer {
+    typealias SwiftType = PairingRouteInfo
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PairingRouteInfo {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .direct(authority: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .relay(baseUrl: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PairingRouteInfo, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .direct(authority):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(authority, into: &buf)
+            
+        
+        case let .relay(baseUrl):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(baseUrl, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePairingRouteInfo_lift(_ buf: RustBuffer) throws -> PairingRouteInfo {
+    return try FfiConverterTypePairingRouteInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePairingRouteInfo_lower(_ value: PairingRouteInfo) -> RustBuffer {
+    return FfiConverterTypePairingRouteInfo.lower(value)
+}
+
+
+extension PairingRouteInfo: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
  * What the caller should do to its one poll task.
  */
 
@@ -12907,6 +14936,30 @@ fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeAccountErrorInfo: FfiConverterRustBuffer {
+    typealias SwiftType = AccountErrorInfo?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAccountErrorInfo.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAccountErrorInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeAcksInfo: FfiConverterRustBuffer {
     typealias SwiftType = AcksInfo?
 
@@ -12923,6 +14976,30 @@ fileprivate struct FfiConverterOptionTypeAcksInfo: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeAcksInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeAttachmentRefInfo: FfiConverterRustBuffer {
+    typealias SwiftType = AttachmentRefInfo?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAttachmentRefInfo.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAttachmentRefInfo.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -12995,6 +15072,30 @@ fileprivate struct FfiConverterOptionTypeDirectorySnapshotInfo: FfiConverterRust
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDirectorySnapshotInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeMizarErrorInfo: FfiConverterRustBuffer {
+    typealias SwiftType = MizarErrorInfo?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMizarErrorInfo.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMizarErrorInfo.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -13171,6 +15272,30 @@ fileprivate struct FfiConverterOptionTypeStunMappedAddress: FfiConverterRustBuff
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeUploadCallInfo: FfiConverterRustBuffer {
+    typealias SwiftType = UploadCallInfo?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeUploadCallInfo.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeUploadCallInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeUpnpDeviceInfo: FfiConverterRustBuffer {
     typealias SwiftType = UpnpDeviceInfo?
 
@@ -13211,6 +15336,30 @@ fileprivate struct FfiConverterOptionTypeDialOutcomeInfo: FfiConverterRustBuffer
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeDialOutcomeInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypePairingRouteInfo: FfiConverterRustBuffer {
+    typealias SwiftType = PairingRouteInfo?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePairingRouteInfo.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePairingRouteInfo.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -13568,6 +15717,31 @@ fileprivate struct FfiConverterSequenceTypeStashPulledEnvelopeInfo: FfiConverter
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypePairingRouteInfo: FfiConverterRustBuffer {
+    typealias SwiftType = [PairingRouteInfo]
+
+    public static func write(_ value: [PairingRouteInfo], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePairingRouteInfo.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PairingRouteInfo] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PairingRouteInfo]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePairingRouteInfo.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeRouteEndpoint: FfiConverterRustBuffer {
     typealias SwiftType = [RouteEndpoint]
 
@@ -13630,7 +15804,118 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_app_store_sync_body_json() != 12199) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_app_store_sync_validation() != 40750) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_app_store_transaction_body_json() != 38761) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_apple_body_json() != 13426) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_avatar_kind_wire() != 7770) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_account_balance_json() != 31584) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_bootstrap_read_body_json() != 34605) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_bootstrap_read_validation() != 49206) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_cancelled_transport_error() != 51236) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_connect_body_json() != 15972) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_delete_body_json() != 18153) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_desktop_directory_validation() != 14232) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_desktop_is_member() != 59564) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_desktop_is_mobile() != 1263) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_developer_relay_normalized() != 35142) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_device_is_mobile() != 21252) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_device_payload_json() != 41451) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_device_removal_validation() != 38881) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_display_initials() != 18625) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_email_body_json() != 53971) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_error_info() != 41238) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_is_host() != 57137) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_join_path() != 4844) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_login_body_json() != 36026) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_notice_is_device_limit() != 6893) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_paid_via_app_store() != 19367) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_paid_via_invite() != 41312) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_plan_wire() != 59582) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_redeem_body_json() != 35241) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_register_body_json() != 56950) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_request_base_url() != 52160) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_request_url() != 28681) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_requires_reauthentication() != 44334) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_reset_complete_body_json() != 14962) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_status_is_success() != 11544) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_survey_submit_body_json() != 19756) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_transport_error() != 7136) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_account_uuid_valid() != 58568) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_answer_approval() != 7371) {
@@ -13909,10 +16194,22 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_build() != 19018) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_describe_status() != 26059) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_failure() != 42363) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_hello_failure() != 48968) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_is_usable_base_url() != 61720) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_parse() != 44252) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_plan_empty_error() != 30482) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_relay_http_url() != 24354) {
@@ -13921,7 +16218,43 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_relay_web_socket_url() != 47041) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_route_address() != 22666) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_route_bad_authority_error() != 47875) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_route_description() != 55749) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_route_is_relay() != 48219) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_route_pair_url() != 64520) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_route_timeout_seconds() != 51599) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_route_url() != 21319) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_routes() != 17931) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_self_hosted() != 51240) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_should_fall_through() != 49271) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_single_route() != 36285) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_single_route_error() != 30694) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_unreachable_error() != 26468) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_url() != 54219) {
@@ -14194,6 +16527,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_mizarnetidentitycore_endpoint_id() != 54967) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_mizarnetidentitycore_make_engine() != 37376) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_mizarnetidentitycore_public_key() != 39599) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -14309,6 +16645,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_punchenginecore_send() != 22773) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_session_is_closed() != 40490) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_punchenginecore_set_local_address() != 53112) {
@@ -14533,6 +16872,27 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_statechannelcore_text() != 9556) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_uploadcore_default_chunk_bytes() != 17759) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_uploadcore_handle_failure() != 48284) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_uploadcore_handle_result() != 30267) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_uploadcore_is_failed() != 22697) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_uploadcore_is_finished() != 20659) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_uploadcore_is_terminal() != 16026) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_uploadcore_pending_call() != 29891) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_constructor_corehandle_new() != 21285) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -14573,6 +16933,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_statechannelcore_new() != 10308) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_constructor_uploadcore_new() != 22885) {
         return InitializationResult.apiChecksumMismatch
     }
 
