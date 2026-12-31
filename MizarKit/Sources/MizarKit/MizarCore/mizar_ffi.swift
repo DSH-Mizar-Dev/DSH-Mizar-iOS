@@ -3391,6 +3391,193 @@ public func FfiConverterTypeSentMediaIndex_lower(_ value: SentMediaIndex) -> Uns
 
 
 
+
+
+/**
+ * The receiver state machine for one session's state channel.
+ */
+public protocol StateChannelCoreProtocol: AnyObject, Sendable {
+    
+    func apply(stateCode: UInt8, flags: UInt8, interval: UInt32, textSeq: UInt32, text: String, nowMs: Int64) throws  -> StateAppliedKind
+    
+    func finished()  -> Bool
+    
+    func interval()  -> UInt32?
+    
+    func isStale(nowMs: Int64)  -> Bool
+    
+    func stateCode()  -> UInt8?
+    
+    func text()  -> String
+    
+}
+/**
+ * The receiver state machine for one session's state channel.
+ */
+open class StateChannelCore: StateChannelCoreProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mizar_ffi_fn_clone_statechannelcore(self.pointer, $0) }
+    }
+public convenience init() {
+    let pointer =
+        try! rustCall() {
+    uniffi_mizar_ffi_fn_constructor_statechannelcore_new($0
+    )
+}
+    self.init(unsafeFromRawPointer: pointer)
+}
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mizar_ffi_fn_free_statechannelcore(pointer, $0) }
+    }
+
+    
+
+    
+open func apply(stateCode: UInt8, flags: UInt8, interval: UInt32, textSeq: UInt32, text: String, nowMs: Int64)throws  -> StateAppliedKind  {
+    return try  FfiConverterTypeStateAppliedKind_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_statechannelcore_apply(self.uniffiClonePointer(),
+        FfiConverterUInt8.lower(stateCode),
+        FfiConverterUInt8.lower(flags),
+        FfiConverterUInt32.lower(interval),
+        FfiConverterUInt32.lower(textSeq),
+        FfiConverterString.lower(text),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+open func finished() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_statechannelcore_finished(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func interval() -> UInt32?  {
+    return try!  FfiConverterOptionUInt32.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_statechannelcore_interval(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func isStale(nowMs: Int64) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_statechannelcore_is_stale(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+open func stateCode() -> UInt8?  {
+    return try!  FfiConverterOptionUInt8.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_statechannelcore_state_code(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func text() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_statechannelcore_text(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeStateChannelCore: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = StateChannelCore
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> StateChannelCore {
+        return StateChannelCore(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: StateChannelCore) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StateChannelCore {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: StateChannelCore, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStateChannelCore_lift(_ pointer: UnsafeMutableRawPointer) throws -> StateChannelCore {
+    return try FfiConverterTypeStateChannelCore.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStateChannelCore_lower(_ value: StateChannelCore) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeStateChannelCore.lower(value)
+}
+
+
+
+
 /**
  * The `client` object inside `account.balance`.
  */
@@ -5977,6 +6164,148 @@ extension SnapshotDomain: Equatable, Hashable {}
 
 
 
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * What the display does after a frame.
+ */
+
+public enum StateAppliedKind {
+    
+    case began
+    case renewed
+    case updated
+    case finished
+    case stale
+}
+
+
+#if compiler(>=6)
+extension StateAppliedKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeStateAppliedKind: FfiConverterRustBuffer {
+    typealias SwiftType = StateAppliedKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StateAppliedKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .began
+        
+        case 2: return .renewed
+        
+        case 3: return .updated
+        
+        case 4: return .finished
+        
+        case 5: return .stale
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: StateAppliedKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .began:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .renewed:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .updated:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .finished:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .stale:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStateAppliedKind_lift(_ buf: RustBuffer) throws -> StateAppliedKind {
+    return try FfiConverterTypeStateAppliedKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStateAppliedKind_lower(_ value: StateAppliedKind) -> RustBuffer {
+    return FfiConverterTypeStateAppliedKind.lower(value)
+}
+
+
+extension StateAppliedKind: Equatable, Hashable {}
+
+
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionUInt8: FfiConverterRustBuffer {
+    typealias SwiftType = UInt8?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt8.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt8.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
+    typealias SwiftType = UInt32?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt32.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt32.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -6746,6 +7075,24 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_sentmediaindex_save() != 53850) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_statechannelcore_apply() != 50690) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_statechannelcore_finished() != 31564) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_statechannelcore_interval() != 57777) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_statechannelcore_is_stale() != 35668) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_statechannelcore_state_code() != 6885) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_statechannelcore_text() != 9556) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_constructor_corehandle_new() != 21285) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6759,6 +7106,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_sentmediaindex_load() != 617) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_constructor_statechannelcore_new() != 10308) {
         return InitializationResult.apiChecksumMismatch
     }
 

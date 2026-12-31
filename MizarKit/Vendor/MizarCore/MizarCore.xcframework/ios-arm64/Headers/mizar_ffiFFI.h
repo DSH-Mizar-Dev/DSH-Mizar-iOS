@@ -970,6 +970,52 @@ void uniffi_mizar_ffi_fn_method_sentmediaindex_remove_id(void*_Nonnull ptr, Rust
 void uniffi_mizar_ffi_fn_method_sentmediaindex_save(void*_Nonnull ptr, RustBuffer root, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_CLONE_STATECHANNELCORE
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_CLONE_STATECHANNELCORE
+void*_Nonnull uniffi_mizar_ffi_fn_clone_statechannelcore(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_FREE_STATECHANNELCORE
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_FREE_STATECHANNELCORE
+void uniffi_mizar_ffi_fn_free_statechannelcore(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_CONSTRUCTOR_STATECHANNELCORE_NEW
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_CONSTRUCTOR_STATECHANNELCORE_NEW
+void*_Nonnull uniffi_mizar_ffi_fn_constructor_statechannelcore_new(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_STATECHANNELCORE_APPLY
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_STATECHANNELCORE_APPLY
+RustBuffer uniffi_mizar_ffi_fn_method_statechannelcore_apply(void*_Nonnull ptr, uint8_t state_code, uint8_t flags, uint32_t interval, uint32_t text_seq, RustBuffer text, int64_t now_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_STATECHANNELCORE_FINISHED
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_STATECHANNELCORE_FINISHED
+int8_t uniffi_mizar_ffi_fn_method_statechannelcore_finished(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_STATECHANNELCORE_INTERVAL
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_STATECHANNELCORE_INTERVAL
+RustBuffer uniffi_mizar_ffi_fn_method_statechannelcore_interval(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_STATECHANNELCORE_IS_STALE
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_STATECHANNELCORE_IS_STALE
+int8_t uniffi_mizar_ffi_fn_method_statechannelcore_is_stale(void*_Nonnull ptr, int64_t now_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_STATECHANNELCORE_STATE_CODE
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_STATECHANNELCORE_STATE_CODE
+RustBuffer uniffi_mizar_ffi_fn_method_statechannelcore_state_code(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_STATECHANNELCORE_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_STATECHANNELCORE_TEXT
+RustBuffer uniffi_mizar_ffi_fn_method_statechannelcore_text(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_FFI_MIZAR_FFI_RUSTBUFFER_ALLOC
 #define UNIFFI_FFIDEF_FFI_MIZAR_FFI_RUSTBUFFER_ALLOC
 RustBuffer ffi_mizar_ffi_rustbuffer_alloc(uint64_t size, RustCallStatus *_Nonnull out_status
@@ -2018,6 +2064,42 @@ uint16_t uniffi_mizar_ffi_checksum_method_sentmediaindex_save(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_STATECHANNELCORE_APPLY
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_STATECHANNELCORE_APPLY
+uint16_t uniffi_mizar_ffi_checksum_method_statechannelcore_apply(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_STATECHANNELCORE_FINISHED
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_STATECHANNELCORE_FINISHED
+uint16_t uniffi_mizar_ffi_checksum_method_statechannelcore_finished(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_STATECHANNELCORE_INTERVAL
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_STATECHANNELCORE_INTERVAL
+uint16_t uniffi_mizar_ffi_checksum_method_statechannelcore_interval(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_STATECHANNELCORE_IS_STALE
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_STATECHANNELCORE_IS_STALE
+uint16_t uniffi_mizar_ffi_checksum_method_statechannelcore_is_stale(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_STATECHANNELCORE_STATE_CODE
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_STATECHANNELCORE_STATE_CODE
+uint16_t uniffi_mizar_ffi_checksum_method_statechannelcore_state_code(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_STATECHANNELCORE_TEXT
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_STATECHANNELCORE_TEXT
+uint16_t uniffi_mizar_ffi_checksum_method_statechannelcore_text(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_CONSTRUCTOR_COREHANDLE_NEW
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_CONSTRUCTOR_COREHANDLE_NEW
 uint16_t uniffi_mizar_ffi_checksum_constructor_corehandle_new(void
@@ -2045,6 +2127,12 @@ uint16_t uniffi_mizar_ffi_checksum_constructor_runningpollcore_new(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_CONSTRUCTOR_SENTMEDIAINDEX_LOAD
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_CONSTRUCTOR_SENTMEDIAINDEX_LOAD
 uint16_t uniffi_mizar_ffi_checksum_constructor_sentmediaindex_load(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_CONSTRUCTOR_STATECHANNELCORE_NEW
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_CONSTRUCTOR_STATECHANNELCORE_NEW
+uint16_t uniffi_mizar_ffi_checksum_constructor_statechannelcore_new(void
     
 );
 #endif
