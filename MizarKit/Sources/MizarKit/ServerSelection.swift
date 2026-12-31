@@ -76,45 +76,6 @@ public struct ServerSelection: Equatable, Sendable {
     ///
     /// - Returns: the normalised origin, or `nil` when it is not one.
     public var normalizedOrigin: String? {
-        var trimmed = origin.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        // A space inside an authority is a paste accident, and URLComponents
-        // would percent-encode it into a hostname that cannot resolve.
-        guard !trimmed.contains(where: \.isWhitespace) else { return nil }
-
-        // A scheme, when present, has to be the one this app speaks. Testing
-        // for the separator rather than for `URLComponents.scheme` is
-        // deliberate: `relay.example.com:8443` parses with `scheme` equal to
-        // the hostname and `path` equal to the port.
-        if !trimmed.contains("://") {
-            trimmed = "https://" + trimmed
-        }
-        guard let components = URLComponents(string: trimmed),
-              components.scheme?.lowercased() == "https",
-              let host = components.host,
-              !host.isEmpty,
-              components.user == nil,
-              components.password == nil,
-              components.query == nil,
-              components.fragment == nil,
-              components.percentEncodedPath.isEmpty || components.percentEncodedPath == "/"
-        else { return nil }
-
-        // IPv6 literals are bracketed in an origin. Foundation has returned
-        // them both with and without the brackets across OS versions, so the
-        // form is decided here rather than trusted from the parse.
-        let lowered = host.lowercased()
-        let authority: String
-        if lowered.hasPrefix("[") && lowered.hasSuffix("]") {
-            authority = lowered
-        } else if lowered.contains(":") {
-            authority = "[\(lowered)]"
-        } else {
-            authority = lowered
-        }
-        if let port = components.port {
-            return "https://\(authority):\(port)"
-        }
-        return "https://\(authority)"
+        CoreHandle().serverNormalizeOrigin(origin: origin)
     }
 }

@@ -637,6 +637,11 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_sent_media_prompt_key(void*_Non
 void uniffi_mizar_ffi_fn_method_corehandle_sent_media_save_index(void*_Nonnull ptr, RustBuffer root, RustBuffer bundles_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SERVER_NORMALIZE_ORIGIN
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SERVER_NORMALIZE_ORIGIN
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_server_normalize_origin(void*_Nonnull ptr, RustBuffer origin, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SESSION_CALL
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SESSION_CALL
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_session_call(void*_Nonnull ptr, RustBuffer method, RustBuffer session_id, RustCallStatus *_Nonnull out_status
@@ -1762,6 +1767,12 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_sent_media_prompt_key(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SENT_MEDIA_SAVE_INDEX
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SENT_MEDIA_SAVE_INDEX
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_sent_media_save_index(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SERVER_NORMALIZE_ORIGIN
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_SERVER_NORMALIZE_ORIGIN
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_server_normalize_origin(void
     
 );
 #endif

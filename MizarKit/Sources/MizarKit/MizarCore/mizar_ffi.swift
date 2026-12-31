@@ -968,6 +968,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      */
     func sentMediaSaveIndex(root: String, bundlesJson: String) throws 
     
+    /**
+     * Normalize a self-hosted relay origin into a bare https origin.
+     */
+    func serverNormalizeOrigin(origin: String)  -> String?
+    
     func sessionCall(method: String, sessionId: String) throws  -> String
     
     /**
@@ -2077,6 +2082,17 @@ open func sentMediaSaveIndex(root: String, bundlesJson: String)throws   {try rus
         FfiConverterString.lower(bundlesJson),$0
     )
 }
+}
+    
+    /**
+     * Normalize a self-hosted relay origin into a bare https origin.
+     */
+open func serverNormalizeOrigin(origin: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_server_normalize_origin(self.uniffiClonePointer(),
+        FfiConverterString.lower(origin),$0
+    )
+})
 }
     
 open func sessionCall(method: String, sessionId: String)throws  -> String  {
@@ -7219,6 +7235,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_sent_media_save_index() != 46739) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_server_normalize_origin() != 20740) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_session_call() != 10599) {
