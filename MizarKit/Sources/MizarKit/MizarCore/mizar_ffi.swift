@@ -2838,6 +2838,172 @@ public func FfiConverterTypeCoreHandle_lower(_ value: CoreHandle) -> UnsafeMutab
 
 
 
+public protocol HostEnginePresenceCoreProtocol: AnyObject, Sendable {
+    
+    func applyEvent(statusJson: String) throws  -> String
+    
+    func applySnapshot(enginesJson: String, startedAt: UInt64) throws 
+    
+    func beginSnapshot()  -> UInt64
+    
+    func enginesJson()  -> String
+    
+    func reset() 
+    
+}
+open class HostEnginePresenceCore: HostEnginePresenceCoreProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mizar_ffi_fn_clone_hostenginepresencecore(self.pointer, $0) }
+    }
+public convenience init() {
+    let pointer =
+        try! rustCall() {
+    uniffi_mizar_ffi_fn_constructor_hostenginepresencecore_new($0
+    )
+}
+    self.init(unsafeFromRawPointer: pointer)
+}
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mizar_ffi_fn_free_hostenginepresencecore(pointer, $0) }
+    }
+
+    
+
+    
+open func applyEvent(statusJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_hostenginepresencecore_apply_event(self.uniffiClonePointer(),
+        FfiConverterString.lower(statusJson),$0
+    )
+})
+}
+    
+open func applySnapshot(enginesJson: String, startedAt: UInt64)throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_hostenginepresencecore_apply_snapshot(self.uniffiClonePointer(),
+        FfiConverterString.lower(enginesJson),
+        FfiConverterUInt64.lower(startedAt),$0
+    )
+}
+}
+    
+open func beginSnapshot() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_hostenginepresencecore_begin_snapshot(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func enginesJson() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_hostenginepresencecore_engines_json(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func reset()  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_hostenginepresencecore_reset(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHostEnginePresenceCore: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = HostEnginePresenceCore
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> HostEnginePresenceCore {
+        return HostEnginePresenceCore(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: HostEnginePresenceCore) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HostEnginePresenceCore {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: HostEnginePresenceCore, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHostEnginePresenceCore_lift(_ pointer: UnsafeMutableRawPointer) throws -> HostEnginePresenceCore {
+    return try FfiConverterTypeHostEnginePresenceCore.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHostEnginePresenceCore_lower(_ value: HostEnginePresenceCore) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeHostEnginePresenceCore.lower(value)
+}
+
+
+
+
+
+
 /**
  * When a failing poll should rebuild the socket.
  */
@@ -7842,6 +8008,21 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_workspace_create_json() != 63651) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_hostenginepresencecore_apply_event() != 10678) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_hostenginepresencecore_apply_snapshot() != 19510) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_hostenginepresencecore_begin_snapshot() != 30465) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_hostenginepresencecore_engines_json() != 30844) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_hostenginepresencecore_reset() != 1970) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_pollrecoverycore_failures() != 24816) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7954,6 +8135,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_corehandle_new() != 21285) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_constructor_hostenginepresencecore_new() != 652) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_pollrecoverycore_new() != 48773) {

@@ -104,71 +104,60 @@ public struct HostEngineStatusEvent: Decodable, Sendable, Equatable {
 /// starts. An event received after that token wins over the eventual snapshot,
 /// while the snapshot still supplies fields the event does not carry. Tokens
 /// also prevent two overlapping snapshots from applying out of order.
-public struct HostEnginePresenceState: Sendable, Equatable {
-    private var rows: [String: HostEngine] = [:]
-    private var lastEvent: [String: UInt64] = [:]
-    private var lastSnapshot: UInt64 = 0
-    private var clock: UInt64 = 0
+public final class HostEnginePresenceState: @unchecked Sendable, Equatable {
+    private let core = HostEnginePresenceCore()
 
     public init() {}
 
+    public static func == (lhs: HostEnginePresenceState, rhs: HostEnginePresenceState) -> Bool {
+        lhs.engines == rhs.engines
+    }
+
     /// Clear all ordering and presence facts when the socket changes.
-    public mutating func reset() {
-        // Keep the clock monotonic so an already-started snapshot for the old
-        // socket cannot collide with the replacement connection's tokens.
-        clock &+= 1
-        lastSnapshot = clock
-        rows.removeAll()
-        lastEvent.removeAll()
+    public func reset() {
+        core.reset()
     }
 
     /// The current rows in stable engine-name order.
     public var engines: [HostEngine] {
-        rows.keys.sorted().compactMap { rows[$0] }
+        let json = core.enginesJson()
+        guard let data = json.data(using: .utf8) else { return [] }
+        return (try? JSONDecoder().decode([HostEngine].self, from: data)) ?? []
     }
 
     /// Marks the instant a `host.info` request starts.
-    public mutating func beginSnapshot() -> UInt64 {
-        clock &+= 1
-        return clock
+    public func beginSnapshot() -> UInt64 {
+        core.beginSnapshot()
     }
 
     /// Merge one live event and return the row now visible for its engine.
     @discardableResult
-    public mutating func apply(_ event: HostEngineStatusEvent) -> HostEngine {
-        clock &+= 1
+    public func apply(_ event: HostEngineStatusEvent) -> HostEngine {
         let status = event.status
-        lastEvent[status.engine] = clock
-        let engine = status.merged(into: rows[status.engine])
-        rows[status.engine] = engine
-        return engine
+        var fields: [String: JSONValue] = ["engine": .string(status.engine)]
+        if let connected = status.connected { fields["connected"] = .bool(connected) }
+        if let engaged = status.engaged { fields["engaged"] = .bool(engaged) }
+        if let available = status.available { fields["available"] = .bool(available) }
+        if let configured = status.configured { fields["configured"] = .bool(configured) }
+        if let detail = status.detail { fields["detail"] = .string(detail) }
+        if let attachments = status.capabilities?.attachments {
+            fields["capabilities"] = .object(["attachments": .bool(attachments)])
+        }
+        guard let data = try? JSONEncoder().encode(JSONValue.object(fields)),
+              let json = String(data: data, encoding: .utf8),
+              let nextJson = try? core.applyEvent(statusJson: json),
+              let nextData = nextJson.data(using: .utf8),
+              let row = try? JSONDecoder().decode(HostEngine.self, from: nextData) else {
+            return HostEngine(id: status.engine)
+        }
+        return row
     }
 
     /// Apply a snapshot that started at `token`.
-    ///
-    /// An older snapshot is ignored. For a current snapshot, an event received
-    /// after the request started is folded over the snapshot row so its newer
-    /// bridge state survives while the snapshot fills label and capabilities.
-    public mutating func applySnapshot(_ engines: [HostEngine], startedAt token: UInt64) {
-        guard token >= lastSnapshot else { return }
-        lastSnapshot = token
-
-        let eventRows = rows.filter { engine, _ in
-            (lastEvent[engine] ?? 0) > token
-        }
-        let snapshotIDs = Set(engines.map(\.id))
-        rows = engines.reduce(into: [:]) { result, snapshot in
-            if let event = eventRows[snapshot.id] {
-                result[snapshot.id] = event.merging(snapshot: snapshot)
-            } else {
-                result[snapshot.id] = snapshot
-            }
-        }
-        // A live event may name an engine the late snapshot predates. Keeping
-        // it is what lets a newly started fourth engine appear immediately.
-        for (id, event) in eventRows where !snapshotIDs.contains(id) {
-            rows[id] = event
-        }
+    public func applySnapshot(_ engines: [HostEngine], startedAt token: UInt64) {
+        guard let data = try? JSONEncoder().encode(engines),
+              let json = String(data: data, encoding: .utf8) else { return }
+        try? core.applySnapshot(enginesJson: json, startedAt: token)
     }
 }
 
