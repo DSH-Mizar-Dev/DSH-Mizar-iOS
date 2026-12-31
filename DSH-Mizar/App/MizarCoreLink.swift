@@ -496,6 +496,12 @@ actor MizarCoreLink: HostLink {
             MizarError(code: "BAD_PAYLOAD", message: "the payload is not json", retryable: false)
         case .EmptyText:
             MizarError(code: "EMPTY_TEXT", message: "the text is empty", retryable: false)
+        case .StashMalformedEnvelope:
+            MizarError(code: "BAD_PAYLOAD", message: "the stash envelope is malformed", retryable: false)
+        case .StashUnsupportedVersion:
+            MizarError(code: "BAD_PAYLOAD", message: "the stash envelope version is unsupported", retryable: false)
+        case .StashAuthenticationFailed:
+            MizarError(code: "AUTHENTICATION_FAILED", message: "the stash envelope could not be opened", retryable: false)
         }
     }
 
