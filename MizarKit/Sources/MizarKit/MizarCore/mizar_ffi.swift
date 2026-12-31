@@ -705,6 +705,26 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func poll(nowMs: UInt64)  -> [ShellEvent]
     
     /**
+     * Where a preview file lives for one key.
+     */
+    func previewFilePath(directory: String, hostId: String, sessionId: String, path: String)  -> String
+    
+    /**
+     * Preview sidecar metadata JSON, or `null`.
+     */
+    func previewLoadEntryJson(directory: String, hostId: String, sessionId: String, path: String)  -> String
+    
+    /**
+     * Session folder under the preview cache.
+     */
+    func previewSessionDirectory(directory: String, hostId: String, sessionId: String)  -> String
+    
+    /**
+     * Write preview sidecar metadata JSON.
+     */
+    func previewStoreEntryJson(directory: String, hostId: String, sessionId: String, path: String, entryJson: String) throws 
+    
+    /**
      * The `push.register` object. Optional keys are omitted, not sent as null.
      */
     func pushRegisterJson(fields: PushRegister)  -> String
@@ -878,6 +898,26 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * The `skill.catalog` object. `known` is sent even when it is empty.
      */
     func skillCatalogJson(known: [SkillKnown])  -> String
+    
+    /**
+     * `{directory}/{host}` folder for one computer's stash files.
+     */
+    func stashHostDirectory(directory: String, hostId: String)  -> String
+    
+    /**
+     * Stash records JSON for one session, or `[]`.
+     */
+    func stashLoadJson(directory: String, hostId: String, sessionId: String)  -> String
+    
+    /**
+     * `{directory}/{host}/{session}.json`.
+     */
+    func stashPath(directory: String, hostId: String, sessionId: String)  -> String
+    
+    /**
+     * Validate and atomically write one session's stash records.
+     */
+    func stashStoreJson(directory: String, hostId: String, sessionId: String, recordsJson: String) throws 
     
     /**
      * Whether the host went quiet while promising heartbeats.
@@ -1326,6 +1366,61 @@ open func poll(nowMs: UInt64) -> [ShellEvent]  {
 }
     
     /**
+     * Where a preview file lives for one key.
+     */
+open func previewFilePath(directory: String, hostId: String, sessionId: String, path: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_preview_file_path(self.uniffiClonePointer(),
+        FfiConverterString.lower(directory),
+        FfiConverterString.lower(hostId),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(path),$0
+    )
+})
+}
+    
+    /**
+     * Preview sidecar metadata JSON, or `null`.
+     */
+open func previewLoadEntryJson(directory: String, hostId: String, sessionId: String, path: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_preview_load_entry_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(directory),
+        FfiConverterString.lower(hostId),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(path),$0
+    )
+})
+}
+    
+    /**
+     * Session folder under the preview cache.
+     */
+open func previewSessionDirectory(directory: String, hostId: String, sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_preview_session_directory(self.uniffiClonePointer(),
+        FfiConverterString.lower(directory),
+        FfiConverterString.lower(hostId),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Write preview sidecar metadata JSON.
+     */
+open func previewStoreEntryJson(directory: String, hostId: String, sessionId: String, path: String, entryJson: String)throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_preview_store_entry_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(directory),
+        FfiConverterString.lower(hostId),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(path),
+        FfiConverterString.lower(entryJson),$0
+    )
+}
+}
+    
+    /**
      * The `push.register` object. Optional keys are omitted, not sent as null.
      */
 open func pushRegisterJson(fields: PushRegister) -> String  {
@@ -1722,6 +1817,57 @@ open func skillCatalogJson(known: [SkillKnown]) -> String  {
         FfiConverterSequenceTypeSkillKnown.lower(known),$0
     )
 })
+}
+    
+    /**
+     * `{directory}/{host}` folder for one computer's stash files.
+     */
+open func stashHostDirectory(directory: String, hostId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_host_directory(self.uniffiClonePointer(),
+        FfiConverterString.lower(directory),
+        FfiConverterString.lower(hostId),$0
+    )
+})
+}
+    
+    /**
+     * Stash records JSON for one session, or `[]`.
+     */
+open func stashLoadJson(directory: String, hostId: String, sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_load_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(directory),
+        FfiConverterString.lower(hostId),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * `{directory}/{host}/{session}.json`.
+     */
+open func stashPath(directory: String, hostId: String, sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_path(self.uniffiClonePointer(),
+        FfiConverterString.lower(directory),
+        FfiConverterString.lower(hostId),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Validate and atomically write one session's stash records.
+     */
+open func stashStoreJson(directory: String, hostId: String, sessionId: String, recordsJson: String)throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_store_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(directory),
+        FfiConverterString.lower(hostId),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(recordsJson),$0
+    )
+}
 }
     
     /**
@@ -5354,6 +5500,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_poll() != 147) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_preview_file_path() != 52263) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_preview_load_entry_json() != 47477) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_preview_session_directory() != 24186) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_preview_store_entry_json() != 59432) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_push_register_json() != 54084) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5448,6 +5606,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_skill_catalog_json() != 39239) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_host_directory() != 43253) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_load_json() != 40110) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_path() != 63574) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_store_json() != 36335) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_state_is_stale() != 30262) {
