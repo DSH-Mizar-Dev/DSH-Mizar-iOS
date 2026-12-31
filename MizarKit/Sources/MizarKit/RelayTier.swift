@@ -40,8 +40,7 @@ public enum RelayTier {
     /// synchronous (an origin is needed while building a request, not in its
     /// own task), and a lock is what makes the write visible to a reconnect
     /// reading it on another thread.
-    nonisolated(unsafe) private static var customOriginStorage: String?
-    private static let customOriginLock = NSLock()
+    private static let core = RelayTierCore()
 
     /// The free relay's origin.
     public static let freeBaseURL = "https://dshmizar.shirazu-nagisa.com"    /// The account (paid) relay's origin.
@@ -73,9 +72,7 @@ public enum RelayTier {
     /// - Parameter paid: whether the signed-in account is paid.
     /// - Returns: the relay origin.
     public static func baseURL(paid: Bool) -> String {
-        _ = paid
-        if let customOrigin { return customOrigin }
-        return unifiedBaseURL
+        core.baseUrl(paid: paid)
     }
 
     /// Set the self-hosted origin this process uses, or clear it.
@@ -87,21 +84,12 @@ public enum RelayTier {
     ///
     /// - Parameter origin: the normalised self-hosted origin, or `nil`.
     public static func setCustomOrigin(_ origin: String?) {
-        let trimmed = origin?.trimmingCharacters(in: .whitespacesAndNewlines)
-        customOriginLock.lock()
-        defer { customOriginLock.unlock() }
-        if let trimmed, !trimmed.isEmpty {
-            customOriginStorage = trimmed
-        } else {
-            customOriginStorage = nil
-        }
+        core.setCustomOrigin(origin: origin)
     }
 
     /// The self-hosted origin this process was last configured for, if any.
     public static var customOrigin: String? {
-        customOriginLock.lock()
-        defer { customOriginLock.unlock() }
-        return customOriginStorage
+        core.customOrigin()
     }
 
     /// Whether an origin or room URL belongs to the configured self-hosted relay.
@@ -109,29 +97,21 @@ public enum RelayTier {
     /// - Parameter baseURL: a relay origin or a room URL under one.
     /// - Returns: whether it is the self-hosted relay.
     public static func isSelfHosted(_ baseURL: String) -> Bool {
-        guard let customOrigin,
-              let origin = canonicalOrigin(baseURL),
-              let configured = canonicalOrigin(customOrigin)
-        else { return false }
-        return origin == configured
+        core.isSelfHosted(baseUrl: baseURL)
     }
 
     /// Whether an origin is one of the two public relays.
     /// - Parameter baseURL: a relay origin or a room URL under one.
     /// - Returns: whether it is a public relay.
     public static func isPublicRelay(_ baseURL: String) -> Bool {
-        guard !isSelfHosted(baseURL) else { return false }
-        return canonicalOrigin(baseURL) == freeBaseURL
-            || canonicalOrigin(baseURL) == paidBaseURL
-            || canonicalOrigin(baseURL) == unifiedBaseURL
+        core.isPublicRelay(baseUrl: baseURL)
     }
 
     /// Whether an origin is the account relay.
     /// - Parameter baseURL: a relay origin or a room URL under one.
     /// - Returns: whether it is the paid relay.
     public static func isPaidRelay(_ baseURL: String) -> Bool {
-        guard !isSelfHosted(baseURL) else { return false }
-        return canonicalOrigin(baseURL) == paidBaseURL || canonicalOrigin(baseURL) == unifiedBaseURL
+        core.isPaidRelay(baseUrl: baseURL)
     }
 
     /// The scheme-and-host of a URL, lowercased, without a trailing slash.

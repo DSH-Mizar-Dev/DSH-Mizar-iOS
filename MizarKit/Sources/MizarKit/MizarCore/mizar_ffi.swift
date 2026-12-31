@@ -3471,6 +3471,271 @@ public func FfiConverterTypePreviewHistoryCore_lower(_ value: PreviewHistoryCore
 
 
 /**
+ * Process-wide self-hosted relay override and tier classification.
+ */
+public protocol RelayTierCoreProtocol: AnyObject, Sendable {
+    
+    /**
+     * Origin the tunnel should use for an account.
+     */
+    func baseUrl(paid: Bool)  -> String
+    
+    /**
+     * Current self-hosted origin override.
+     */
+    func customOrigin()  -> String?
+    
+    /**
+     * Free relay origin.
+     */
+    func freeBaseUrl()  -> String
+    
+    /**
+     * Whether an origin is the account relay.
+     */
+    func isPaidRelay(baseUrl: String)  -> Bool
+    
+    /**
+     * Whether an origin is one of the public relays.
+     */
+    func isPublicRelay(baseUrl: String)  -> Bool
+    
+    /**
+     * Whether an origin or room URL belongs to the configured self-hosted relay.
+     */
+    func isSelfHosted(baseUrl: String)  -> Bool
+    
+    /**
+     * Account relay origin on its historical port.
+     */
+    func paidBaseUrl()  -> String
+    
+    /**
+     * Set or clear the self-hosted origin override.
+     */
+    func setCustomOrigin(origin: String?) 
+    
+    /**
+     * Account relay origin used by every plan.
+     */
+    func unifiedBaseUrl()  -> String
+    
+}
+/**
+ * Process-wide self-hosted relay override and tier classification.
+ */
+open class RelayTierCore: RelayTierCoreProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mizar_ffi_fn_clone_relaytiercore(self.pointer, $0) }
+    }
+public convenience init() {
+    let pointer =
+        try! rustCall() {
+    uniffi_mizar_ffi_fn_constructor_relaytiercore_new($0
+    )
+}
+    self.init(unsafeFromRawPointer: pointer)
+}
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mizar_ffi_fn_free_relaytiercore(pointer, $0) }
+    }
+
+    
+
+    
+    /**
+     * Origin the tunnel should use for an account.
+     */
+open func baseUrl(paid: Bool) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_relaytiercore_base_url(self.uniffiClonePointer(),
+        FfiConverterBool.lower(paid),$0
+    )
+})
+}
+    
+    /**
+     * Current self-hosted origin override.
+     */
+open func customOrigin() -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_relaytiercore_custom_origin(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Free relay origin.
+     */
+open func freeBaseUrl() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_relaytiercore_free_base_url(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Whether an origin is the account relay.
+     */
+open func isPaidRelay(baseUrl: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_relaytiercore_is_paid_relay(self.uniffiClonePointer(),
+        FfiConverterString.lower(baseUrl),$0
+    )
+})
+}
+    
+    /**
+     * Whether an origin is one of the public relays.
+     */
+open func isPublicRelay(baseUrl: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_relaytiercore_is_public_relay(self.uniffiClonePointer(),
+        FfiConverterString.lower(baseUrl),$0
+    )
+})
+}
+    
+    /**
+     * Whether an origin or room URL belongs to the configured self-hosted relay.
+     */
+open func isSelfHosted(baseUrl: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_relaytiercore_is_self_hosted(self.uniffiClonePointer(),
+        FfiConverterString.lower(baseUrl),$0
+    )
+})
+}
+    
+    /**
+     * Account relay origin on its historical port.
+     */
+open func paidBaseUrl() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_relaytiercore_paid_base_url(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Set or clear the self-hosted origin override.
+     */
+open func setCustomOrigin(origin: String?)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_relaytiercore_set_custom_origin(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(origin),$0
+    )
+}
+}
+    
+    /**
+     * Account relay origin used by every plan.
+     */
+open func unifiedBaseUrl() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_relaytiercore_unified_base_url(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRelayTierCore: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = RelayTierCore
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> RelayTierCore {
+        return RelayTierCore(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: RelayTierCore) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RelayTierCore {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: RelayTierCore, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRelayTierCore_lift(_ pointer: UnsafeMutableRawPointer) throws -> RelayTierCore {
+    return try FfiConverterTypeRelayTierCore.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRelayTierCore_lower(_ value: RelayTierCore) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeRelayTierCore.lower(value)
+}
+
+
+
+
+
+
+/**
  * The running-poll state machine.
  */
 public protocol RunningPollCoreProtocol: AnyObject, Sendable {
@@ -8065,6 +8330,33 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_previewhistorycore_session_ids() != 22172) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_relaytiercore_base_url() != 4090) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_relaytiercore_custom_origin() != 61975) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_relaytiercore_free_base_url() != 1031) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_relaytiercore_is_paid_relay() != 12529) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_relaytiercore_is_public_relay() != 57248) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_relaytiercore_is_self_hosted() != 47016) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_relaytiercore_paid_base_url() != 39336) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_relaytiercore_set_custom_origin() != 20747) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_relaytiercore_unified_base_url() != 65242) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_runningpollcore_any_running() != 21886) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8144,6 +8436,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_previewhistorycore_new() != 40922) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_constructor_relaytiercore_new() != 6526) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_runningpollcore_new() != 23413) {
