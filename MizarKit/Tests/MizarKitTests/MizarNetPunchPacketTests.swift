@@ -14,7 +14,6 @@
 //  invisible until a session fails to decrypt under load.
 //
 
-import CryptoKit
 import Foundation
 import Testing
 
@@ -29,18 +28,19 @@ struct MizarNetPunchPacketTests {
         endpoint: MizarNetIdentity,
         connectionId: UInt64,
     ) throws -> Data {
-        let ephemeral = MizarNetCrypto.ephemeralKeyPair()
+        let ephemeralSecret = MizarNetCrypto.randomSecret()
+        let ephemeralPublicKey = MizarNetCrypto.publicKey(from: ephemeralSecret)
         let message = MizarNetPunchPacket.handshakeMessage(
             type: type,
             connectionId: connectionId,
-            ephemeralPublicKey: ephemeral.publicKey.rawRepresentation,
+            ephemeralPublicKey: ephemeralPublicKey,
             endpointId: endpoint.endpointId,
         )
         return MizarNetPunchPacket.hello(
             type: type,
             connectionId: connectionId,
             endpointId: endpoint.endpointId,
-            ephemeralPublicKey: ephemeral.publicKey.rawRepresentation,
+            ephemeralPublicKey: ephemeralPublicKey,
             signature: try endpoint.sign(message),
         )
     }
@@ -181,16 +181,23 @@ extension MizarNetCryptoTests {
     /// One direction's key, the way a session holds a pair: seal with it,
     /// open with it, in the tests below.
     enum Agreement {
-        static func make() -> SymmetricKey {
+        static func make() -> Data {
             let dialer = MizarNetIdentity.derived(from: Data(repeating: 1, count: 32), purpose: .host)
             let acceptor = MizarNetIdentity.derived(from: Data(repeating: 2, count: 32), purpose: .device)
-            let dialerEphemeral = MizarNetCrypto.ephemeralKeyPair()
-            let acceptorEphemeral = MizarNetCrypto.ephemeralKeyPair()
+            let dialerSecret = MizarNetCrypto.randomSecret()
+            let acceptorSecret = MizarNetCrypto.randomSecret()
             let salt = MizarNetCrypto.sessionSalt(localEndpointId: dialer.endpointId, remoteEndpointId: acceptor.endpointId)
-            let shared = try! dialerEphemeral.sharedSecretFromKeyAgreement(with: acceptorEphemeral.publicKey)
+            let shared = try! MizarNetCrypto.sharedSecret(
+                secret: dialerSecret,
+                remotePublicKey: MizarNetCrypto.publicKey(from: acceptorSecret),
+            )!
             // The dialer-to-acceptor direction: one key, both sides of the
             // test's round trip.
-            return MizarNetCrypto.sessionKeys(sharedSecret: shared, salt: salt, localIsDialer: true).seal
+            return MizarNetCrypto.sessionKeyBytes(
+                sharedSecret: shared,
+                salt: salt,
+                localIsDialer: true,
+            ).seal
         }
     }
 }

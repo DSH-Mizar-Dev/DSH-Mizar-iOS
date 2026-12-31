@@ -11,7 +11,6 @@
 //  continuations.
 //
 
-import CryptoKit
 import Foundation
 
 /// Which side of the handshake a session was built from. Decides key
@@ -62,7 +61,7 @@ public actor MizarNetSession: MizarNetStream {
         connectionId: UInt64,
         remote: MizarNetSocketAddress,
         remoteEndpointId: String,
-        localEphemeral: Curve25519.KeyAgreement.PrivateKey,
+        localEphemeralSecret: Data,
         remoteEphemeralPublicKey: Data,
         localEndpointId: String,
         socket: any MizarNetDatagramSocket,
@@ -70,31 +69,33 @@ public actor MizarNetSession: MizarNetStream {
         fromOwnPunch: Bool,
         onClose: @escaping @Sendable (UInt64) async -> Void,
     ) throws {
-        self.connectionId = connectionId
-        self.remote = remote
-        self.remoteEndpointId = remoteEndpointId
-        self.localEphemeralPublicKey = localEphemeral.publicKey.rawRepresentation
-        self.fromOwnPunch = fromOwnPunch
-        self.socket = socket
-        self.onClose = onClose
-        self.clockOrigin = ContinuousClock.now
         let openInfo = PunchSessionOpenInfo(
             role: role == .dialer ? .dialer : .acceptor,
             connectionId: connectionId,
             localEndpointId: localEndpointId,
             remoteEndpointId: remoteEndpointId,
-            localEphemeralSecret: localEphemeral.rawRepresentation,
+            localEphemeralSecret: localEphemeralSecret,
             remoteEphemeralPublic: remoteEphemeralPublicKey,
             nowMs: 0,
             fromOwnPunch: fromOwnPunch,
             chunkBytes: UInt32(clamping: policy.streamChunkBytes),
             keepaliveMs: Self.milliseconds(policy.keepaliveInterval),
         )
+        let opened: PunchSessionCore
         do {
-            self.core = try PunchSessionCore.open(config: openInfo)
+            opened = try PunchSessionCore.open(config: openInfo)
         } catch {
             throw MizarNetError.handshakeFailed(reason: "the remote ephemeral key is not usable")
         }
+        self.core = opened
+        self.connectionId = connectionId
+        self.remote = remote
+        self.remoteEndpointId = remoteEndpointId
+        self.localEphemeralPublicKey = opened.localEphemeralPublic()
+        self.fromOwnPunch = fromOwnPunch
+        self.socket = socket
+        self.onClose = onClose
+        self.clockOrigin = ContinuousClock.now
     }
 
     /// Start the session's timers.

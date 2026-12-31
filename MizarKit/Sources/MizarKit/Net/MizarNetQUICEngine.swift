@@ -36,7 +36,6 @@
 //  layer above reconnects with fresh candidates.
 //
 
-import CryptoKit
 import Foundation
 
 /// A dial in progress.
@@ -58,7 +57,7 @@ private struct ActiveDial {
     let remoteEndpointId: String
     /// Our ephemeral key for this attempt. Held so the session can be built
     /// the moment the far hello arrives.
-    let ephemeral: Curve25519.KeyAgreement.PrivateKey
+    let ephemeral: Data
     /// Every address to send the hello to, best pair first.
     let remote: [MizarNetSocketAddress]
     let deadline: ContinuousClock.Instant
@@ -245,19 +244,20 @@ public actor MizarNetQUICEngine: MizarNetEngine {
         }
 
         let connectionId = Self.randomConnectionId()
-        let ephemeral = MizarNetCrypto.ephemeralKeyPair()
+        let ephemeral = MizarNetCrypto.randomSecret()
+        let ephemeralPublicKey = MizarNetCrypto.publicKey(from: ephemeral)
         let hello: Data
         do {
             let message = MizarNetPunchPacket.handshakeMessage(
                 type: .clientHello,
                 connectionId: connectionId,
-                ephemeralPublicKey: ephemeral.publicKey.rawRepresentation,
+                ephemeralPublicKey: ephemeralPublicKey,
                 endpointId: identity.endpointId,
             )
             hello = MizarNetPunchPacket.clientHello(
                 connectionId: connectionId,
                 endpointId: identity.endpointId,
-                ephemeralPublicKey: ephemeral.publicKey.rawRepresentation,
+                ephemeralPublicKey: ephemeralPublicKey,
                 signature: try identity.sign(message),
             )
         } catch {
@@ -350,7 +350,8 @@ public actor MizarNetQUICEngine: MizarNetEngine {
         acceptorPunchStarted = true
 
         let connectionId = Self.randomConnectionId()
-        let ephemeral = MizarNetCrypto.ephemeralKeyPair()
+        let ephemeral = MizarNetCrypto.randomSecret()
+        let ephemeralPublicKey = MizarNetCrypto.publicKey(from: ephemeral)
         let remote = Self.remoteCandidates(offered: offeredCandidates, hints: [])
         guard !remote.isEmpty else { return }
         let deadline = ContinuousClock.now.advanced(by: policy.acceptorPunchWindow)
@@ -359,13 +360,13 @@ public actor MizarNetQUICEngine: MizarNetEngine {
             let message = MizarNetPunchPacket.handshakeMessage(
                 type: .clientHello,
                 connectionId: connectionId,
-                ephemeralPublicKey: ephemeral.publicKey.rawRepresentation,
+                ephemeralPublicKey: ephemeralPublicKey,
                 endpointId: identity.endpointId,
             )
             hello = MizarNetPunchPacket.clientHello(
                 connectionId: connectionId,
                 endpointId: identity.endpointId,
-                ephemeralPublicKey: ephemeral.publicKey.rawRepresentation,
+                ephemeralPublicKey: ephemeralPublicKey,
                 signature: try identity.sign(message),
             )
         } catch {
@@ -542,7 +543,7 @@ public actor MizarNetQUICEngine: MizarNetEngine {
                 connectionId: header.connectionId,
                 remote: datagram.from,
                 remoteEndpointId: handshake.endpointId,
-                localEphemeral: MizarNetCrypto.ephemeralKeyPair(),
+                localEphemeralSecret: MizarNetCrypto.randomSecret(),
                 remoteEphemeralPublicKey: handshake.ephemeralPublicKey,
                 localEndpointId: identity.endpointId,
                 socket: socket,
@@ -592,7 +593,7 @@ public actor MizarNetQUICEngine: MizarNetEngine {
                 connectionId: header.connectionId,
                 remote: datagram.from,
                 remoteEndpointId: handshake.endpointId,
-                localEphemeral: dial.ephemeral,
+                localEphemeralSecret: dial.ephemeral,
                 remoteEphemeralPublicKey: handshake.ephemeralPublicKey,
                 localEndpointId: identity.endpointId,
                 socket: socket,

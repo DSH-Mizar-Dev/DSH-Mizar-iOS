@@ -24,7 +24,6 @@
 //  pinned only so both sides can compute the same keys from it.
 //
 
-import CryptoKit
 import Foundation
 import Testing
 
@@ -56,8 +55,8 @@ struct MizarNetFixtureEmitter {
         // rather than quietly rounding a connection id into a different one.
         let connectionId: UInt64 = 0xFEDC_BA98_7654_3210
         let dialerIdentity = MizarNetIdentity.derived(from: Data(repeating: 0x22, count: 32), purpose: .device)
-        let ephemeral = MizarNetCrypto.ephemeralKeyPair()
-        let ephemeralPublicKey = ephemeral.publicKey.rawRepresentation
+        let ephemeralSecret = MizarNetCrypto.randomSecret()
+        let ephemeralPublicKey = MizarNetCrypto.publicKey(from: ephemeralSecret)
         let helloMessage = MizarNetPunchPacket.handshakeMessage(
             type: .clientHello,
             connectionId: connectionId,
@@ -88,20 +87,30 @@ struct MizarNetFixtureEmitter {
             localIsDialer: true,
         )
 
-        let agreementA = Curve25519.KeyAgreement.PrivateKey()
-        let agreementB = Curve25519.KeyAgreement.PrivateKey()
-        let agreement = try agreementA.sharedSecretFromKeyAgreement(with: agreementB.publicKey)
-        let agreementBytes = agreement.withUnsafeBytes { Data($0) }
-        let viaAgreement = MizarNetCrypto.sessionKeys(sharedSecret: agreement, salt: salt, localIsDialer: true)
-        let viaBytes = MizarNetCrypto.sessionKeyBytes(sharedSecret: agreementBytes, salt: salt, localIsDialer: true)
-        #expect(viaAgreement.seal.withUnsafeBytes { Data($0) } == viaBytes.seal)
-        #expect(viaAgreement.open.withUnsafeBytes { Data($0) } == viaBytes.open)
+        let agreementA = MizarNetCrypto.randomSecret()
+        let agreementB = MizarNetCrypto.randomSecret()
+        let agreementBytes = MizarNetCrypto.sharedSecret(
+            secret: agreementA,
+            remotePublicKey: MizarNetCrypto.publicKey(from: agreementB),
+        )!
+        let viaAgreement = MizarNetCrypto.sessionKeyBytes(
+            sharedSecret: agreementBytes,
+            salt: salt,
+            localIsDialer: true,
+        )
+        let viaBytes = MizarNetCrypto.sessionKeyBytes(
+            sharedSecret: agreementBytes,
+            salt: salt,
+            localIsDialer: true,
+        )
+        #expect(viaAgreement.seal == viaBytes.seal)
+        #expect(viaAgreement.open == viaBytes.open)
         #expect(byteKeys.seal.count == 32)
         #expect(byteKeys.open.count == 32)
         #expect(byteKeys.seal != byteKeys.open)
 
         // --- a data packet, sealed with the dialer's key --------------------
-        let sealKey = SymmetricKey(data: byteKeys.seal)
+        let sealKey = byteKeys.seal
         let plaintext = Data("hello mizar".utf8)
         let packetNumber: UInt32 = 7
         let acks: [UInt32] = [3, 4, 5]
@@ -131,10 +140,10 @@ struct MizarNetFixtureEmitter {
         // proving rather than assuming.
         let localScalar = Data((0..<32).map { UInt8(0x40 &+ $0) })
         let peerScalar = Data((0..<32).map { UInt8(0x90 &+ $0) })
-        let localAgreementKey = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: localScalar)
-        let peerAgreementKey = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: peerScalar)
-        let agreed = try localAgreementKey.sharedSecretFromKeyAgreement(with: peerAgreementKey.publicKey)
-        let agreedBytes = agreed.withUnsafeBytes { Data($0) }
+        let agreedBytes = MizarNetCrypto.sharedSecret(
+            secret: localScalar,
+            remotePublicKey: MizarNetCrypto.publicKey(from: peerScalar),
+        )!
 
         // --- the rest of the vocabulary -------------------------------------
         let keepalive = MizarNetPunchPacket.keepalive(connectionId: connectionId)
@@ -175,9 +184,9 @@ struct MizarNetFixtureEmitter {
                 "acceptorToDialerKeyHex": byteKeys.open.hex,
             ],
             "agreement": [
-                "localSecretHex": localAgreementKey.rawRepresentation.hex,
-                "localPublicKeyHex": localAgreementKey.publicKey.rawRepresentation.hex,
-                "remotePublicKeyHex": peerAgreementKey.publicKey.rawRepresentation.hex,
+                "localSecretHex": localScalar.hex,
+                "localPublicKeyHex": MizarNetCrypto.publicKey(from: localScalar).hex,
+                "remotePublicKeyHex": MizarNetCrypto.publicKey(from: peerScalar).hex,
                 "sharedSecretHex": agreedBytes.hex,
             ],
             "data": [

@@ -841,6 +841,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func mizarNetKeepalive(connectionId: UInt64)  -> Data
     
     /**
+     * Open one MizarNet packet body; a bad tag returns null.
+     */
+    func mizarNetOpenData(key: Data, packetNumber: UInt32, authenticatedData: Data, sealed: Data)  -> Data?
+    
+    /**
      * Build one `MZP1` header.
      */
     func mizarNetPacketHeader(kind: UInt8, connectionId: UInt64, payloadLength: UInt32) throws  -> Data
@@ -871,6 +876,21 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func mizarNetParseHello(data: Data)  -> ParsedHello?
     
     /**
+     * Seal one MizarNet packet body with ChaCha20-Poly1305.
+     */
+    func mizarNetSealData(key: Data, packetNumber: UInt32, authenticatedData: Data, plaintext: Data) throws  -> Data
+    
+    /**
+     * Directional session keys derived from an X25519 shared secret.
+     */
+    func mizarNetSessionKeys(sharedSecret: Data, salt: Data, localIsDialer: Bool) throws  -> SessionKeysInfo
+    
+    /**
+     * Session salt bound to the two endpoint ids.
+     */
+    func mizarNetSessionSalt(localEndpointId: String, remoteEndpointId: String)  -> Data
+    
+    /**
      * Parse a base64url ticket wire form.
      */
     func mizarNetTicketDecode(encoded: String) throws  -> MizarNetTicketInfo
@@ -879,6 +899,16 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Base64url ticket wire form.
      */
     func mizarNetTicketEncode(v: Int64, endpointId: String, relays: [String], direct: [String])  -> String
+    
+    /**
+     * X25519 public key for a 32-byte local secret.
+     */
+    func mizarNetX25519Public(secret: Data) throws  -> Data
+    
+    /**
+     * X25519 shared secret for a local secret and remote public key.
+     */
+    func mizarNetX25519Shared(secret: Data, publicKey: Data) throws  -> Data
     
     /**
      * Exact per-entry suppression decisions for a turn's assistant content.
@@ -2014,6 +2044,20 @@ open func mizarNetKeepalive(connectionId: UInt64) -> Data  {
 }
     
     /**
+     * Open one MizarNet packet body; a bad tag returns null.
+     */
+open func mizarNetOpenData(key: Data, packetNumber: UInt32, authenticatedData: Data, sealed: Data) -> Data?  {
+    return try!  FfiConverterOptionData.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_open_data(self.uniffiClonePointer(),
+        FfiConverterData.lower(key),
+        FfiConverterUInt32.lower(packetNumber),
+        FfiConverterData.lower(authenticatedData),
+        FfiConverterData.lower(sealed),$0
+    )
+})
+}
+    
+    /**
      * Build one `MZP1` header.
      */
 open func mizarNetPacketHeader(kind: UInt8, connectionId: UInt64, payloadLength: UInt32)throws  -> Data  {
@@ -2082,6 +2126,45 @@ open func mizarNetParseHello(data: Data) -> ParsedHello?  {
 }
     
     /**
+     * Seal one MizarNet packet body with ChaCha20-Poly1305.
+     */
+open func mizarNetSealData(key: Data, packetNumber: UInt32, authenticatedData: Data, plaintext: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_seal_data(self.uniffiClonePointer(),
+        FfiConverterData.lower(key),
+        FfiConverterUInt32.lower(packetNumber),
+        FfiConverterData.lower(authenticatedData),
+        FfiConverterData.lower(plaintext),$0
+    )
+})
+}
+    
+    /**
+     * Directional session keys derived from an X25519 shared secret.
+     */
+open func mizarNetSessionKeys(sharedSecret: Data, salt: Data, localIsDialer: Bool)throws  -> SessionKeysInfo  {
+    return try  FfiConverterTypeSessionKeysInfo_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_session_keys(self.uniffiClonePointer(),
+        FfiConverterData.lower(sharedSecret),
+        FfiConverterData.lower(salt),
+        FfiConverterBool.lower(localIsDialer),$0
+    )
+})
+}
+    
+    /**
+     * Session salt bound to the two endpoint ids.
+     */
+open func mizarNetSessionSalt(localEndpointId: String, remoteEndpointId: String) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_session_salt(self.uniffiClonePointer(),
+        FfiConverterString.lower(localEndpointId),
+        FfiConverterString.lower(remoteEndpointId),$0
+    )
+})
+}
+    
+    /**
      * Parse a base64url ticket wire form.
      */
 open func mizarNetTicketDecode(encoded: String)throws  -> MizarNetTicketInfo  {
@@ -2102,6 +2185,29 @@ open func mizarNetTicketEncode(v: Int64, endpointId: String, relays: [String], d
         FfiConverterString.lower(endpointId),
         FfiConverterSequenceString.lower(relays),
         FfiConverterSequenceString.lower(direct),$0
+    )
+})
+}
+    
+    /**
+     * X25519 public key for a 32-byte local secret.
+     */
+open func mizarNetX25519Public(secret: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_x25519_public(self.uniffiClonePointer(),
+        FfiConverterData.lower(secret),$0
+    )
+})
+}
+    
+    /**
+     * X25519 shared secret for a local secret and remote public key.
+     */
+open func mizarNetX25519Shared(secret: Data, publicKey: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_x25519_shared(self.uniffiClonePointer(),
+        FfiConverterData.lower(secret),
+        FfiConverterData.lower(publicKey),$0
     )
 })
 }
@@ -8977,6 +9083,76 @@ public func FfiConverterTypePushRegister_lower(_ value: PushRegister) -> RustBuf
 }
 
 
+public struct SessionKeysInfo {
+    public var seal: Data
+    public var `open`: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(seal: Data, `open`: Data) {
+        self.seal = seal
+        self.`open` = `open`
+    }
+}
+
+#if compiler(>=6)
+extension SessionKeysInfo: Sendable {}
+#endif
+
+
+extension SessionKeysInfo: Equatable, Hashable {
+    public static func ==(lhs: SessionKeysInfo, rhs: SessionKeysInfo) -> Bool {
+        if lhs.seal != rhs.seal {
+            return false
+        }
+        if lhs.`open` != rhs.`open` {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(seal)
+        hasher.combine(`open`)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSessionKeysInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SessionKeysInfo {
+        return
+            try SessionKeysInfo(
+                seal: FfiConverterData.read(from: &buf), 
+                open: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SessionKeysInfo, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.seal, into: &buf)
+        FfiConverterData.write(value.`open`, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSessionKeysInfo_lift(_ buf: RustBuffer) throws -> SessionKeysInfo {
+    return try FfiConverterTypeSessionKeysInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSessionKeysInfo_lower(_ value: SessionKeysInfo) -> RustBuffer {
+    return FfiConverterTypeSessionKeysInfo.lower(value)
+}
+
+
 /**
  * One `session.messages` object, also used as one `session.sync` item.
  *
@@ -12588,6 +12764,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_keepalive() != 11610) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_open_data() != 62573) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_packet_header() != 48552) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12606,10 +12785,25 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_parse_hello() != 18686) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_seal_data() != 60129) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_session_keys() != 13330) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_session_salt() != 28708) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_ticket_decode() != 46534) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_ticket_encode() != 48005) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_x25519_public() != 24492) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_x25519_shared() != 6246) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_assistant_visibility_json() != 50390) {
