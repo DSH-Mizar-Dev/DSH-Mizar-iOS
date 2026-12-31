@@ -5467,48 +5467,12 @@ final class AppModel {
         listedSessionIds: Set<String>,
         retainedSessionIds: Set<String>,
     ) -> [WorkspaceRow] {
-        var previous: [String: WorkspaceRow] = [:]
-        for workspace in current ?? [] {
-            previous[workspace.workspaceId] = workspace
-        }
-        var assignedByFresh: [String: Set<String>] = [:]
-        for workspace in fresh {
-            for sessionId in workspace.sessionIds ?? [] {
-                assignedByFresh[sessionId, default: []].insert(workspace.workspaceId)
-            }
-        }
-        return fresh.map { row in
-            guard let oldMembership = previous[row.workspaceId]?.sessionIds else {
-                return row
-            }
-            let sessionIds: [String]
-            if let explicit = row.sessionIds {
-                if explicit.isEmpty {
-                    sessionIds = oldMembership.filter { sessionId in
-                        !listedSessionIds.contains(sessionId)
-                            && retainedSessionIds.contains(sessionId)
-                            && assignedByFresh[sessionId]?.contains(where: {
-                                $0 != row.workspaceId
-                            }) != true
-                    }
-                } else {
-                    sessionIds = explicit
-                }
-            } else {
-                sessionIds = oldMembership.filter { sessionId in
-                    assignedByFresh[sessionId]?.contains(where: {
-                        $0 != row.workspaceId
-                    }) != true
-                }
-            }
-            return WorkspaceRow(
-                workspaceId: row.workspaceId,
-                path: row.path,
-                title: row.title,
-                sessionIds: sessionIds,
-                engine: row.engine,
-            )
-        }
+        WorkspaceCatalog.mergingLegacyMembership(
+            fresh,
+            into: current,
+            listedSessionIds: listedSessionIds,
+            retainedSessionIds: retainedSessionIds,
+        )
     }
 
     /// One read of the world the poll exists for: the session list.

@@ -1167,6 +1167,26 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func sessionCatalogJson(cursor: String, includeCursor: Bool)  -> String
     
     /**
+     * Apply one `session.catalog` result to a directory index.
+     */
+    func sessionDirectoryApplyCatalogJson(resultJson: String, indexJson: String, agentId: String?, atReferenceSeconds: Double) throws  -> String
+    
+    /**
+     * Apply one legacy `session.list` response to a directory index.
+     */
+    func sessionDirectoryApplyLegacyListJson(indexJson: String, legacyJson: String, agentId: String?, atReferenceSeconds: Double) throws  -> String
+    
+    /**
+     * Archive one active session row into the retained historical rows.
+     */
+    func sessionDirectoryArchiveJson(sessionId: String, indexJson: String, atReferenceSeconds: Double) throws  -> String
+    
+    /**
+     * Apply legacy session rows additively to a stored directory index.
+     */
+    func sessionDirectoryMergeLegacyJson(indexJson: String, legacyJson: String, agentId: String?, atReferenceSeconds: Double) throws  -> String
+    
+    /**
      * `{"sessionId"}` for a session-scoped read or command.
      *
      * An empty id is still sent. Callers that must refuse an empty id do that
@@ -1350,9 +1370,24 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func welcomeJson()  -> String
     
     /**
+     * Keep only the session rows a connection bound to one agent may draw.
+     */
+    func workspaceCatalogScopeSessionsJson(rowsJson: String, engine: String?) throws  -> String
+    
+    /**
+     * Keep only the workspace rows a connection bound to one agent may draw.
+     */
+    func workspaceCatalogScopeWorkspacesJson(rowsJson: String, engine: String?) throws  -> String
+    
+    /**
      * The `workspace.create` object.
      */
     func workspaceCreateJson(name: String)  -> String
+    
+    /**
+     * Preserve legacy workspace membership under the narrow complete-list rules.
+     */
+    func workspaceMergeLegacyMembershipJson(freshJson: String, currentJson: String?, listedJson: String, retainedJson: String) throws  -> String
     
 }
 /**
@@ -2758,6 +2793,61 @@ open func sessionCatalogJson(cursor: String, includeCursor: Bool) -> String  {
 }
     
     /**
+     * Apply one `session.catalog` result to a directory index.
+     */
+open func sessionDirectoryApplyCatalogJson(resultJson: String, indexJson: String, agentId: String?, atReferenceSeconds: Double)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_session_directory_apply_catalog_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(resultJson),
+        FfiConverterString.lower(indexJson),
+        FfiConverterOptionString.lower(agentId),
+        FfiConverterDouble.lower(atReferenceSeconds),$0
+    )
+})
+}
+    
+    /**
+     * Apply one legacy `session.list` response to a directory index.
+     */
+open func sessionDirectoryApplyLegacyListJson(indexJson: String, legacyJson: String, agentId: String?, atReferenceSeconds: Double)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_session_directory_apply_legacy_list_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(indexJson),
+        FfiConverterString.lower(legacyJson),
+        FfiConverterOptionString.lower(agentId),
+        FfiConverterDouble.lower(atReferenceSeconds),$0
+    )
+})
+}
+    
+    /**
+     * Archive one active session row into the retained historical rows.
+     */
+open func sessionDirectoryArchiveJson(sessionId: String, indexJson: String, atReferenceSeconds: Double)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_session_directory_archive_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(indexJson),
+        FfiConverterDouble.lower(atReferenceSeconds),$0
+    )
+})
+}
+    
+    /**
+     * Apply legacy session rows additively to a stored directory index.
+     */
+open func sessionDirectoryMergeLegacyJson(indexJson: String, legacyJson: String, agentId: String?, atReferenceSeconds: Double)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_session_directory_merge_legacy_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(indexJson),
+        FfiConverterString.lower(legacyJson),
+        FfiConverterOptionString.lower(agentId),
+        FfiConverterDouble.lower(atReferenceSeconds),$0
+    )
+})
+}
+    
+    /**
      * `{"sessionId"}` for a session-scoped read or command.
      *
      * An empty id is still sent. Callers that must refuse an empty id do that
@@ -3177,12 +3267,50 @@ open func welcomeJson() -> String  {
 }
     
     /**
+     * Keep only the session rows a connection bound to one agent may draw.
+     */
+open func workspaceCatalogScopeSessionsJson(rowsJson: String, engine: String?)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_workspace_catalog_scope_sessions_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(rowsJson),
+        FfiConverterOptionString.lower(engine),$0
+    )
+})
+}
+    
+    /**
+     * Keep only the workspace rows a connection bound to one agent may draw.
+     */
+open func workspaceCatalogScopeWorkspacesJson(rowsJson: String, engine: String?)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_workspace_catalog_scope_workspaces_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(rowsJson),
+        FfiConverterOptionString.lower(engine),$0
+    )
+})
+}
+    
+    /**
      * The `workspace.create` object.
      */
 open func workspaceCreateJson(name: String) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_workspace_create_json(self.uniffiClonePointer(),
         FfiConverterString.lower(name),$0
+    )
+})
+}
+    
+    /**
+     * Preserve legacy workspace membership under the narrow complete-list rules.
+     */
+open func workspaceMergeLegacyMembershipJson(freshJson: String, currentJson: String?, listedJson: String, retainedJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_workspace_merge_legacy_membership_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(freshJson),
+        FfiConverterOptionString.lower(currentJson),
+        FfiConverterString.lower(listedJson),
+        FfiConverterString.lower(retainedJson),$0
     )
 })
 }
@@ -9729,6 +9857,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_session_catalog_json() != 39902) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_session_directory_apply_catalog_json() != 40018) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_session_directory_apply_legacy_list_json() != 63201) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_session_directory_archive_json() != 22711) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_session_directory_merge_legacy_json() != 8275) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_session_id_json() != 6845) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9831,7 +9971,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_welcome_json() != 44532) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_workspace_catalog_scope_sessions_json() != 42462) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_workspace_catalog_scope_workspaces_json() != 52685) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_workspace_create_json() != 63651) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_workspace_merge_legacy_membership_json() != 12136) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_hostenginepresencecore_apply_event() != 10678) {

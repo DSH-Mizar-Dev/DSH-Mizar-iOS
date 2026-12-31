@@ -146,8 +146,7 @@ public enum WorkspaceCatalog {
         _ workspaces: [WorkspaceRow],
         to engine: String?,
     ) -> [WorkspaceRow] {
-        guard let engine, !engine.isEmpty else { return workspaces }
-        return workspaces.filter { $0.namedEngine.map { $0 == engine } ?? true }
+        SessionDirectoryCoreBridge.scoped(workspaces: workspaces, to: engine)
     }
 
     /// The session rows a connection bound to one agent may draw.
@@ -164,11 +163,23 @@ public enum WorkspaceCatalog {
         _ sessions: [SessionRow],
         to engine: String?,
     ) -> [SessionRow] {
-        guard let engine, !engine.isEmpty else { return sessions }
-        return sessions.filter { session in
-            guard let named = session.namedEngine else { return true }
-            return named == engine
-        }
+        SessionDirectoryCoreBridge.scoped(sessions: sessions, to: engine)
+    }
+
+    /// Complete legacy workspace answers preserve old membership under the
+    /// narrow rules the app's directory merge has always used.
+    public static func mergingLegacyMembership(
+        _ fresh: [WorkspaceRow],
+        into current: [WorkspaceRow]?,
+        listedSessionIds: Set<String>,
+        retainedSessionIds: Set<String>,
+    ) -> [WorkspaceRow] {
+        SessionDirectoryCoreBridge.mergingLegacyWorkspaceMembership(
+            fresh,
+            into: current,
+            listedSessionIds: listedSessionIds,
+            retainedSessionIds: retainedSessionIds,
+        )
     }
 
     /// The agents a host that fronts several of them can name, as wire names.
