@@ -812,6 +812,21 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func narrativeUnionJson(cachedJson: String, freshJson: String) throws  -> String
     
     /**
+     * Classify one conversation notice.
+     */
+    func noticeClassify(text: String)  -> NoticeKind
+    
+    /**
+     * Drop provider prefix/quotes from a model name.
+     */
+    func noticeCleanModelName(raw: String)  -> String
+    
+    /**
+     * Canonical reasoning-effort token.
+     */
+    func noticeNormalizedEffort(raw: String)  -> String
+    
+    /**
      * Subscribe to host events. Zero means there is no link.
      */
     func openEvents()  -> UInt64
@@ -1682,6 +1697,39 @@ open func narrativeUnionJson(cachedJson: String, freshJson: String)throws  -> St
     uniffi_mizar_ffi_fn_method_corehandle_narrative_union_json(self.uniffiClonePointer(),
         FfiConverterString.lower(cachedJson),
         FfiConverterString.lower(freshJson),$0
+    )
+})
+}
+    
+    /**
+     * Classify one conversation notice.
+     */
+open func noticeClassify(text: String) -> NoticeKind  {
+    return try!  FfiConverterTypeNoticeKind_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_notice_classify(self.uniffiClonePointer(),
+        FfiConverterString.lower(text),$0
+    )
+})
+}
+    
+    /**
+     * Drop provider prefix/quotes from a model name.
+     */
+open func noticeCleanModelName(raw: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_notice_clean_model_name(self.uniffiClonePointer(),
+        FfiConverterString.lower(raw),$0
+    )
+})
+}
+    
+    /**
+     * Canonical reasoning-effort token.
+     */
+open func noticeNormalizedEffort(raw: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_notice_normalized_effort(self.uniffiClonePointer(),
+        FfiConverterString.lower(raw),$0
     )
 })
 }
@@ -5664,6 +5712,121 @@ extension FrameDecodeResult: Equatable, Hashable {}
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum NoticeKind {
+    
+    case compacting
+    case compactionCancelled
+    case compacted
+    case modelChanged(model: String
+    )
+    case effortChanged(effort: String
+    )
+    case modelAndEffortChanged(model: String, effort: String
+    )
+    case other
+}
+
+
+#if compiler(>=6)
+extension NoticeKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNoticeKind: FfiConverterRustBuffer {
+    typealias SwiftType = NoticeKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NoticeKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .compacting
+        
+        case 2: return .compactionCancelled
+        
+        case 3: return .compacted
+        
+        case 4: return .modelChanged(model: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .effortChanged(effort: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 6: return .modelAndEffortChanged(model: try FfiConverterString.read(from: &buf), effort: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 7: return .other
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: NoticeKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .compacting:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .compactionCancelled:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .compacted:
+            writeInt(&buf, Int32(3))
+        
+        
+        case let .modelChanged(model):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(model, into: &buf)
+            
+        
+        case let .effortChanged(effort):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(effort, into: &buf)
+            
+        
+        case let .modelAndEffortChanged(model,effort):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(model, into: &buf)
+            FfiConverterString.write(effort, into: &buf)
+            
+        
+        case .other:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNoticeKind_lift(_ buf: RustBuffer) throws -> NoticeKind {
+    return try FfiConverterTypeNoticeKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNoticeKind_lower(_ value: NoticeKind) -> RustBuffer {
+    return FfiConverterTypeNoticeKind.lower(value)
+}
+
+
+extension NoticeKind: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
  * What the caller should do to its one poll task.
  */
@@ -6821,6 +6984,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_union_json() != 35203) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_notice_classify() != 46439) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_notice_clean_model_name() != 3452) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_notice_normalized_effort() != 63495) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_open_events() != 55475) {
