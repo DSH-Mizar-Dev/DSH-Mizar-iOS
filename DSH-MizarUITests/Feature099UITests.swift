@@ -228,9 +228,8 @@ final class Feature099UITests: XCTestCase {
     // MARK: - Helpers
 
     private func openSettings(_ app: XCUIApplication) {
-        let marker = app.buttons["sessions.new"]
-        if !(marker.exists && marker.isHittable) {
-            let toggle = app.buttons["shell.sidebarToggle"]
+        if !UIHit.sidebarIsInFront(app) {
+            let toggle = app.buttons["shell.sidebarToggle"].firstMatch
             if !toggle.waitForExistence(timeout: Self.patience) {
                 dismissSystemAlertIfPresent(app)
                 // A naming window that arrived late covers the shell and eats
@@ -238,34 +237,24 @@ final class Feature099UITests: XCTestCase {
                 dismissNamingIfPresented(app)
                 expect(toggle, "there is no way to open the sidebar")
             }
-            toggle.tap()
-            let shown = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "exists == true AND hittable == true"),
-                object: marker,
-            )
-            XCTAssertEqual(
-                XCTWaiter().wait(for: [shown], timeout: Self.patience),
-                .completed,
-                "the sidebar did not open",
-            )
+            if !UIHit.sidebarIsInFront(app) {
+                toggle.tap()
+            }
+            XCTAssertTrue(UIHit.waitForSidebar(app, timeout: Self.patience), "the sidebar did not open")
         }
-        let gear = app.buttons["sidebar.settings"]
-        XCTAssertTrue(gear.waitForExistence(timeout: Self.patience), "the sidebar has no settings button")
+        guard let gear = UIHit.waitForButton("sidebar.settings", in: app, timeout: Self.patience) else {
+            XCTFail("the sidebar has no settings button")
+            return
+        }
         for _ in 0..<3 {
-            if app.buttons["settings.done"].exists { break }
-            if !gear.isHittable {
-                let opened = app.buttons["shell.sidebarToggle"]
-                if opened.exists, opened.isHittable { opened.tap() }
+            if app.buttons["settings.done"].firstMatch.exists { break }
+            gear.tap()
+            if let open = UIHit.waitForButton("sidebar.settings.open", in: app, timeout: 2) {
+                open.tap()
             }
-            if gear.isHittable {
-                gear.tap()
-                if app.buttons["sidebar.settings.open"].waitForExistence(timeout: 2) {
-                    app.buttons["sidebar.settings.open"].tap()
-                }
-            }
-            _ = app.buttons["settings.done"].waitForExistence(timeout: 4)
+            _ = app.buttons["settings.done"].firstMatch.waitForExistence(timeout: 4)
         }
-        XCTAssertTrue(app.buttons["settings.done"].exists, "the settings window did not open")
+        XCTAssertTrue(app.buttons["settings.done"].firstMatch.exists, "the settings window did not open")
     }
 
     /// Scroll the settings window until an element is built.

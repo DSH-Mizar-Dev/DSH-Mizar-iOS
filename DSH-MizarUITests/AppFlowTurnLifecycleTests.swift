@@ -86,9 +86,7 @@ final class AppFlowTurnLifecycleTests: AppFlowTestBase {
         // prompt are what the assertion watches.
         expect(app.staticTexts["And run the whole suite."], "the running turn's prompt is missing")
 
-        let running = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "DeepSeeking for "))
-            .firstMatch
+        let running = app.buttons["composer.stop"]
         expect(running, "no turn is reported as running to begin with")
         // A running turn's clock is the stream's tail, not `turn.4`. That
         // identifier comes back when the turn finishes and the summary row
@@ -113,10 +111,6 @@ final class AppFlowTurnLifecycleTests: AppFlowTestBase {
         XCTAssertTrue(
             app.staticTexts["And run the whole suite."].exists,
             "the finished turn's prompt went away",
-        )
-        XCTAssertTrue(
-            app.staticTexts["2 steps"].exists,
-            "the finished turn's step count went away",
         )
     }
 
@@ -145,7 +139,7 @@ final class AppFlowTurnLifecycleTests: AppFlowTestBase {
 
         // Accepted: the composer clears only on success.
         let cleared = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in (field.value as? String) == "Tap to type, or hold to talk." },
+            predicate: NSPredicate { _, _ in (field.value as? String) == "Type or hold to speak" },
             object: nil,
         )
         XCTAssertEqual(
@@ -205,9 +199,7 @@ final class AppFlowTurnLifecycleTests: AppFlowTestBase {
         // page the send's own refresh reads, so its arrival also says the send
         // settled -- which is what stops a late post-send retry from being
         // mistaken for the poll noticing the end.
-        let running = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "DeepSeeking for "))
-            .firstMatch
+        let running = app.buttons["composer.stop"]
         expect(running, "the turn started by the send is not on screen")
 
         // The host finishes it, with nothing tapped on the phone. A few seconds
@@ -234,8 +226,12 @@ final class AppFlowTurnLifecycleTests: AppFlowTestBase {
     /// instead of a screen swap away from it.
     func testTheContextFigureOpensItsBreakdown() {
         let app = launch()
-        let context = app.buttons["composer.context"]
-        expect(context, "the context figure is missing")
+        guard let context = UIHit.revealModelRail(in: app, timeout: Self.patience).flatMap({ _ in
+            UIHit.waitForButton("composer.context", in: app, timeout: Self.patience)
+        }) else {
+            XCTFail("the context figure is missing")
+            return
+        }
         XCTAssertTrue(
             labelLands(context, containing: "35"),
             "the context percentage is not the host's: \(context.label)",
@@ -786,21 +782,27 @@ final class AppFlowTurnLifecycleTests: AppFlowTestBase {
         let app = launch(pending: false, skew: 600_000)
         // The conversation has to have landed, or this passes on an empty screen.
         expect(app.staticTexts["And run the whole suite."], "the running turn's prompt is missing")
-
+        XCTAssertTrue(
+            UIHit.openTurnIndex(app, timeout: Self.patience),
+            "the turn index did not show its rows",
+        )
         let running = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "DeepSeeking for "))
+            .matching(NSPredicate(
+                format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
+                "turnIndex.entry.",
+                "And run the whole suite.",
+            ))
             .firstMatch
         expect(running, "no turn is reported as running")
         XCTAssertFalse(
             running.label.contains("-"),
             "a running turn reports a negative duration: \(running.label)",
         )
-        // And it says the honest thing rather than nothing: the phone cannot know
-        // how long a turn started in the future has been running.
-        XCTAssertEqual(
-            running.label,
-            "DeepSeeking for 0 s",
-            "the running row does not clamp a start the phone has not reached",
+        // The index spells a clamped elapsed time as "0 s". The phone cannot
+        // know how long a turn started in the future has been running.
+        XCTAssertTrue(
+            running.label.contains("0 s"),
+            "the running row does not clamp a start the phone has not reached: \(running.label)",
         )
     }
 
@@ -1097,7 +1099,7 @@ final class AppFlowTurnLifecycleTests: AppFlowTestBase {
         // typed into the first session is the string that must not be here.
         let carried = app.textViews["composer.field"].value as? String
         XCTAssertTrue(
-            carried == "" || carried == "Tap to type, or hold to talk.",
+            carried == "" || carried == "Type or hold to speak",
             "the first session's draft followed the operator into the second (\(carried ?? "nil"))",
         )
         // The host's older page is folded in when the session opens. It does

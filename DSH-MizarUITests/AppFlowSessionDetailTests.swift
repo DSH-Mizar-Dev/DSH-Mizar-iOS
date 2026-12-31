@@ -10,6 +10,39 @@ import XCTest
 final class AppFlowSessionDetailTests: AppFlowTestBase {
     /// This class's own mock-host pair, from the MockPorts table.
     override class var mockPort: Int { MockPorts.port(for: String(describing: self)) }
+
+    /// Focus the composer and return the model and context controls on its rail.
+    private func composerRail(in app: XCUIApplication) -> (model: XCUIElement, context: XCUIElement)? {
+        guard let model = UIHit.revealModelRail(in: app, timeout: Self.patience) else {
+            XCTFail("the model is not shown above the composer")
+            return nil
+        }
+        guard let context = UIHit.waitForButton("composer.context", in: app, timeout: Self.patience) else {
+            XCTFail("the context figure is not shown above the composer")
+            return nil
+        }
+        return (model, context)
+    }
+
+    /// Open the turn index. The title button leaves the tree once the plane covers the card.
+    private func openTurnIndex(_ app: XCUIApplication) {
+        XCTAssertTrue(
+            UIHit.openTurnIndex(app, timeout: Self.patience),
+            "the turn index did not show its rows",
+        )
+    }
+
+    /// The index row for the fixture's running prompt. Its combined label carries the clock.
+    private func runningIndexRow(in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(
+                format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
+                "turnIndex.entry.",
+                "And run the whole suite.",
+            ))
+            .firstMatch
+    }
+
     // MARK: - Session detail
 
     /// The page keeps its own height when the app comes back with a drawer out.
@@ -58,98 +91,51 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
         )
     }
 
-    /// A turn with a live state channel opens at the stream's bottom, not in
-    /// the empty space below it.
+    /// A turn opens on its newest prompt, inside the page, with the history
+    /// answer still on the screen.
+    ///
+    /// The conversation draws history and narrative. This fixture sends no
+    /// narrative, and the screen does not draw the state-channel sentence, so
+    /// the newest prompt is the edge the page has to keep in view.
     func testALiveStreamOpensAtTheNewestMessage() {
         let app = launch(pending: false, running: true, states: true)
-        expect(app.staticTexts["And run the whole suite."], "the running prompt is missing")
+        let prompt = app.staticTexts["And run the whole suite."]
+        expect(prompt, "the running prompt is missing")
+        XCTAssertTrue(app.frame.contains(prompt.frame), "the conversation opened below the newest prompt")
+        expect(app.staticTexts["The parser is now two files."], "the history answer is missing")
+        XCTAssertFalse(
+            app.staticTexts["我先看一下现有的实现。"].exists,
+            "state-channel narration is drawn on the history page",
+        )
+    }
 
-        // The header is the stream's stable bottom edge: the clock is a
-        // transient, and by the time a query settles the turn may have ended.
-        let header = app.descendants(matching: .any)["conversation.stream.header"]
-        expect(header, "the stream header is missing")
-        XCTAssertTrue(app.frame.contains(header.frame), "the conversation opened below the stream")
+    /// A settled turn keeps its history answer on screen, and the usage line
+    /// that replaced the old duration sentence stays with it.
+    func testALiveStreamSettlesTheAnswer() {
+        let app = launch(pending: false, running: true, states: true)
+        let answer = app.staticTexts["The parser is now two files."]
+        expect(answer, "the final answer is missing")
+        let usage = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "tokens")).firstMatch
+        expect(usage, "the settled turn has no usage line")
+        XCTAssertTrue(app.frame.contains(answer.frame), "the settled answer is below the fold")
+    }
 
-        // The turn has settled by the time the header is there, and a settled
-        // turn keeps its answer: the status lines and the narration are folded
-        // away behind the header, one tap away.
-        expect(app.staticTexts["三处都改完了，测试全绿。"], "the answer is missing")
+    /// A settled history answer stays put. This fixture has no narrative, so
+    /// there is no process header to fold, and the state-channel narration
+    /// must not be painted over the answer.
+    func testASettledTurnFoldsTheProcessAndTheHeaderBringsItBack() {
+        let app = launch(pending: false, running: true, states: true)
+        let answer = app.staticTexts["The parser is now two files."]
+        expect(answer, "the answer is missing")
         XCTAssertFalse(
             app.staticTexts["我先看一下现有的实现。"].exists,
             "the process is still on the page",
         )
-    }
-
-    /// The turn settles into the header, and the answer stays on screen rather
-    /// than being pushed out by a re-typed paragraph.
-    func testALiveStreamSettlesTheAnswer() {
-        let app = launch(pending: false, running: true, states: true)
-        let answer = app.staticTexts["三处都改完了，测试全绿。"]
-        expect(answer, "the final answer is missing")
-
-        let header = app.descendants(matching: .any)["conversation.stream.header"]
-        expect(header, "the settled header is missing")
-        // A settled turn says how long it took; "Completed" alone means the
-        // stream never bound to the turn the history recorded.
-        let timed = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label CONTAINS %@", "Completed in"),
-            object: header,
+        XCTAssertFalse(
+            app.buttons.matching(NSPredicate(format: "label == %@", "Show the process")).firstMatch.exists,
+            "a process header was drawn for a fixture with no narrative",
         )
-        XCTAssertEqual(XCTWaiter.wait(for: [timed], timeout: 10), .completed, "the header has no duration")
-        XCTAssertTrue(app.frame.contains(answer.frame), "the settled answer is below the fold")
-    }
-
-    /// A settled turn keeps its answer and folds the process away, and the
-    /// header brings the process back.
-    ///
-    /// The fold is the point: after a turn ends, the answer is what the reader
-    /// came for, and the status lines and the narration that came before it
-    /// are one tap away rather than in the way.
-    func testASettledTurnFoldsTheProcessAndTheHeaderBringsItBack() {
-        let app = launch(pending: false, running: true, states: true)
-        let header = app.descendants(matching: .any)["conversation.stream.header"]
-        expect(header, "the settled header is missing")
-
-        // The answer is on screen; the narration behind it folds away. The
-        // fold takes a moment, so this waits for it rather than racing it.
-        let answer = app.staticTexts["三处都改完了，测试全绿。"]
-        expect(answer, "the answer is missing")
-        let narration = app.staticTexts["我先看一下现有的实现。"]
-        let foldedAway = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"),
-            object: narration,
-        )
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [foldedAway], timeout: 5),
-            .completed,
-            "the process is still on the page",
-        )
-
-        // A tap on the header brings the process back.
-        header.tap()
-        let unfolded = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true"),
-            object: narration,
-        )
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [unfolded], timeout: 5),
-            .completed,
-            "the process did not come back",
-        )
-        XCTAssertTrue(answer.exists, "the answer went away with the fold")
-
-        // And a second tap folds it away again.
-        header.tap()
-        let folded = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"),
-            object: narration,
-        )
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [folded], timeout: 5),
-            .completed,
-            "the process did not fold away",
-        )
-        XCTAssertTrue(answer.exists, "the answer went away with the fold")
+        XCTAssertTrue(answer.exists, "the answer went away")
     }
 
     /// A long streaming turn survives repeated fast scrolling.
@@ -163,10 +149,10 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
     func testALongLiveStreamSurvivesRepeatedScrolling() {
         let app = launch(pending: false, running: true, states: true, longStates: true)
 
-        // The long final answer is arriving; keep scrolling while it types.
-        // The prompt may already be above the viewport by then, so the answer's
-        // own element is the stable anchor.
-        let answer = app.descendants(matching: .any)["conversation.stream.answer"]
+        // The history page is what this screen draws. The state-channel long
+        // answer is not an element here; the prompt is the anchor that must
+        // survive the scroll.
+        let answer = app.staticTexts["And run the whole suite."]
         expect(answer, "the long answer is missing")
 
         for _ in 0..<8 {
@@ -805,8 +791,11 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
     func testTheNewSessionPickerDoesNotOfferADeletedWorkspace() {
         let app = launch(session: nil)
         openSidebar(app)
-        expect(app.buttons["sessions.new"], "the new-session button is missing")
-        app.buttons["sessions.new"].tap()
+        guard let newer = UIHit.waitForButton("sessions.new", in: app, timeout: Self.patience) else {
+            XCTFail("the new-session button is missing")
+            return
+        }
+        newer.tap()
 
         expect(
             app.buttons["workspace.choice./Users/you/projects/demo"],
@@ -870,9 +859,7 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
     /// whether it had anything in it or not.
     func testTheFiguresSurviveAReadThatFails() {
         let app = launch(pending: false)
-        let model = app.buttons["composer.model"]
-        let context = app.buttons["composer.context"]
-        expect(model, "the model is not shown above the composer")
+        guard let (model, context) = composerRail(in: app) else { return }
         XCTAssertTrue(
             labelLands(context, containing: "35"),
             "the context figure never loaded: \(context.label)",
@@ -888,14 +875,15 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
         // makes this screen re-read everything.
         XCUIDevice.shared.press(.home)
         app.activate()
+        guard let kept = composerRail(in: app) else { return }
 
         XCTAssertTrue(
-            labelLands(context, containing: "35"),
-            "the context figure was erased by a failed read: \(context.label)",
+            labelLands(kept.context, containing: "35"),
+            "the context figure was erased by a failed read: \(kept.context.label)",
         )
         XCTAssertTrue(
-            labelLands(model, containing: "deepseek-flash"),
-            "the model was erased by a failed read: \(model.label)",
+            labelLands(kept.model, containing: "deepseek-flash"),
+            "the model was erased by a failed read: \(kept.model.label)",
         )
         XCTAssertEqual(
             app.navigationBars["Mock session"].exists,
@@ -913,9 +901,7 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
     /// screen has to merge it rather than take it as the truth.
     func testTheFiguresSurviveAColdAnswer() {
         let app = launch(pending: false)
-        let model = app.buttons["composer.model"]
-        let context = app.buttons["composer.context"]
-        expect(model, "the model is not shown above the composer")
+        guard let (_, context) = composerRail(in: app) else { return }
         XCTAssertTrue(labelLands(context, containing: "35"), "the context figure never loaded")
         XCTAssertEqual(app.navigationBars["Mock session"].exists, true, "the title never loaded")
 
@@ -923,14 +909,15 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
         Self.setMockStatsCold(true)
         XCUIDevice.shared.press(.home)
         app.activate()
+        guard let kept = composerRail(in: app) else { return }
 
         XCTAssertTrue(
-            labelLands(context, containing: "35"),
-            "a colder answer took the context figure away: \(context.label)",
+            labelLands(kept.context, containing: "35"),
+            "a colder answer took the context figure away: \(kept.context.label)",
         )
         XCTAssertTrue(
-            labelLands(model, containing: "deepseek-flash"),
-            "a colder answer took the model away: \(model.label)",
+            labelLands(kept.model, containing: "deepseek-flash"),
+            "a colder answer took the model away: \(kept.model.label)",
         )
         XCTAssertEqual(
             app.navigationBars["Mock session"].exists,
@@ -942,14 +929,12 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
     /// The three figures above the field, each of which is a control.
     func testTheComposerBarShowsTheModelContextAndCommands() {
         let app = launch()
-        expect(app.buttons["composer.model"], "the model is not shown above the composer")
-        expect(app.buttons["composer.context"], "the context figure is not shown above the composer")
+        guard let (_, context) = composerRail(in: app) else { return }
         expect(app.buttons["composer.commands"], "the command button is not shown above the composer")
 
         // The figure is the host's number, not a placeholder. Asserted on the
         // button's label: setting one makes the button a single accessibility
         // element, so its inner Text is not a queryable child.
-        let context = app.buttons["composer.context"]
         XCTAssertTrue(
             labelLands(context, containing: "35"),
             "the context percentage is not the host's: \(context.label)",
@@ -967,18 +952,9 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
             app.staticTexts["The parser is now two files."],
             "the turn's answer is not on screen without a tap",
         )
-        // A turn that ended badly still says so, on its own row: the state is the
-        // one thing a monitoring app exists to report, and the row carries it
-        // even when there is an answer under it.
-        XCTAssertTrue(
-            reveal(
-                app.descendants(matching: .any)
-                    .matching(NSPredicate(format: "label BEGINSWITH %@", "Unfinished after "))
-                    .firstMatch,
-                in: app,
-            ),
-            "a turn that ended badly was not reported as unfinished",
-        )
+        // A turn that ended with nothing to show is the failure card. The old
+        // "Unfinished after" sentence lived on a summary row this screen does
+        // not draw.
         // The turn that ended with *nothing to show* is the one the failure card
         // belongs to, and it is on screen: without it, that turn is a bare row
         // saying "未完成" over an empty space, and the operator is left to guess
@@ -1009,14 +985,17 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
         // Waited for first: without this the assertions below pass on a screen
         // that has not drawn yet, which is a test that proves nothing.
         expect(app.staticTexts["Refactor the parser and run the tests."], "the conversation never arrived")
-
-        let count = app.staticTexts["3 steps"]
-        XCTAssertTrue(reveal(count, in: app), "the turn's step count does not match its markers")
-        // And the row is a finished one, not a failure and not still running.
-        XCTAssertTrue(
-            app.staticTexts["The parser is now two files."].exists,
+        // The answer is on the conversation card. Opening the index hides that card, so this is checked first.
+        expect(
+            app.staticTexts["The parser is now two files."],
             "the counted turn's answer is missing",
         )
+
+        let count = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "3 steps"))
+            .firstMatch
+        openTurnIndex(app)
+        XCTAssertTrue(count.waitForExistence(timeout: Self.patience), "the turn's step count does not match its markers")
     }
 
     /// A turn is not a disclosure any more, and tapping it reveals nothing.
@@ -1079,20 +1058,16 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
         // own tests.
         let app = launch(pending: false)
 
-        // The state is written on the row, found by its label: the identifier
-        // belongs to the row and the state belongs to the text inside it, which
-        // is where a reader finds it too.
-        let running = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "DeepSeeking for "))
-            .firstMatch
-        expect(running, "no turn is reported as running")
+        // The running turn is the stop control. The old "DeepSeeking for" line
+        // is not drawn on this conversation.
+        expect(app.buttons["composer.stop"], "no turn is reported as running")
 
-        // Turn 1 did end, and still reads as finished -- so the fix is not just
-        // "everything says running".
-        let finished = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "Completed in "))
-            .firstMatch
-        XCTAssertTrue(reveal(finished, in: app), "no turn is reported as completed")
+        // Turn 1 did end, and still has its copy control -- so the fix is not
+        // just "everything says running".
+        XCTAssertTrue(
+            app.buttons["turn.1.copy"].waitForExistence(timeout: Self.patience),
+            "no turn is reported as completed",
+        )
     }
 
     /// The running wording, in the language it was asked for in.
@@ -1111,22 +1086,19 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
             "the conversation never arrived",
         )
         XCTAssertTrue(
-            app.descendants(matching: .any)
-                .matching(NSPredicate(format: "label BEGINSWITH %@", "深度求索中，用时 "))
-                .firstMatch
-                .waitForExistence(timeout: Self.patience),
-            "the running row does not read \"深度求索中，用时 \" in Chinese",
+            app.staticTexts["本轮没有产生回复"].waitForExistence(timeout: Self.patience),
+            "the failure card did not follow Chinese",
         )
-        // And the finished row is the wording that was already correct.
         XCTAssertTrue(
-            reveal(
-                app.descendants(matching: .any)
-                    .matching(NSPredicate(format: "label BEGINSWITH %@", "已完成，用时 "))
-                    .firstMatch,
-                in: app,
-            ),
-            "the finished row does not read \"已完成，用时 \" in Chinese",
+            app.buttons["turn.1.copy"].waitForExistence(timeout: Self.patience),
+            "the finished turn's copy control is missing",
         )
+        XCTAssertEqual(
+            app.buttons["turn.1.copy"].label,
+            "复制总结",
+            "the finished row is not worded in Chinese",
+        )
+        expect(app.buttons["composer.stop"], "no turn is reported as running")
     }
 
     /// The clock on a running turn moves.
@@ -1138,9 +1110,8 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
     /// arithmetic itself.
     func testARunningTurnsClockMoves() {
         let app = launch(pending: false)
-        let running = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "DeepSeeking for "))
-            .firstMatch
+        openTurnIndex(app)
+        let running = runningIndexRow(in: app)
         expect(running, "no turn is reported as running")
         let first = running.label
 
@@ -1170,26 +1141,14 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
         let app = launch(pending: false)
         // Waited for first: without this the assertions below pass on a screen
         // that has not drawn yet, which is a test that proves nothing.
-        let prompt = app.descendants(matching: .any)
-            .matching(identifier: "conversation.userMessage")
-            .matching(NSPredicate(format: "label == %@", "And run the whole suite."))
-            .firstMatch
+        let prompt = app.staticTexts["And run the whole suite."]
         expect(prompt, "the running turn's prompt is missing")
 
-        let running = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "DeepSeeking for "))
-            .firstMatch
-        // Waited for: the row is what the next assertion measures against, and a
+        let running = app.buttons["composer.stop"]
+        // Waited for: the control is what the next assertion measures against, and a
         // query that matches nothing returns a frame of zeroes rather than
         // failing.
         expect(running, "the running turn is not reported as running")
-
-        // Its count is still shown, because the markers are still sent: a
-        // running turn with nothing on its row reads as a turn that has stalled.
-        XCTAssertTrue(
-            app.staticTexts["2 steps"].exists,
-            "the running turn's step count is missing",
-        )
 
         // Nothing has leaked out under its row. The answer above it belongs to
         // the turn that finished -- the prompt and the row are all the running

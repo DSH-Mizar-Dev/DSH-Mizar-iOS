@@ -69,7 +69,11 @@ final class AccountUITests: XCTestCase {
 
         let plan = element("settings.account.plan", in: app)
         expect(plan, "the account row does not show a plan")
-        XCTAssertEqual(plan.label, "Free account", "a signed-out account row claims a paid plan")
+        XCTAssertEqual(
+            plan.label,
+            "Free account · Paired with Mock Mac (fixture)",
+            "a signed-out account row claims a paid plan",
+        )
     }
 
     /// The invite-code screen lives on the account screen, not in About.

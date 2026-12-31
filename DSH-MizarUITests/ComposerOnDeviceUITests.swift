@@ -223,7 +223,7 @@ final class ComposerOnDeviceUITests: AppFlowTestBase {
         let field = app.textViews["composer.field"]
         expect(field, "the composer is missing")
         field.tap()
-        let placeholder = "Tap to type, or hold to talk."
+        let placeholder = "Type or hold to speak"
         if let value = field.value as? String, !value.isEmpty, value != placeholder {
             // Delete, not select-all: the field is a `UITextView`, and a
             // command-key shortcut is not guaranteed to reach it as a selection

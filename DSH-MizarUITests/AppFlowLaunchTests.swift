@@ -297,10 +297,10 @@ final class AppFlowLaunchTests: AppFlowTestBase {
 
     private func openSettledSidebar(_ app: XCUIApplication) {
         openSidebar(app)
-        let marker = app.buttons["sessions.new"]
         let leftEdge = app.frame.minX
         let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            marker.exists && marker.isHittable && marker.frame.minX >= leftEdge
+            guard let marker = UIHit.button("sessions.new", in: app) else { return false }
+            return marker.frame.minX >= leftEdge
         }, object: nil)
         XCTAssertEqual(
             XCTWaiter().wait(for: [settled], timeout: Self.patience),

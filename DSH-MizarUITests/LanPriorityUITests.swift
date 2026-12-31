@@ -369,8 +369,7 @@ final class LanPriorityUITests: XCTestCase {
     ///
     /// - Parameter app: the running app.
     private func openSidebar(_ app: XCUIApplication) {
-        let marker = app.buttons["sessions.new"]
-        if marker.exists, marker.isHittable { return }
+        if UIHit.sidebarIsInFront(app) { return }
         // A first pairing can still be showing the history sheet. That sheet
         // is modal, so the shell toggle is not in the tree until it is put away.
         let syncPanel = app.descendants(matching: .any)["sync.panel"]
@@ -386,22 +385,20 @@ final class LanPriorityUITests: XCTestCase {
             XCTFail("there is no way to open the sidebar (buttons: \(names))")
         }
         toggle.tap()
-        let shown = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND hittable == true"),
-            object: marker,
-        )
-        XCTAssertEqual(XCTWaiter().wait(for: [shown], timeout: Self.patience), .completed, "the sidebar did not open")
+        XCTAssertTrue(UIHit.waitForSidebar(app, timeout: Self.patience), "the sidebar did not open")
     }
 
     /// Open the settings window from the foot of the sidebar.
     /// - Parameter app: the running app.
     private func openSettings(_ app: XCUIApplication) {
         openSidebar(app)
-        let gear = app.buttons["sidebar.settings"]
-        expect(gear, "there is no way to the settings")
+        guard let gear = UIHit.waitForButton("sidebar.settings", in: app, timeout: Self.patience) else {
+            XCTFail("there is no way to the settings")
+            return
+        }
         gear.tap()
-        if app.buttons["sidebar.settings.open"].waitForExistence(timeout: 2) {
-            app.buttons["sidebar.settings.open"].tap()
+        if let open = UIHit.waitForButton("sidebar.settings.open", in: app, timeout: 2) {
+            open.tap()
         }
         expect(app.buttons["settings.done"], "the settings window did not open")
     }

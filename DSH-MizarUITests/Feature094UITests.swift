@@ -88,7 +88,9 @@ final class Feature094UITests: XCTestCase {
         let readOnly = app.buttons["permission.row.read-only"]
         expect(readOnly, "the presets are missing")
         XCTAssertFalse(readOnly.isEnabled, "an old computer still accepts a permission change")
-        readOnly.tap()
+        if readOnly.isHittable {
+            readOnly.tap()
+        }
         XCTAssertTrue(
             readOnly.waitForExistence(timeout: 2),
             "the permission window closed over a choice the computer cannot apply",
@@ -409,8 +411,8 @@ final class Feature094UITests: XCTestCase {
     /// - Parameter app: the running app.
     private func openSessionIfNeeded(_ app: XCUIApplication) {
         if app.textViews["composer.field"].waitForExistence(timeout: 5) { return }
-        if !app.buttons["sessions.new"].exists {
-            app.buttons["shell.sidebarToggle"].tap()
+        if !UIHit.sidebarIsInFront(app) {
+            app.buttons["shell.sidebarToggle"].firstMatch.tap()
         }
         let workspace = app.buttons["workspace./Users/you/projects/demo"]
         if workspace.waitForExistence(timeout: 5), workspace.exists {
@@ -431,16 +433,11 @@ final class Feature094UITests: XCTestCase {
     ///
     /// - Parameter app: the running app.
     private func openSidebar(_ app: XCUIApplication) {
-        let marker = app.buttons["sessions.new"]
-        if marker.exists, marker.isHittable { return }
-        let toggle = app.buttons["shell.sidebarToggle"]
+        if UIHit.sidebarIsInFront(app) { return }
+        let toggle = app.buttons["shell.sidebarToggle"].firstMatch
         expect(toggle, "there is no way to open the sidebar")
         toggle.tap()
-        let shown = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND hittable == true"),
-            object: marker,
-        )
-        XCTAssertEqual(XCTWaiter().wait(for: [shown], timeout: Self.patience), .completed, "the sidebar did not open")
+        XCTAssertTrue(UIHit.waitForSidebar(app, timeout: Self.patience), "the sidebar did not open")
     }
 
     // MARK: - The session list
@@ -589,9 +586,7 @@ final class Feature094UITests: XCTestCase {
     /// Wait until the conversation has drawn a running turn.
     /// - Parameter app: the running app.
     private func expectRunningRow(_ app: XCUIApplication) {
-        let running = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "DeepSeeking for "))
-            .firstMatch
+        let running = app.buttons["composer.stop"]
         expect(running, "the conversation has no running turn to watch")
     }
 
