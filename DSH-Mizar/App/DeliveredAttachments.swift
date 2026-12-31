@@ -42,6 +42,9 @@ struct DeliveredAttachment: Codable, Sendable, Equatable, Identifiable {
 enum DeliveredAttachments {
     /// The defaults key the whole map lives under.
     private static let key = "mizar.deliveredAttachments"
+    /// Serializes the read-modify-write of the whole map; parallel callers
+    /// (previews, tests, background staging) must not lose each other's rows.
+    private static let lock = NSLock()
     /// How many prompts are remembered. A conversation is read newest first and
     /// a note about a prompt from a year ago is not worth the storage.
     private static let limit = 200
@@ -55,6 +58,8 @@ enum DeliveredAttachments {
         guard !attachments.isEmpty else { return }
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return }
+        lock.lock()
+        defer { lock.unlock() }
         var map = stored()
         map[prompt] = attachments
         // Newest last, and only the newest are kept.
@@ -69,7 +74,9 @@ enum DeliveredAttachments {
     /// - Parameter text: the prompt's words.
     /// - Returns: the attachments, or an empty list.
     static func attachments(for text: String) -> [DeliveredAttachment] {
-        stored()[text.trimmingCharacters(in: .whitespacesAndNewlines)] ?? []
+        lock.lock()
+        defer { lock.unlock() }
+        return stored()[text.trimmingCharacters(in: .whitespacesAndNewlines)] ?? []
     }
 
     private static func stored() -> [String: [DeliveredAttachment]] {
