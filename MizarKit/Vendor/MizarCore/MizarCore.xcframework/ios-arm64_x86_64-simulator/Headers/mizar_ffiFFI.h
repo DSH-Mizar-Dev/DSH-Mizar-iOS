@@ -417,6 +417,26 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_poll(void*_Nonnull ptr, uint64_
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_push_register_json(void*_Nonnull ptr, RustBuffer fields, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RECONNECT_ATTEMPTS
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RECONNECT_ATTEMPTS
+uint32_t uniffi_mizar_ffi_fn_method_corehandle_reconnect_attempts(void*_Nonnull ptr, uint32_t route_count, int8_t patient, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RECONNECT_IS_DIRECT
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RECONNECT_IS_DIRECT
+int8_t uniffi_mizar_ffi_fn_method_corehandle_reconnect_is_direct(void*_Nonnull ptr, RustBuffer endpoint, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RECONNECT_IS_RELAY
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RECONNECT_IS_RELAY
+int8_t uniffi_mizar_ffi_fn_method_corehandle_reconnect_is_relay(void*_Nonnull ptr, RustBuffer endpoint, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RECONNECT_ROUTES
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RECONNECT_ROUTES
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_reconnect_routes(void*_Nonnull ptr, RustBuffer endpoints, RustBuffer active, int8_t trying_every_route, int8_t preferring_relay, int8_t allowing_local_network, int8_t allowing_direct_path, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RECORDED
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_RECORDED
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_recorded(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -430,6 +450,16 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_relay_set_json(void*_Nonnull pt
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_REPORT_PRESENCE
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_REPORT_PRESENCE
 RustBuffer uniffi_mizar_ffi_fn_method_corehandle_report_presence(void*_Nonnull ptr, int8_t foreground, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_ROUTE_ALLOWED
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_ROUTE_ALLOWED
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_route_allowed(void*_Nonnull ptr, RustBuffer endpoints, int8_t local_network_first, int8_t direct_connection, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_ROUTE_ALLOWS
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_ROUTE_ALLOWS
+int8_t uniffi_mizar_ffi_fn_method_corehandle_route_allows(void*_Nonnull ptr, RustBuffer endpoint, int8_t local_network_first, int8_t direct_connection, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_SEND_ATTACHMENTS
@@ -1199,6 +1229,30 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_push_register_json(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_RECONNECT_ATTEMPTS
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_RECONNECT_ATTEMPTS
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_reconnect_attempts(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_RECONNECT_IS_DIRECT
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_RECONNECT_IS_DIRECT
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_reconnect_is_direct(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_RECONNECT_IS_RELAY
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_RECONNECT_IS_RELAY
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_reconnect_is_relay(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_RECONNECT_ROUTES
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_RECONNECT_ROUTES
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_reconnect_routes(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_RECORDED
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_RECORDED
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_recorded(void
@@ -1214,6 +1268,18 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_relay_set_json(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_REPORT_PRESENCE
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_REPORT_PRESENCE
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_report_presence(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_ROUTE_ALLOWED
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_ROUTE_ALLOWED
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_route_allowed(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_ROUTE_ALLOWS
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_ROUTE_ALLOWS
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_route_allows(void
     
 );
 #endif

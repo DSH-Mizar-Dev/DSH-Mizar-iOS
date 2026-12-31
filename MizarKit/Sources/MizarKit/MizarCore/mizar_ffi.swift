@@ -710,6 +710,26 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func pushRegisterJson(fields: PushRegister)  -> String
     
     /**
+     * Attempts one reconnect call gets.
+     */
+    func reconnectAttempts(routeCount: UInt32, patient: Bool)  -> UInt32
+    
+    /**
+     * Whether a route goes straight at the computer.
+     */
+    func reconnectIsDirect(endpoint: RouteEndpoint)  -> Bool
+    
+    /**
+     * Whether a route goes through the relay.
+     */
+    func reconnectIsRelay(endpoint: RouteEndpoint)  -> Bool
+    
+    /**
+     * Distinct routes in reconnect order.
+     */
+    func reconnectRoutes(endpoints: [RouteEndpoint], active: RouteEndpoint?, tryingEveryRoute: Bool, preferringRelay: Bool, allowingLocalNetwork: Bool, allowingDirectPath: Bool)  -> [RouteEndpoint]
+    
+    /**
      * Commands accepted so far, in order. Empty sends are absent.
      */
     func recorded()  -> [String]
@@ -723,6 +743,16 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Queue `push.presence`. The shell reports whether it is on screen.
      */
     func reportPresence(foreground: Bool) throws  -> String
+    
+    /**
+     * Allowed routes, keeping the caller's order.
+     */
+    func routeAllowed(endpoints: [RouteEndpoint], localNetworkFirst: Bool, directConnection: Bool)  -> [RouteEndpoint]
+    
+    /**
+     * Whether one route is allowed by the transport switches.
+     */
+    func routeAllows(endpoint: RouteEndpoint, localNetworkFirst: Bool, directConnection: Bool)  -> Bool
     
     /**
      * Queue `session.prompt` that names already-uploaded attachments.
@@ -1307,6 +1337,56 @@ open func pushRegisterJson(fields: PushRegister) -> String  {
 }
     
     /**
+     * Attempts one reconnect call gets.
+     */
+open func reconnectAttempts(routeCount: UInt32, patient: Bool) -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_reconnect_attempts(self.uniffiClonePointer(),
+        FfiConverterUInt32.lower(routeCount),
+        FfiConverterBool.lower(patient),$0
+    )
+})
+}
+    
+    /**
+     * Whether a route goes straight at the computer.
+     */
+open func reconnectIsDirect(endpoint: RouteEndpoint) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_reconnect_is_direct(self.uniffiClonePointer(),
+        FfiConverterTypeRouteEndpoint_lower(endpoint),$0
+    )
+})
+}
+    
+    /**
+     * Whether a route goes through the relay.
+     */
+open func reconnectIsRelay(endpoint: RouteEndpoint) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_reconnect_is_relay(self.uniffiClonePointer(),
+        FfiConverterTypeRouteEndpoint_lower(endpoint),$0
+    )
+})
+}
+    
+    /**
+     * Distinct routes in reconnect order.
+     */
+open func reconnectRoutes(endpoints: [RouteEndpoint], active: RouteEndpoint?, tryingEveryRoute: Bool, preferringRelay: Bool, allowingLocalNetwork: Bool, allowingDirectPath: Bool) -> [RouteEndpoint]  {
+    return try!  FfiConverterSequenceTypeRouteEndpoint.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_reconnect_routes(self.uniffiClonePointer(),
+        FfiConverterSequenceTypeRouteEndpoint.lower(endpoints),
+        FfiConverterOptionTypeRouteEndpoint.lower(active),
+        FfiConverterBool.lower(tryingEveryRoute),
+        FfiConverterBool.lower(preferringRelay),
+        FfiConverterBool.lower(allowingLocalNetwork),
+        FfiConverterBool.lower(allowingDirectPath),$0
+    )
+})
+}
+    
+    /**
      * Commands accepted so far, in order. Empty sends are absent.
      */
 open func recorded() -> [String]  {
@@ -1334,6 +1414,32 @@ open func reportPresence(foreground: Bool)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
     uniffi_mizar_ffi_fn_method_corehandle_report_presence(self.uniffiClonePointer(),
         FfiConverterBool.lower(foreground),$0
+    )
+})
+}
+    
+    /**
+     * Allowed routes, keeping the caller's order.
+     */
+open func routeAllowed(endpoints: [RouteEndpoint], localNetworkFirst: Bool, directConnection: Bool) -> [RouteEndpoint]  {
+    return try!  FfiConverterSequenceTypeRouteEndpoint.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_route_allowed(self.uniffiClonePointer(),
+        FfiConverterSequenceTypeRouteEndpoint.lower(endpoints),
+        FfiConverterBool.lower(localNetworkFirst),
+        FfiConverterBool.lower(directConnection),$0
+    )
+})
+}
+    
+    /**
+     * Whether one route is allowed by the transport switches.
+     */
+open func routeAllows(endpoint: RouteEndpoint, localNetworkFirst: Bool, directConnection: Bool) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_route_allows(self.uniffiClonePointer(),
+        FfiConverterTypeRouteEndpoint_lower(endpoint),
+        FfiConverterBool.lower(localNetworkFirst),
+        FfiConverterBool.lower(directConnection),$0
     )
 })
 }
@@ -4415,6 +4521,117 @@ extension PollDecision: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
+ * One way to reach a paired computer.
+ */
+
+public enum RouteEndpoint {
+    
+    /**
+     * Straight to `host:port`.
+     */
+    case direct(
+        /**
+         * Host and port.
+         */authority: String
+    )
+    /**
+     * A punched connection negotiated through the relay's room.
+     */
+    case p2p(
+        /**
+         * Signaling room base URL.
+         */relayBaseUrl: String, 
+        /**
+         * Far endpoint key.
+         */endpointId: String
+    )
+    /**
+     * Through a reverse tunnel.
+     */
+    case relay(
+        /**
+         * Relay base URL.
+         */baseUrl: String
+    )
+}
+
+
+#if compiler(>=6)
+extension RouteEndpoint: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRouteEndpoint: FfiConverterRustBuffer {
+    typealias SwiftType = RouteEndpoint
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RouteEndpoint {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .direct(authority: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .p2p(relayBaseUrl: try FfiConverterString.read(from: &buf), endpointId: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .relay(baseUrl: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: RouteEndpoint, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .direct(authority):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(authority, into: &buf)
+            
+        
+        case let .p2p(relayBaseUrl,endpointId):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(relayBaseUrl, into: &buf)
+            FfiConverterString.write(endpointId, into: &buf)
+            
+        
+        case let .relay(baseUrl):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(baseUrl, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRouteEndpoint_lift(_ buf: RustBuffer) throws -> RouteEndpoint {
+    return try FfiConverterTypeRouteEndpoint.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRouteEndpoint_lower(_ value: RouteEndpoint) -> RustBuffer {
+    return FfiConverterTypeRouteEndpoint.lower(value)
+}
+
+
+extension RouteEndpoint: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
  * What the shell receives.
  */
 
@@ -4789,6 +5006,30 @@ fileprivate struct FfiConverterOptionTypeNarrativeTurnRef: FfiConverterRustBuffe
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeRouteEndpoint: FfiConverterRustBuffer {
+    typealias SwiftType = RouteEndpoint?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeRouteEndpoint.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeRouteEndpoint.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceInt64: FfiConverterRustBuffer {
     typealias SwiftType = [Int64]
 
@@ -4964,6 +5205,31 @@ fileprivate struct FfiConverterSequenceTypeSkillKnown: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeRouteEndpoint: FfiConverterRustBuffer {
+    typealias SwiftType = [RouteEndpoint]
+
+    public static func write(_ value: [RouteEndpoint], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeRouteEndpoint.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [RouteEndpoint] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [RouteEndpoint]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeRouteEndpoint.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeShellEvent: FfiConverterRustBuffer {
     typealias SwiftType = [ShellEvent]
 
@@ -5091,6 +5357,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_push_register_json() != 54084) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_reconnect_attempts() != 38946) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_reconnect_is_direct() != 58602) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_reconnect_is_relay() != 33816) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_reconnect_routes() != 28120) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_recorded() != 47573) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5098,6 +5376,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_report_presence() != 44460) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_route_allowed() != 1766) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_route_allows() != 53859) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_send_attachments() != 12297) {
