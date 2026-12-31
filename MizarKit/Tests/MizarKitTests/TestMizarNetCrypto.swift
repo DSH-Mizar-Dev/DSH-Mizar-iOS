@@ -11,6 +11,7 @@
 
 import Foundation
 import Security
+@testable import MizarKit
 
 enum MizarNetCrypto {
     private static let core = CoreHandle()

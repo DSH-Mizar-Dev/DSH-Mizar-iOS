@@ -183,11 +183,7 @@ public struct PairingClient: Sendable {
 
         let (data, response) = try await makeTransport(.direct(authority: authority)).data(for: request)
         guard response.statusCode == 200 else {
-            throw MizarError(
-                code: "HELLO_FAILED",
-                message: describeStatus(response.statusCode),
-                retryable: response.statusCode >= 500,
-            )
+            throw MizarError(info: CoreHandle().pairingHelloFailure(status: Int64(response.statusCode)))
         }
         return try decode(data, as: HelloResponse.self)
     }
@@ -213,10 +209,7 @@ public struct PairingClient: Sendable {
     ) async throws -> PairingOutcome {
         let routes = PairingRoutes.plan(for: target)
         guard !routes.isEmpty else {
-            throw MizarError(
-                code: "BAD_AUTHORITY",
-                message: "the scan carries no address this app can dial",
-            )
+            throw MizarError(info: CoreHandle().pairingPlanEmptyError())
         }
 
         var attempts: [PairingFailure.Attempt] = []
@@ -243,17 +236,18 @@ public struct PairingClient: Sendable {
                 )
                 return PairingOutcome(host: stored, route: route)
             } catch let failure as RouteAttemptFailure {
+                let answered: Bool
+                let error: any Error
                 switch failure {
-                case .unanswered(let error):
-                    // Nothing on this route answered. This is the case the
-                    // fallback exists for: the phone is off the LAN the direct
-                    // route names, and the relay in the same QR may still work.
-                    attempts.append(PairingFailure.Attempt(route: route, error: error))
-                case .answered(let error):
-                    // The host answered, and its answer is the pairing's answer.
-                    // An expired code is not a network problem; retrying it
-                    // through the other route would only ask twice.
-                    attempts.append(PairingFailure.Attempt(route: route, error: error))
+                case .unanswered(let underlying):
+                    answered = false
+                    error = underlying
+                case .answered(let underlying):
+                    answered = true
+                    error = underlying
+                }
+                attempts.append(PairingFailure.Attempt(route: route, error: error))
+                if !CoreHandle().pairingShouldFallThrough(hostAnswered: answered) {
                     throw PairingFailure(attempts: attempts, finalError: error)
                 }
             }
@@ -265,7 +259,7 @@ public struct PairingClient: Sendable {
         throw PairingFailure(
             attempts: attempts,
             finalError: attempts.last?.error
-                ?? MizarError(code: "UNREACHABLE", message: "no route reached the host"),
+                ?? MizarError(info: CoreHandle().pairingUnreachableError()),
         )
     }
 
@@ -290,17 +284,13 @@ public struct PairingClient: Sendable {
         deviceModel: String,
         baseURL: String? = nil,
     ) async throws -> PairedHost {
-        let route: PairingRoute
-        if let authority, !authority.isEmpty {
-            route = .direct(authority: authority)
-        } else if let baseURL, !baseURL.isEmpty {
-            route = .relay(baseURL: baseURL)
-        } else {
-            throw MizarError(
-                code: "BAD_AUTHORITY",
-                message: "\"\(authority ?? baseURL ?? "")\" is not an address this app can dial",
-            )
+        guard let info = CoreHandle().pairingSingleRoute(authority: authority, baseUrl: baseURL) else {
+            throw MizarError(info: CoreHandle().pairingSingleRouteError(
+                authority: authority,
+                baseUrl: baseURL,
+            ))
         }
+        let route = PairingRoute(info: info)
 
         do {
             return try await pair(
@@ -426,10 +416,10 @@ public struct PairingClient: Sendable {
         if let baseURL, !baseURL.isEmpty, let url = PairingURI.relayHTTPURL(baseURL: baseURL, path: path) {
             return url
         }
-        throw MizarError(
-            code: "BAD_AUTHORITY",
-            message: "\"\(authority ?? baseURL ?? "")\" is not an address this app can dial",
-        )
+        throw MizarError(info: CoreHandle().pairingSingleRouteError(
+            authority: authority,
+            baseUrl: baseURL,
+        ))
     }
 
     private func decode<T: Decodable>(_ data: Data, as type: T.Type) throws -> T {
@@ -449,46 +439,13 @@ public struct PairingClient: Sendable {
     /// advice — a wrong code means retype it, an expired or already-used one
     /// means ask the host for a fresh one, and being rate limited means wait.
     private func pairFailure(status: Int, body: Data) -> MizarError {
-        let reported = (try? JSONDecoder().decode([String: String].self, from: body))?["error"]
-        let code = reported ?? "PAIRING_FAILED"
-
-        let message: String
-        switch code {
-        case "PAIRING_CODE_INVALID":
-            message = "That pairing code is not right. Check the code shown on the host."
-        case "PAIRING_CODE_EXPIRED":
-            message = "That pairing code has expired. Generate a new one on the host."
-        case "PAIRING_CODE_UNKNOWN":
-            // The host also answers this for a code that was already used —
-            // deliberately, so the endpoint is not an oracle — which is why the
-            // wording covers both.
-            message = "That pairing code is no longer valid. Generate a new one on the host."
-        case "RATE_LIMITED":
-            message = "Too many attempts. Wait a moment and try again."
-        case "MALFORMED_FRAME":
-            message = "The host could not read the request. Check that the app is up to date."
-        default:
-            message = describeStatus(status)
-        }
-
-        return MizarError(
-            code: code,
-            message: message,
-            // A rate limit is worth retrying; a wrong code is not.
-            retryable: code == "RATE_LIMITED" || status >= 500,
-        )
+        MizarError(info: CoreHandle().pairingFailure(
+            status: Int64(status),
+            body: String(decoding: body, as: UTF8.self),
+        ))
     }
 
     private func describeStatus(_ status: Int) -> String {
-        switch status {
-        case 401: "The host refused the request."
-        case 403: "The host refused the request because it did not come from a trusted address."
-        case 404: "Nothing is listening at that address."
-        case 405: "The host does not accept that request."
-        case 410: "That pairing code is no longer valid. Generate a new one on the host."
-        case 413: "The request was too large."
-        case 429: "Too many attempts. Wait a moment and try again."
-        default: "The host answered with status \(status)."
-        }
+        CoreHandle().pairingDescribeStatus(status: Int64(status))
     }
 }

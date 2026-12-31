@@ -67,7 +67,8 @@ public enum AccountPlan: String, Codable, Sendable, CaseIterable {
 
     public init(from decoder: any Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
-        self = AccountPlan(rawValue: raw) ?? .free
+        let wire = CoreHandle().accountPlanWire(raw: raw)
+        self = AccountPlan(rawValue: wire) ?? .free
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -87,7 +88,8 @@ public enum AccountAvatarKind: String, Codable, Sendable, CaseIterable {
 
     public init(from decoder: any Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
-        self = AccountAvatarKind(rawValue: raw) ?? .generated
+        let wire = CoreHandle().accountAvatarKindWire(raw: raw)
+        self = AccountAvatarKind(rawValue: wire) ?? .generated
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -324,11 +326,13 @@ public struct AccountUser: Codable, Sendable, Equatable, Identifiable {
     public var isPaid: Bool { plan == .paid }
 
     /// Whether an App Store subscription is one of the sources.
-    public var paidViaAppStore: Bool { paidSources.contains("appstore") }
+    public var paidViaAppStore: Bool {
+        CoreHandle().accountPaidViaAppStore(paidSources: paidSources)
+    }
 
     /// Whether an invite or an admin grant is one of the sources.
     public var paidViaInvite: Bool {
-        paidSources.contains("invite") || paidSources.contains("admin")
+        CoreHandle().accountPaidViaInvite(paidSources: paidSources)
     }
 
     /// Whether the App Store subscription is revoked.
@@ -341,9 +345,10 @@ public struct AccountUser: Codable, Sendable, Equatable, Identifiable {
     /// admin UI and every other client show, so disagreeing with them would make
     /// one account look like two.
     public var displayInitials: String {
-        let trimmed = avatar.initials.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty { return trimmed }
-        return String(username.prefix(1)).uppercased()
+        CoreHandle().accountDisplayInitials(
+            avatarInitials: avatar.initials,
+            username: username,
+        )
     }
 
     /// The user id as a UUID, when the server sent a valid one.
@@ -352,7 +357,10 @@ public struct AccountUser: Codable, Sendable, Equatable, Identifiable {
     /// id has to fail before a purchase is attempted rather than at the payment
     /// sheet. The relay generates these with `crypto.randomUUID()`, so this is a
     /// sanity check, not a normal failure.
-    public var uuid: UUID? { UUID(uuidString: id) }
+    public var uuid: UUID? {
+        guard CoreHandle().accountUuidValid(id: id) else { return nil }
+        return UUID(uuidString: id)
+    }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -470,7 +478,9 @@ public struct AccountNotice: Codable, Sendable, Equatable {
     }
 
     /// Whether this is the device-limit notice.
-    public var isDeviceLimit: Bool { code == "DEVICE_LIMIT" }
+    public var isDeviceLimit: Bool {
+        CoreHandle().accountNoticeIsDeviceLimit(code: code)
+    }
 }
 
 /// What a successful register/login/apple call returns.
@@ -601,10 +611,7 @@ public struct AccountError: Error, Sendable, Equatable, LocalizedError {
     /// but is not allowed to act — and is included because no request can succeed
     /// until an administrator reverses it.
     public var requiresReauthentication: Bool {
-        status == 401
-            || code == AccountErrorCode.unauthenticated
-            || code == AccountErrorCode.sessionRevoked
-            || code == AccountErrorCode.accountDisabled
+        CoreHandle().accountRequiresReauthentication(code: code, status: Int64(status))
     }
 
     /// Whether retrying later is the right advice.
@@ -616,26 +623,24 @@ public struct AccountError: Error, Sendable, Equatable, LocalizedError {
     /// - Returns: the account error.
     public static func transport(_ error: any Error) -> AccountError {
         if let accountError = error as? AccountError { return accountError }
+        let cancelled: Bool
         if error is CancellationError {
-            return AccountError(
-                code: AccountErrorCode.network,
-                message: "The request was cancelled.",
-            )
+            cancelled = true
+        } else if let urlError = error as? URLError {
+            cancelled = urlError.code == .cancelled
+        } else {
+            cancelled = false
         }
-        if let urlError = error as? URLError {
-            // A cancellation is the app going away, not the network: retrying it
-            // is pointless and showing it is noise.
-            let retryable = urlError.code != .cancelled
-            return AccountError(
-                code: AccountErrorCode.network,
-                message: urlError.localizedDescription,
-                retryable: retryable,
-            )
-        }
-        return AccountError(
-            code: AccountErrorCode.network,
+        let info = CoreHandle().accountTransportError(
             message: error.localizedDescription,
-            retryable: true,
+            cancelled: cancelled,
+        )
+        return AccountError(
+            code: info.code,
+            status: Int(info.status),
+            message: info.message,
+            retryable: info.retryable,
+            contact: info.contact,
         )
     }
 }

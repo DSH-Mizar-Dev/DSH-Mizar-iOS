@@ -52,21 +52,12 @@ public struct AccountDesktop: Codable, Sendable, Equatable, Identifiable {
     /// This check deliberately precedes desktop-role checks. A mobile client
     /// that misreports `deviceKind` must not enter the desktop roster.
     public var isMobile: Bool {
-        ["ios", "android", "ipados"].contains(
-            platform.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-        )
+        CoreHandle().accountDesktopIsMobile(platform: platform)
     }
 
     /// Whether this row belongs in the desktop roster.
     public var isDesktopMember: Bool {
-        if isMobile { return false }
-        let kind = deviceKind?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-        if kind == "desktop" { return true }
-        return ["macos", "windows", "linux"].contains(
-            platform.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-        )
+        CoreHandle().accountDesktopIsMember(platform: platform, deviceKind: deviceKind)
     }
 
     public init(
