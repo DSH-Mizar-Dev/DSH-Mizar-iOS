@@ -596,6 +596,400 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 
 
 /**
+ * The shell's content-revision re-stage state machine.
+ */
+public protocol ContentRevisionSyncCoreProtocol: AnyObject, Sendable {
+    
+    /**
+     * Pop the next eligible job, mark it active, and return its key JSON or
+     * `null` when nothing is claimable.
+     */
+    func claimNext()  -> String?
+    
+    /**
+     * `AppModel.pageVerdict`: classify a page against the stored revision.
+     */
+    func classifyPage(pageRevision: String?, knownRevision: String?, baselineRevision: String?)  -> String
+    
+    /**
+     * Alias for [`Self::invalidate`].
+     */
+    func clear()  -> String
+    
+    /**
+     * The completion proof `{"revision":"...","sequence":int}` for one session
+     * while the caller confirms the directory is still current, or `null`.
+     */
+    func completion(sessionId: String, directoryValid: Bool)  -> String?
+    
+    /**
+     * The adopted directory identity as JSON, or `"null"`.
+     */
+    func directoryJson()  -> String
+    
+    /**
+     * Release one claimed job and apply its outcome (`proven`/`retry`/
+     * `discard`). Returns the finish result JSON.
+     */
+    func finish(jobJson: String, outcomeJson: String) throws  -> String
+    
+    /**
+     * Clear the drain gate after the TaskGroup drained. True asks the caller
+     * to start the drain again because an answer landed meanwhile.
+     */
+    func finishDrain()  -> Bool
+    
+    /**
+     * Drop all state including active leases and forget the directory while
+     * retaining the monotonic completion sequence. Returns the new snapshot.
+     */
+    func invalidate()  -> String
+    
+    /**
+     * `AppModel.literalRevision`: whitespace only decides emptiness.
+     */
+    func literalRevision(value: String?)  -> String?
+    
+    /**
+     * Classify a page against the stored revision. The request object carries
+     * optional `pageRevision`, `knownRevision` and `baselineRevision`; returns
+     * `{"verdict":"fresh"|"unknown"|"refused"}`.
+     */
+    func pageVerdict(requestJson: String) throws  -> String
+    
+    /**
+     * Adopt one catalog answer's directory identity and active rows.
+     *
+     * `directory_json` is the `SessionDirectoryIdentity` object;
+     * `active_rows_json` is an array of rows carrying `sessionId`, optional
+     * `origin` and optional `contentRevision`. Returns the schedule JSON:
+     * `directoryChanged`, `queued`, `pendingCount`, `activeCount`, `hasQueued`.
+     */
+    func schedule(directoryJson: String, activeRowsJson: String) throws  -> String
+    
+    /**
+     * Full deterministic state snapshot JSON.
+     */
+    func snapshot()  -> String
+    
+    /**
+     * The revision branch of `AppModel.sessionRebuildRowsMatchSource`.
+     */
+    func sourceRevisionsMatch(currentRevision: String?, capturedRevision: String?, currentUpdatedAt: Double, capturedUpdatedAt: Double)  -> Bool
+    
+    /**
+     * Claim the drain gate. True only when the caller should spawn the drain.
+     */
+    func startDrain()  -> Bool
+    
+    /**
+     * `AppModel.verifiedContentRevision`: trim only to decide emptiness.
+     */
+    func verifiedRevision(value: String?)  -> String?
+    
+}
+/**
+ * The shell's content-revision re-stage state machine.
+ */
+open class ContentRevisionSyncCore: ContentRevisionSyncCoreProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mizar_ffi_fn_clone_contentrevisionsynccore(self.pointer, $0) }
+    }
+    /**
+     * An empty state machine with no current directory.
+     */
+public convenience init() {
+    let pointer =
+        try! rustCall() {
+    uniffi_mizar_ffi_fn_constructor_contentrevisionsynccore_new($0
+    )
+}
+    self.init(unsafeFromRawPointer: pointer)
+}
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mizar_ffi_fn_free_contentrevisionsynccore(pointer, $0) }
+    }
+
+    
+
+    
+    /**
+     * Pop the next eligible job, mark it active, and return its key JSON or
+     * `null` when nothing is claimable.
+     */
+open func claimNext() -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_contentrevisionsynccore_claim_next(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * `AppModel.pageVerdict`: classify a page against the stored revision.
+     */
+open func classifyPage(pageRevision: String?, knownRevision: String?, baselineRevision: String?) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_contentrevisionsynccore_classify_page(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(pageRevision),
+        FfiConverterOptionString.lower(knownRevision),
+        FfiConverterOptionString.lower(baselineRevision),$0
+    )
+})
+}
+    
+    /**
+     * Alias for [`Self::invalidate`].
+     */
+open func clear() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_contentrevisionsynccore_clear(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * The completion proof `{"revision":"...","sequence":int}` for one session
+     * while the caller confirms the directory is still current, or `null`.
+     */
+open func completion(sessionId: String, directoryValid: Bool) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_contentrevisionsynccore_completion(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterBool.lower(directoryValid),$0
+    )
+})
+}
+    
+    /**
+     * The adopted directory identity as JSON, or `"null"`.
+     */
+open func directoryJson() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_contentrevisionsynccore_directory_json(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Release one claimed job and apply its outcome (`proven`/`retry`/
+     * `discard`). Returns the finish result JSON.
+     */
+open func finish(jobJson: String, outcomeJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_contentrevisionsynccore_finish(self.uniffiClonePointer(),
+        FfiConverterString.lower(jobJson),
+        FfiConverterString.lower(outcomeJson),$0
+    )
+})
+}
+    
+    /**
+     * Clear the drain gate after the TaskGroup drained. True asks the caller
+     * to start the drain again because an answer landed meanwhile.
+     */
+open func finishDrain() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_contentrevisionsynccore_finish_drain(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Drop all state including active leases and forget the directory while
+     * retaining the monotonic completion sequence. Returns the new snapshot.
+     */
+open func invalidate() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_contentrevisionsynccore_invalidate(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * `AppModel.literalRevision`: whitespace only decides emptiness.
+     */
+open func literalRevision(value: String?) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_contentrevisionsynccore_literal_revision(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(value),$0
+    )
+})
+}
+    
+    /**
+     * Classify a page against the stored revision. The request object carries
+     * optional `pageRevision`, `knownRevision` and `baselineRevision`; returns
+     * `{"verdict":"fresh"|"unknown"|"refused"}`.
+     */
+open func pageVerdict(requestJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_contentrevisionsynccore_page_verdict(self.uniffiClonePointer(),
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
+    
+    /**
+     * Adopt one catalog answer's directory identity and active rows.
+     *
+     * `directory_json` is the `SessionDirectoryIdentity` object;
+     * `active_rows_json` is an array of rows carrying `sessionId`, optional
+     * `origin` and optional `contentRevision`. Returns the schedule JSON:
+     * `directoryChanged`, `queued`, `pendingCount`, `activeCount`, `hasQueued`.
+     */
+open func schedule(directoryJson: String, activeRowsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_contentrevisionsynccore_schedule(self.uniffiClonePointer(),
+        FfiConverterString.lower(directoryJson),
+        FfiConverterString.lower(activeRowsJson),$0
+    )
+})
+}
+    
+    /**
+     * Full deterministic state snapshot JSON.
+     */
+open func snapshot() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_contentrevisionsynccore_snapshot(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * The revision branch of `AppModel.sessionRebuildRowsMatchSource`.
+     */
+open func sourceRevisionsMatch(currentRevision: String?, capturedRevision: String?, currentUpdatedAt: Double, capturedUpdatedAt: Double) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_contentrevisionsynccore_source_revisions_match(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(currentRevision),
+        FfiConverterOptionString.lower(capturedRevision),
+        FfiConverterDouble.lower(currentUpdatedAt),
+        FfiConverterDouble.lower(capturedUpdatedAt),$0
+    )
+})
+}
+    
+    /**
+     * Claim the drain gate. True only when the caller should spawn the drain.
+     */
+open func startDrain() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_contentrevisionsynccore_start_drain(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * `AppModel.verifiedContentRevision`: trim only to decide emptiness.
+     */
+open func verifiedRevision(value: String?) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_contentrevisionsynccore_verified_revision(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(value),$0
+    )
+})
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeContentRevisionSyncCore: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = ContentRevisionSyncCore
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> ContentRevisionSyncCore {
+        return ContentRevisionSyncCore(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: ContentRevisionSyncCore) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ContentRevisionSyncCore {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: ContentRevisionSyncCore, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeContentRevisionSyncCore_lift(_ pointer: UnsafeMutableRawPointer) throws -> ContentRevisionSyncCore {
+    return try FfiConverterTypeContentRevisionSyncCore.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeContentRevisionSyncCore_lower(_ value: ContentRevisionSyncCore) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeContentRevisionSyncCore.lower(value)
+}
+
+
+
+
+
+
+/**
  * The object the shell holds.
  */
 public protocol CoreHandleProtocol: AnyObject, Sendable {
@@ -5151,6 +5545,293 @@ public func FfiConverterTypeHostEnginePresenceCore_lower(_ value: HostEnginePres
 
 
 /**
+ * The link watchdog's state machine.
+ */
+public protocol LinkWatchdogCoreProtocol: AnyObject, Sendable {
+    
+    /**
+     * Log line for the shell to record when the budget is spent.
+     */
+    func dropLog()  -> String
+    
+    /**
+     * Probe period in milliseconds.
+     */
+    func intervalMs()  -> UInt64
+    
+    /**
+     * Whether a watchdog is currently running.
+     */
+    func isRunning()  -> Bool
+    
+    /**
+     * Consecutive unanswered probes on the current socket.
+     */
+    func missCount()  -> UInt32
+    
+    /**
+     * Misses needed before a local or remote route is dropped.
+     */
+    func missesNeeded(localRoute: Bool)  -> UInt32
+    
+    /**
+     * Record one probe issued for `still_current`.
+     */
+    func onProbe(stillCurrent: Bool, answered: Bool, localRoute: Bool)  -> WatchdogDecision
+    
+    /**
+     * Per-probe deadline in milliseconds.
+     */
+    func probeTimeoutMs()  -> UInt64
+    
+    /**
+     * Replace the watchdog for the current socket. Returns whether it started.
+     */
+    func start(appActive: Bool, hasConnection: Bool)  -> Bool
+    
+    /**
+     * Stop the watchdog and clear any partial miss sequence.
+     */
+    func stop() 
+    
+    /**
+     * Whether this tick should send a probe. A closed gate ends the loop.
+     */
+    func tickGate(appActive: Bool, reconnecting: Bool, hasConnection: Bool)  -> Bool
+    
+}
+/**
+ * The link watchdog's state machine.
+ */
+open class LinkWatchdogCore: LinkWatchdogCoreProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mizar_ffi_fn_clone_linkwatchdogcore(self.pointer, $0) }
+    }
+    /**
+     * A stopped watchdog with no partial miss sequence.
+     */
+public convenience init() {
+    let pointer =
+        try! rustCall() {
+    uniffi_mizar_ffi_fn_constructor_linkwatchdogcore_new($0
+    )
+}
+    self.init(unsafeFromRawPointer: pointer)
+}
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mizar_ffi_fn_free_linkwatchdogcore(pointer, $0) }
+    }
+
+    
+
+    
+    /**
+     * Log line for the shell to record when the budget is spent.
+     */
+open func dropLog() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_linkwatchdogcore_drop_log(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Probe period in milliseconds.
+     */
+open func intervalMs() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_linkwatchdogcore_interval_ms(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Whether a watchdog is currently running.
+     */
+open func isRunning() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_linkwatchdogcore_is_running(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Consecutive unanswered probes on the current socket.
+     */
+open func missCount() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_linkwatchdogcore_miss_count(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Misses needed before a local or remote route is dropped.
+     */
+open func missesNeeded(localRoute: Bool) -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_linkwatchdogcore_misses_needed(self.uniffiClonePointer(),
+        FfiConverterBool.lower(localRoute),$0
+    )
+})
+}
+    
+    /**
+     * Record one probe issued for `still_current`.
+     */
+open func onProbe(stillCurrent: Bool, answered: Bool, localRoute: Bool) -> WatchdogDecision  {
+    return try!  FfiConverterTypeWatchdogDecision_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_linkwatchdogcore_on_probe(self.uniffiClonePointer(),
+        FfiConverterBool.lower(stillCurrent),
+        FfiConverterBool.lower(answered),
+        FfiConverterBool.lower(localRoute),$0
+    )
+})
+}
+    
+    /**
+     * Per-probe deadline in milliseconds.
+     */
+open func probeTimeoutMs() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_linkwatchdogcore_probe_timeout_ms(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Replace the watchdog for the current socket. Returns whether it started.
+     */
+open func start(appActive: Bool, hasConnection: Bool) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_linkwatchdogcore_start(self.uniffiClonePointer(),
+        FfiConverterBool.lower(appActive),
+        FfiConverterBool.lower(hasConnection),$0
+    )
+})
+}
+    
+    /**
+     * Stop the watchdog and clear any partial miss sequence.
+     */
+open func stop()  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_linkwatchdogcore_stop(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * Whether this tick should send a probe. A closed gate ends the loop.
+     */
+open func tickGate(appActive: Bool, reconnecting: Bool, hasConnection: Bool) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_linkwatchdogcore_tick_gate(self.uniffiClonePointer(),
+        FfiConverterBool.lower(appActive),
+        FfiConverterBool.lower(reconnecting),
+        FfiConverterBool.lower(hasConnection),$0
+    )
+})
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLinkWatchdogCore: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = LinkWatchdogCore
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> LinkWatchdogCore {
+        return LinkWatchdogCore(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: LinkWatchdogCore) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LinkWatchdogCore {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: LinkWatchdogCore, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkWatchdogCore_lift(_ pointer: UnsafeMutableRawPointer) throws -> LinkWatchdogCore {
+    return try FfiConverterTypeLinkWatchdogCore.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkWatchdogCore_lower(_ value: LinkWatchdogCore) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeLinkWatchdogCore.lower(value)
+}
+
+
+
+
+
+
+/**
  * Opaque MizarNet endpoint identity; the seed stays inside the kernel.
  */
 public protocol MizarNetIdentityCoreProtocol: AnyObject, Sendable {
@@ -5349,6 +6030,438 @@ public func FfiConverterTypeMizarNetIdentityCore_lift(_ pointer: UnsafeMutableRa
 #endif
 public func FfiConverterTypeMizarNetIdentityCore_lower(_ value: MizarNetIdentityCore) -> UnsafeMutableRawPointer {
     return FfiConverterTypeMizarNetIdentityCore.lower(value)
+}
+
+
+
+
+
+
+/**
+ * The shell's narrative state owner.
+ */
+public protocol NarrativeStoreCoreProtocol: AnyObject, Sendable {
+    
+    /**
+     * Alias for [`Self::absorb_event_json`] using the prompt's coarse name.
+     */
+    func absorbEvent(eventJson: String)  -> NarrativeMutationInfo
+    
+    /**
+     * Fold one tagged narrative event JSON (`{"kind":...,"event":{...}}`).
+     */
+    func absorbEventJson(eventJson: String)  -> NarrativeMutationInfo
+    
+    /**
+     * Fold a `session.narrative` snapshot JSON into its session.
+     */
+    func absorbSnapshotJson(snapshotJson: String)  -> NarrativeMutationInfo
+    
+    /**
+     * Decode one server narrative push (`narrative.update` / `narrative.answer`)
+     * and fold it into the named session. Unknown names/payloads are ignored.
+     */
+    func absorbWireEvent(name: String, dataJson: String)  -> NarrativeMutationInfo
+    
+    /**
+     * Insert the optimistic local-pending row and publish its focus change.
+     */
+    func beginOptimistic(sessionId: String, nowMs: Int64, token: String)  -> NarrativeMutationInfo
+    
+    /**
+     * [`Self::begin_optimistic`] with a shell-localized focus sentence.
+     *
+     * An empty `focus` falls back to `Understanding your request…`.
+     */
+    func beginOptimisticWithFocus(sessionId: String, nowMs: Int64, token: String, focus: String)  -> NarrativeMutationInfo
+    
+    /**
+     * Drop every session's memory state and pending generations.
+     */
+    func clear() 
+    
+    /**
+     * Alias for [`Self::clear`].
+     */
+    func clearAll() 
+    
+    /**
+     * Drop one session's memory state and pending generation.
+     */
+    func clearSession(sessionId: String) 
+    
+    /**
+     * The current Live Activity focus sentence for one session.
+     */
+    func liveFocus(sessionId: String)  -> String?
+    
+    /**
+     * The latest persistence generation for a session, if one exists.
+     */
+    func persistGeneration(sessionId: String)  -> UInt64?
+    
+    /**
+     * Current cache state for a still-current persistence generation, or an
+     * empty string when a newer mutation replaced that generation.
+     */
+    func persistStateJson(sessionId: String, generation: UInt64)  -> String
+    
+    /**
+     * Paint cached rows immediately. `cached_json` is `"null"`, a segment
+     * array, or a cache page carrying `narratives`/`segments` and optional
+     * `provenance`. The Swift caller updates its render mirror from this
+     * result; priming does not publish a focus or schedule a cache write.
+     */
+    func prime(sessionId: String, cachedJson: String)  -> NarrativeMutationInfo
+    
+    /**
+     * Alias for [`Self::provenance_json`] with the direct method name.
+     */
+    func provenance(sessionId: String)  -> String
+    
+    /**
+     * Lineage for a delegated session, as JSON, or `"null"`.
+     */
+    func provenanceJson(sessionId: String)  -> String
+    
+    /**
+     * Alias for [`Self::clear_session`].
+     */
+    func resetSession(sessionId: String) 
+    
+    /**
+     * Every stored session state keyed by session id.
+     */
+    func snapshotJson()  -> String
+    
+    /**
+     * The current state for one session; an unknown session is empty state.
+     */
+    func stateJson(sessionId: String)  -> String
+    
+}
+/**
+ * The shell's narrative state owner.
+ */
+open class NarrativeStoreCore: NarrativeStoreCoreProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mizar_ffi_fn_clone_narrativestorecore(self.pointer, $0) }
+    }
+    /**
+     * An empty store.
+     */
+public convenience init() {
+    let pointer =
+        try! rustCall() {
+    uniffi_mizar_ffi_fn_constructor_narrativestorecore_new($0
+    )
+}
+    self.init(unsafeFromRawPointer: pointer)
+}
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mizar_ffi_fn_free_narrativestorecore(pointer, $0) }
+    }
+
+    
+
+    
+    /**
+     * Alias for [`Self::absorb_event_json`] using the prompt's coarse name.
+     */
+open func absorbEvent(eventJson: String) -> NarrativeMutationInfo  {
+    return try!  FfiConverterTypeNarrativeMutationInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_absorb_event(self.uniffiClonePointer(),
+        FfiConverterString.lower(eventJson),$0
+    )
+})
+}
+    
+    /**
+     * Fold one tagged narrative event JSON (`{"kind":...,"event":{...}}`).
+     */
+open func absorbEventJson(eventJson: String) -> NarrativeMutationInfo  {
+    return try!  FfiConverterTypeNarrativeMutationInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_absorb_event_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(eventJson),$0
+    )
+})
+}
+    
+    /**
+     * Fold a `session.narrative` snapshot JSON into its session.
+     */
+open func absorbSnapshotJson(snapshotJson: String) -> NarrativeMutationInfo  {
+    return try!  FfiConverterTypeNarrativeMutationInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_absorb_snapshot_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(snapshotJson),$0
+    )
+})
+}
+    
+    /**
+     * Decode one server narrative push (`narrative.update` / `narrative.answer`)
+     * and fold it into the named session. Unknown names/payloads are ignored.
+     */
+open func absorbWireEvent(name: String, dataJson: String) -> NarrativeMutationInfo  {
+    return try!  FfiConverterTypeNarrativeMutationInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_absorb_wire_event(self.uniffiClonePointer(),
+        FfiConverterString.lower(name),
+        FfiConverterString.lower(dataJson),$0
+    )
+})
+}
+    
+    /**
+     * Insert the optimistic local-pending row and publish its focus change.
+     */
+open func beginOptimistic(sessionId: String, nowMs: Int64, token: String) -> NarrativeMutationInfo  {
+    return try!  FfiConverterTypeNarrativeMutationInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_begin_optimistic(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterString.lower(token),$0
+    )
+})
+}
+    
+    /**
+     * [`Self::begin_optimistic`] with a shell-localized focus sentence.
+     *
+     * An empty `focus` falls back to `Understanding your request…`.
+     */
+open func beginOptimisticWithFocus(sessionId: String, nowMs: Int64, token: String, focus: String) -> NarrativeMutationInfo  {
+    return try!  FfiConverterTypeNarrativeMutationInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_begin_optimistic_with_focus(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterString.lower(token),
+        FfiConverterString.lower(focus),$0
+    )
+})
+}
+    
+    /**
+     * Drop every session's memory state and pending generations.
+     */
+open func clear()  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_clear(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * Alias for [`Self::clear`].
+     */
+open func clearAll()  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_clear_all(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * Drop one session's memory state and pending generation.
+     */
+open func clearSession(sessionId: String)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_clear_session(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+}
+}
+    
+    /**
+     * The current Live Activity focus sentence for one session.
+     */
+open func liveFocus(sessionId: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_live_focus(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * The latest persistence generation for a session, if one exists.
+     */
+open func persistGeneration(sessionId: String) -> UInt64?  {
+    return try!  FfiConverterOptionUInt64.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_persist_generation(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Current cache state for a still-current persistence generation, or an
+     * empty string when a newer mutation replaced that generation.
+     */
+open func persistStateJson(sessionId: String, generation: UInt64) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_persist_state_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterUInt64.lower(generation),$0
+    )
+})
+}
+    
+    /**
+     * Paint cached rows immediately. `cached_json` is `"null"`, a segment
+     * array, or a cache page carrying `narratives`/`segments` and optional
+     * `provenance`. The Swift caller updates its render mirror from this
+     * result; priming does not publish a focus or schedule a cache write.
+     */
+open func prime(sessionId: String, cachedJson: String) -> NarrativeMutationInfo  {
+    return try!  FfiConverterTypeNarrativeMutationInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_prime(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(cachedJson),$0
+    )
+})
+}
+    
+    /**
+     * Alias for [`Self::provenance_json`] with the direct method name.
+     */
+open func provenance(sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_provenance(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Lineage for a delegated session, as JSON, or `"null"`.
+     */
+open func provenanceJson(sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_provenance_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Alias for [`Self::clear_session`].
+     */
+open func resetSession(sessionId: String)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_reset_session(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+}
+}
+    
+    /**
+     * Every stored session state keyed by session id.
+     */
+open func snapshotJson() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_snapshot_json(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * The current state for one session; an unknown session is empty state.
+     */
+open func stateJson(sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_narrativestorecore_state_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNarrativeStoreCore: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = NarrativeStoreCore
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> NarrativeStoreCore {
+        return NarrativeStoreCore(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: NarrativeStoreCore) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NarrativeStoreCore {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: NarrativeStoreCore, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNarrativeStoreCore_lift(_ pointer: UnsafeMutableRawPointer) throws -> NarrativeStoreCore {
+    return try FfiConverterTypeNarrativeStoreCore.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNarrativeStoreCore_lower(_ value: NarrativeStoreCore) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeNarrativeStoreCore.lower(value)
 }
 
 
@@ -5815,6 +6928,422 @@ public func FfiConverterTypePreviewHistoryCore_lift(_ pointer: UnsafeMutableRawP
 #endif
 public func FfiConverterTypePreviewHistoryCore_lower(_ value: PreviewHistoryCore) -> UnsafeMutableRawPointer {
     return FfiConverterTypePreviewHistoryCore.lower(value)
+}
+
+
+
+
+
+
+/**
+ * The shell's held-prompt queue state.
+ */
+public protocol PromptQueueCoreProtocol: AnyObject, Sendable {
+    
+    /**
+     * Acknowledge the delivered prompt shown by the conversation screen.
+     */
+    func acknowledgeDeliveredJson(inputJson: String) throws  -> String
+    
+    /**
+     * Finish one automatic delivery attempt.
+     */
+    func automaticDeliveryFinishJson(inputJson: String, nowMs: Int64) throws  -> String
+    
+    /**
+     * Advance one automatic delivery attempt.
+     */
+    func automaticDeliveryStepJson(inputJson: String, nowMs: Int64) throws  -> String
+    
+    /**
+     * Drop all prompts and scheduled deliveries when the host changes.
+     */
+    func clearForHostSwitchJson()  -> String
+    
+    /**
+     * One delivered prompt as JSON, or `"null"`.
+     */
+    func deliveredPromptJson(sessionId: String)  -> String
+    
+    /**
+     * All delivered prompts as a JSON array.
+     */
+    func deliveredPromptsJson()  -> String
+    
+    /**
+     * Discard the held prompt.
+     */
+    func discardJson(sessionId: String)  -> String
+    
+    /**
+     * Start automatic deliveries whose turn has ended.
+     */
+    func dueJson(envJson: String, nowMs: Int64) throws  -> String
+    
+    /**
+     * Whether any session holds a prompt.
+     */
+    func hasPending()  -> Bool
+    
+    /**
+     * Number of automatic held deliveries tracked.
+     */
+    func heldDeliveryCount()  -> UInt32
+    
+    /**
+     * Hold or append a prompt.
+     */
+    func holdJson(inputJson: String, nowMs: Int64) throws  -> String
+    
+    /**
+     * Begin one manual hand-over.
+     */
+    func manualDeliveryBeginJson(inputJson: String, nowMs: Int64) throws  -> String
+    
+    /**
+     * Finish one manual hand-over.
+     */
+    func manualDeliveryFinishJson(inputJson: String, nowMs: Int64) throws  -> String
+    
+    /**
+     * Number of sessions holding a prompt.
+     */
+    func pendingCount()  -> UInt32
+    
+    /**
+     * One pending prompt as JSON, or `"null"`.
+     */
+    func pendingPromptJson(sessionId: String)  -> String
+    
+    /**
+     * All pending prompts as a JSON array.
+     */
+    func pendingPromptsJson()  -> String
+    
+    /**
+     * Full deterministic state JSON for diagnostics and tests.
+     */
+    func snapshotJson()  -> String
+    
+    /**
+     * Take the held prompt back for the field.
+     */
+    func takeJson(sessionId: String)  -> String
+    
+}
+/**
+ * The shell's held-prompt queue state.
+ */
+open class PromptQueueCore: PromptQueueCoreProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mizar_ffi_fn_clone_promptqueuecore(self.pointer, $0) }
+    }
+    /**
+     * An empty queue.
+     */
+public convenience init() {
+    let pointer =
+        try! rustCall() {
+    uniffi_mizar_ffi_fn_constructor_promptqueuecore_new($0
+    )
+}
+    self.init(unsafeFromRawPointer: pointer)
+}
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mizar_ffi_fn_free_promptqueuecore(pointer, $0) }
+    }
+
+    
+
+    
+    /**
+     * Acknowledge the delivered prompt shown by the conversation screen.
+     */
+open func acknowledgeDeliveredJson(inputJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_acknowledge_delivered_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(inputJson),$0
+    )
+})
+}
+    
+    /**
+     * Finish one automatic delivery attempt.
+     */
+open func automaticDeliveryFinishJson(inputJson: String, nowMs: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_automatic_delivery_finish_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(inputJson),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Advance one automatic delivery attempt.
+     */
+open func automaticDeliveryStepJson(inputJson: String, nowMs: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_automatic_delivery_step_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(inputJson),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Drop all prompts and scheduled deliveries when the host changes.
+     */
+open func clearForHostSwitchJson() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_clear_for_host_switch_json(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * One delivered prompt as JSON, or `"null"`.
+     */
+open func deliveredPromptJson(sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_delivered_prompt_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * All delivered prompts as a JSON array.
+     */
+open func deliveredPromptsJson() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_delivered_prompts_json(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Discard the held prompt.
+     */
+open func discardJson(sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_discard_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Start automatic deliveries whose turn has ended.
+     */
+open func dueJson(envJson: String, nowMs: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_due_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(envJson),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Whether any session holds a prompt.
+     */
+open func hasPending() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_has_pending(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Number of automatic held deliveries tracked.
+     */
+open func heldDeliveryCount() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_held_delivery_count(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Hold or append a prompt.
+     */
+open func holdJson(inputJson: String, nowMs: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_hold_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(inputJson),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Begin one manual hand-over.
+     */
+open func manualDeliveryBeginJson(inputJson: String, nowMs: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_manual_delivery_begin_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(inputJson),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Finish one manual hand-over.
+     */
+open func manualDeliveryFinishJson(inputJson: String, nowMs: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_manual_delivery_finish_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(inputJson),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Number of sessions holding a prompt.
+     */
+open func pendingCount() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_pending_count(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * One pending prompt as JSON, or `"null"`.
+     */
+open func pendingPromptJson(sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_pending_prompt_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * All pending prompts as a JSON array.
+     */
+open func pendingPromptsJson() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_pending_prompts_json(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Full deterministic state JSON for diagnostics and tests.
+     */
+open func snapshotJson() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_snapshot_json(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Take the held prompt back for the field.
+     */
+open func takeJson(sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_promptqueuecore_take_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePromptQueueCore: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = PromptQueueCore
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> PromptQueueCore {
+        return PromptQueueCore(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: PromptQueueCore) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PromptQueueCore {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: PromptQueueCore, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePromptQueueCore_lift(_ pointer: UnsafeMutableRawPointer) throws -> PromptQueueCore {
+    return try FfiConverterTypePromptQueueCore.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePromptQueueCore_lower(_ value: PromptQueueCore) -> UnsafeMutableRawPointer {
+    return FfiConverterTypePromptQueueCore.lower(value)
 }
 
 
@@ -10294,6 +11823,177 @@ public func FfiConverterTypeMizarNetTicketInfo_lift(_ buf: RustBuffer) throws ->
 #endif
 public func FfiConverterTypeMizarNetTicketInfo_lower(_ value: MizarNetTicketInfo) -> RustBuffer {
     return FfiConverterTypeMizarNetTicketInfo.lower(value)
+}
+
+
+/**
+ * What one narrative mutation changed for the shell.
+ */
+public struct NarrativeMutationInfo {
+    /**
+     * Whether the input named a session/event this store recognizes.
+     */
+    public var recognized: Bool
+    /**
+     * The session the mutation named.
+     */
+    public var sessionId: String
+    /**
+     * Complete `NarrativeState` JSON after the mutation.
+     */
+    public var stateJson: String
+    /**
+     * Whether the open conversation should reload its message log now.
+     */
+    public var conversationRefresh: Bool
+    /**
+     * Whether an update or snapshot should schedule a cache write.
+     */
+    public var persistNeeded: Bool
+    /**
+     * New persistence generation for update/snapshot events; `None` for an
+     * answer or a mutation that does not schedule a cache write.
+     */
+    public var persistGeneration: UInt64?
+    /**
+     * Whether the Live Activity focus sentence changed.
+     */
+    public var focusChanged: Bool
+    /**
+     * Current Live Activity focus after the mutation, if any.
+     */
+    public var focus: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Whether the input named a session/event this store recognizes.
+         */recognized: Bool, 
+        /**
+         * The session the mutation named.
+         */sessionId: String, 
+        /**
+         * Complete `NarrativeState` JSON after the mutation.
+         */stateJson: String, 
+        /**
+         * Whether the open conversation should reload its message log now.
+         */conversationRefresh: Bool, 
+        /**
+         * Whether an update or snapshot should schedule a cache write.
+         */persistNeeded: Bool, 
+        /**
+         * New persistence generation for update/snapshot events; `None` for an
+         * answer or a mutation that does not schedule a cache write.
+         */persistGeneration: UInt64?, 
+        /**
+         * Whether the Live Activity focus sentence changed.
+         */focusChanged: Bool, 
+        /**
+         * Current Live Activity focus after the mutation, if any.
+         */focus: String?) {
+        self.recognized = recognized
+        self.sessionId = sessionId
+        self.stateJson = stateJson
+        self.conversationRefresh = conversationRefresh
+        self.persistNeeded = persistNeeded
+        self.persistGeneration = persistGeneration
+        self.focusChanged = focusChanged
+        self.focus = focus
+    }
+}
+
+#if compiler(>=6)
+extension NarrativeMutationInfo: Sendable {}
+#endif
+
+
+extension NarrativeMutationInfo: Equatable, Hashable {
+    public static func ==(lhs: NarrativeMutationInfo, rhs: NarrativeMutationInfo) -> Bool {
+        if lhs.recognized != rhs.recognized {
+            return false
+        }
+        if lhs.sessionId != rhs.sessionId {
+            return false
+        }
+        if lhs.stateJson != rhs.stateJson {
+            return false
+        }
+        if lhs.conversationRefresh != rhs.conversationRefresh {
+            return false
+        }
+        if lhs.persistNeeded != rhs.persistNeeded {
+            return false
+        }
+        if lhs.persistGeneration != rhs.persistGeneration {
+            return false
+        }
+        if lhs.focusChanged != rhs.focusChanged {
+            return false
+        }
+        if lhs.focus != rhs.focus {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(recognized)
+        hasher.combine(sessionId)
+        hasher.combine(stateJson)
+        hasher.combine(conversationRefresh)
+        hasher.combine(persistNeeded)
+        hasher.combine(persistGeneration)
+        hasher.combine(focusChanged)
+        hasher.combine(focus)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNarrativeMutationInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NarrativeMutationInfo {
+        return
+            try NarrativeMutationInfo(
+                recognized: FfiConverterBool.read(from: &buf), 
+                sessionId: FfiConverterString.read(from: &buf), 
+                stateJson: FfiConverterString.read(from: &buf), 
+                conversationRefresh: FfiConverterBool.read(from: &buf), 
+                persistNeeded: FfiConverterBool.read(from: &buf), 
+                persistGeneration: FfiConverterOptionUInt64.read(from: &buf), 
+                focusChanged: FfiConverterBool.read(from: &buf), 
+                focus: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NarrativeMutationInfo, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.recognized, into: &buf)
+        FfiConverterString.write(value.sessionId, into: &buf)
+        FfiConverterString.write(value.stateJson, into: &buf)
+        FfiConverterBool.write(value.conversationRefresh, into: &buf)
+        FfiConverterBool.write(value.persistNeeded, into: &buf)
+        FfiConverterOptionUInt64.write(value.persistGeneration, into: &buf)
+        FfiConverterBool.write(value.focusChanged, into: &buf)
+        FfiConverterOptionString.write(value.focus, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNarrativeMutationInfo_lift(_ buf: RustBuffer) throws -> NarrativeMutationInfo {
+    return try FfiConverterTypeNarrativeMutationInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNarrativeMutationInfo_lower(_ value: NarrativeMutationInfo) -> RustBuffer {
+    return FfiConverterTypeNarrativeMutationInfo.lower(value)
 }
 
 
@@ -14970,6 +16670,96 @@ extension StateAppliedKind: Equatable, Hashable {}
 
 
 
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * What one probe result means for the socket the shell is watching.
+ */
+
+public enum WatchdogDecision {
+    
+    /**
+     * The answer still belongs to the current socket and it answered.
+     */
+    case keepGoing
+    /**
+     * The answer was for a replaced socket or a closed tick gate.
+     */
+    case ignored
+    /**
+     * The miss budget is spent. The shell drops that socket and logs the
+     * runtime's `DROP_LOG` line.
+     */
+    case drop
+}
+
+
+#if compiler(>=6)
+extension WatchdogDecision: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeWatchdogDecision: FfiConverterRustBuffer {
+    typealias SwiftType = WatchdogDecision
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> WatchdogDecision {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .keepGoing
+        
+        case 2: return .ignored
+        
+        case 3: return .drop
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: WatchdogDecision, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .keepGoing:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .ignored:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .drop:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWatchdogDecision_lift(_ buf: RustBuffer) throws -> WatchdogDecision {
+    return try FfiConverterTypeWatchdogDecision.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWatchdogDecision_lower(_ value: WatchdogDecision) -> RustBuffer {
+    return FfiConverterTypeWatchdogDecision.lower(value)
+}
+
+
+extension WatchdogDecision: Equatable, Hashable {}
+
+
+
+
+
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -16033,6 +17823,51 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_contentrevisionsynccore_claim_next() != 27975) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_contentrevisionsynccore_classify_page() != 5058) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_contentrevisionsynccore_clear() != 56639) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_contentrevisionsynccore_completion() != 48230) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_contentrevisionsynccore_directory_json() != 32182) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_contentrevisionsynccore_finish() != 63308) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_contentrevisionsynccore_finish_drain() != 55941) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_contentrevisionsynccore_invalidate() != 4433) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_contentrevisionsynccore_literal_revision() != 52029) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_contentrevisionsynccore_page_verdict() != 900) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_contentrevisionsynccore_schedule() != 40463) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_contentrevisionsynccore_snapshot() != 4184) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_contentrevisionsynccore_source_revisions_match() != 21692) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_contentrevisionsynccore_start_drain() != 40837) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_contentrevisionsynccore_verified_revision() != 29942) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_account_app_store_sync_body_json() != 12199) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -16792,6 +18627,36 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_hostenginepresencecore_reset() != 1970) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_linkwatchdogcore_drop_log() != 25884) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_linkwatchdogcore_interval_ms() != 2126) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_linkwatchdogcore_is_running() != 45501) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_linkwatchdogcore_miss_count() != 26775) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_linkwatchdogcore_misses_needed() != 38949) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_linkwatchdogcore_on_probe() != 38949) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_linkwatchdogcore_probe_timeout_ms() != 62143) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_linkwatchdogcore_start() != 30611) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_linkwatchdogcore_stop() != 7426) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_linkwatchdogcore_tick_gate() != 32032) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_mizarnetidentitycore_endpoint_id() != 54967) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -16805,6 +18670,60 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_mizarnetidentitycore_sign() != 40369) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_absorb_event() != 44355) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_absorb_event_json() != 52161) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_absorb_snapshot_json() != 16130) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_absorb_wire_event() != 18494) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_begin_optimistic() != 2667) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_begin_optimistic_with_focus() != 9978) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_clear() != 4138) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_clear_all() != 29657) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_clear_session() != 10936) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_live_focus() != 50056) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_persist_generation() != 37708) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_persist_state_json() != 14462) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_prime() != 696) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_provenance() != 46083) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_provenance_json() != 16447) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_reset_session() != 63642) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_snapshot_json() != 62206) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_narrativestorecore_state_json() != 20708) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_pollrecoverycore_failures() != 24816) {
@@ -16847,6 +18766,60 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_previewhistorycore_session_ids() != 22172) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_acknowledge_delivered_json() != 17477) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_automatic_delivery_finish_json() != 32291) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_automatic_delivery_step_json() != 38320) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_clear_for_host_switch_json() != 11596) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_delivered_prompt_json() != 59148) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_delivered_prompts_json() != 48590) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_discard_json() != 50788) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_due_json() != 18720) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_has_pending() != 62977) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_held_delivery_count() != 26391) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_hold_json() != 9719) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_manual_delivery_begin_json() != 18792) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_manual_delivery_finish_json() != 61750) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_pending_count() != 53984) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_pending_prompt_json() != 26597) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_pending_prompts_json() != 1154) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_snapshot_json() != 19509) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_promptqueuecore_take_json() != 11197) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_punchenginecore_begin_dial() != 59220) {
@@ -17161,10 +19134,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_uploadcore_pending_call() != 29891) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_constructor_contentrevisionsynccore_new() != 33320) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_constructor_corehandle_new() != 21285) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_hostenginepresencecore_new() != 652) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_constructor_linkwatchdogcore_new() != 36460) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_mizarnetidentitycore_derived() != 29207) {
@@ -17176,10 +19155,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_constructor_mizarnetidentitycore_from_seed() != 36284) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_constructor_narrativestorecore_new() != 30253) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_constructor_pollrecoverycore_new() != 48773) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_previewhistorycore_new() != 40922) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_constructor_promptqueuecore_new() != 24555) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_punchenginecore_new() != 52676) {

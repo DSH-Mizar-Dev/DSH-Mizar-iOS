@@ -18,6 +18,9 @@ import MizarKit
 import UIKit
 #endif
 
+/// Stateless rules exposed by the content-revision core (no retained state).
+private let contentRevisionRuleCore = ContentRevisionSyncCore()
+
 /// Serializes session-directory writes without spinning the main actor.
 private actor SessionDirectoryWriteGate {
     private var locked = false
@@ -72,7 +75,7 @@ final class AppModel {
     /// on the same host comparable, while the server, account and agent fields
     /// keep a cached directory from being applied outside the scope that
     /// persisted it.
-    fileprivate struct SessionDirectoryIdentity: Hashable, Sendable {
+    fileprivate struct SessionDirectoryIdentity: Hashable, Sendable, Codable {
         let hostId: String
         let engine: String?
         let serverMode: RemoteServerMode
@@ -1867,52 +1870,25 @@ final class AppModel {
 
     /// Prompts the phone is keeping back, one per session.
     ///
-    /// A send into a running turn with guided send off lands here instead of on
-    /// the wire: the operator can still take it back, and the host's queue cannot
-    /// be emptied once it has it. ``deliverHeldPromptsIfDue()`` is what hands it
-    /// over once the turn ends, and the private methods below are the only
-    /// writers -- so the bar, the delivery and the bytes on the socket cannot
-    /// disagree about what is held.
-    private(set) var pendingPrompts: [String: PendingPrompt] = [:]
+    /// Rust owns the pending/delivered maps, held-delivery tokens and retry
+    /// decisions; these two computed properties expose the store's render
+    /// mirrors so SwiftUI updates with the store.
+    var pendingPrompts: [String: PendingPrompt] { promptQueue.pendingPrompts }
 
     /// The last held prompt accepted by the host, per session.
-    ///
-    /// Consumed by the conversation screen (``acknowledgeDeliveredPrompt(_:)``)
-    /// so it can draw the sent message and follow it down before the read-back
-    /// has caught up. A delivery is a moment, not a state, which is why the
-    /// screen takes it rather than reading a bool.
-    private(set) var deliveredPrompts: [String: DeliveredPrompt] = [:]
+    var deliveredPrompts: [String: DeliveredPrompt] { promptQueue.deliveredPrompts }
 
-    /// The automatic hand-over going on for a session, if one is.
-    ///
-    /// One task per session, kept so it can be cancelled when the operator takes
-    /// the prompt back or throws it away, and so a sleeping retry cannot be
-    /// joined by a second one.
-    private var heldDeliveries: [String: HeldDelivery] = [:]
-
-    /// Sessions with a hand-over in flight right now.
-    ///
-    /// The bar's send button and the automatic delivery both end up in
-    /// ``deliverHeldPrompt(sessionId:as:)``; this is what keeps a tap during the
-    /// automatic one from sending the same text twice. A duplicate prompt would
-    /// not be a duplicate request to the host -- every send carries a fresh
-    /// `requestId` -- it would be two real messages.
-    private var deliveringHeldPrompts: Set<String> = []
-
-    /// How many times an automatic hand-over retries before leaving the prompt
-    /// in the bar for the operator.
-    ///
-    /// A failure here is usually the connection, and one retry is what covers
-    /// the blip. Past that the bar is the honest answer: the text is still
-    /// there, and the send button is one tap away.
-    private static let heldDeliveryAttempts = 3
-
-    /// A running automatic hand-over: the task and the token that owns the
-    /// dictionary entry.
-    private struct HeldDelivery {
-        let token: UUID
-        let task: Task<Void, Never>
-    }
+    @ObservationIgnored private lazy var promptQueue = PromptQueueStore(
+        sendPrompt: { [weak self] text, sessionId, mode in
+            guard let self else { return false }
+            return await self.sendPrompt(text, to: sessionId, mode: mode)
+        },
+        onLog: { [weak self] message in
+            self?.log.add(.sync, message)
+        },
+        currentHostId: { [weak self] in self?.host?.hostId },
+        sessionRows: { [weak self] in self?.sessions ?? [] },
+    )
 
     /// The task consuming host-pushed events.
     private var eventListener: Task<Void, Never>?
@@ -2100,12 +2076,12 @@ final class AppModel {
     /// Process rows the phone is drawing, keyed by session.
     ///
     /// The open conversation reads this. Pushes and the snapshot write it.
-    /// A cache file is the copy that survives a relaunch; this is the live one.
+    /// A cache file is the copy that survives a relaunch; this is a render
+    /// mirror updated from the Rust-owned state after each mutation.
     var narrativeStates: [String: NarrativeState] = [:]
-    /// One generation per session so a slow cache write cannot replace a newer row.
-    @ObservationIgnored private var narrativePersistGeneration: [String: UInt64] = [:]
-    /// The focus last handed to the Live Activity. An unchanged sentence does not refresh the card.
-    @ObservationIgnored private var narrativeFocusPublished: [String: String] = [:]
+    /// Rust owns the mutable narrative states, persistence generations and
+    /// published Live Activity focus.
+    @ObservationIgnored private let narrativeStore = NarrativeStoreCore()
     /// Sessions a delegation hop opened that are not a live catalog row.
     /// Membership is by session id. A connected `hostSessions` row still wins.
     var delegationReadonlySessionIds: Set<String> = []
@@ -4979,16 +4955,9 @@ final class AppModel {
         // A held prompt belongs to a session on the machine being left. It
         // cannot be sent anywhere else, and carrying it over would put a bar
         // over a conversation on the next computer with words typed about this
-        // one. The log says it was dropped rather than sent, so a prompt that
-        // never arrives has an answer in the export.
-        if !pendingPrompts.isEmpty {
-            log.add(.sync, "\(pendingPrompts.count) held prompt(s) dropped with the computer they were for")
-        }
-        for delivery in heldDeliveries.values { delivery.task.cancel() }
-        heldDeliveries = [:]
-        deliveringHeldPrompts = []
-        pendingPrompts = [:]
-        deliveredPrompts = [:]
+        // one. The Rust queue logs the drop and returns the tokens of tasks to
+        // cancel.
+        promptQueue.clearForHostSwitch()
         // A choice about the next session on *that* machine, and the next machine
         // may not offer the model at all.
         newSessionModel = nil
@@ -6399,7 +6368,7 @@ final class AppModel {
     /// - Parameter sessionId: the session to ask about.
     /// - Returns: what would be sent when its turn ends.
     func pendingPrompt(for sessionId: String) -> PendingPrompt? {
-        pendingPrompts[sessionId]
+        promptQueue.pendingPrompt(for: sessionId)
     }
 
     /// The delegated children of one session, as the host lists them.
@@ -6434,20 +6403,15 @@ final class AppModel {
     /// - Returns: whether it was held. An empty prompt is not.
     @discardableResult
     func holdPrompt(_ text: String, for sessionId: String) -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isHistoricalSession(sessionId) else { return false }
-        if var held = pendingPrompts[sessionId] {
-            held.append(trimmed)
-            pendingPrompts[sessionId] = held
-            log.add(.sync, "held another prompt for \(sessionId) until its turn ends")
-        } else {
-            pendingPrompts[sessionId] = PendingPrompt(sessionId: sessionId, text: trimmed)
-            log.add(.sync, "held a prompt for \(sessionId) until its turn ends")
-        }
+        let held = promptQueue.holdPrompt(
+            text,
+            for: sessionId,
+            historical: isHistoricalSession(sessionId),
+        )
         // The turn may already be over as far as the app knows -- a send that
         // raced the host's own ending -- in which case this hands it over now.
-        deliverHeldPromptsIfDue()
-        return true
+        if held { deliverHeldPromptsIfDue() }
+        return held
     }
 
     /// Take the held prompt back, for the field.
@@ -6455,19 +6419,14 @@ final class AppModel {
     /// - Returns: the prompt, or `nil` when there was none.
     @discardableResult
     func takePendingPrompt(for sessionId: String) -> PendingPrompt? {
-        guard let held = pendingPrompts.removeValue(forKey: sessionId) else { return nil }
-        cancelHeldDelivery(for: sessionId)
-        log.add(.sync, "held prompt for \(sessionId) taken back to the field")
-        return held
+        promptQueue.takePendingPrompt(for: sessionId)
     }
 
     /// Throw the held prompt away.
     ///
     /// - Parameter sessionId: the session to empty.
     func discardPendingPrompt(for sessionId: String) {
-        guard pendingPrompts.removeValue(forKey: sessionId) != nil else { return }
-        cancelHeldDelivery(for: sessionId)
-        log.add(.sync, "held prompt for \(sessionId) discarded")
+        promptQueue.discardPendingPrompt(for: sessionId)
     }
 
     /// Hand the held prompt over now.
@@ -6485,13 +6444,7 @@ final class AppModel {
     /// - Returns: whether the host accepted it.
     @discardableResult
     func sendPendingPrompt(for sessionId: String, as mode: PromptMode) async -> Bool {
-        guard !deliveringHeldPrompts.contains(sessionId) else { return false }
-        // A retry that is only sleeping is superseded by this tap: the text is
-        // the same text, and two hand-overs would be two messages.
-        cancelHeldDelivery(for: sessionId)
-        let accepted = await deliverHeldPrompt(sessionId: sessionId, as: mode)
-        if !accepted { stallHeldDelivery(for: sessionId) }
-        return accepted
+        await promptQueue.sendPendingPrompt(for: sessionId, as: mode)
     }
 
     /// Note that the conversation screen has drawn a delivered prompt.
@@ -6502,8 +6455,7 @@ final class AppModel {
     ///
     /// - Parameter delivered: the delivery the screen handled.
     func acknowledgeDeliveredPrompt(_ delivered: DeliveredPrompt) {
-        guard deliveredPrompts[delivered.sessionId]?.id == delivered.id else { return }
-        deliveredPrompts.removeValue(forKey: delivered.sessionId)
+        promptQueue.acknowledgeDeliveredPrompt(delivered)
     }
 
     /// Hand over every held prompt whose turn has ended.
@@ -6515,117 +6467,7 @@ final class AppModel {
     /// the conversation page is not consulted (it exists only while a session is
     /// open).
     private func deliverHeldPromptsIfDue() {
-        guard !pendingPrompts.isEmpty, phase == .ready, connection != nil else { return }
-        for (sessionId, held) in pendingPrompts {
-            guard !held.automaticDeliveryStalled else { continue }
-            guard heldDeliveries[sessionId] == nil,
-                  !deliveringHeldPrompts.contains(sessionId) else { continue }
-            guard let row = sessions.first(where: { $0.sessionId == sessionId }), !row.running else { continue }
-            startHeldDelivery(for: sessionId)
-        }
-    }
-
-    /// Start the automatic hand-over for one session.
-    /// - Parameter sessionId: the session whose turn has ended.
-    private func startHeldDelivery(for sessionId: String) {
-        let token = UUID()
-        let task = Task { [weak self] in
-            guard let self else { return }
-            await self.runHeldDelivery(for: sessionId)
-            // Only the delivery that still owns the entry may clear it: a
-            // cancelled retry waking up late must not remove its replacement,
-            // which would then be doubled by the next read.
-            guard self.heldDeliveries[sessionId]?.token == token else { return }
-            self.heldDeliveries.removeValue(forKey: sessionId)
-        }
-        heldDeliveries[sessionId] = HeldDelivery(token: token, task: task)
-    }
-
-    /// Try to hand a held prompt over, with a couple of retries.
-    /// - Parameter sessionId: the session whose turn has ended.
-    private func runHeldDelivery(for sessionId: String) async {
-        for attempt in 0..<Self.heldDeliveryAttempts {
-            guard !Task.isCancelled else { return }
-            guard pendingPrompts[sessionId] != nil else { return }
-            // The turn may have started again -- another phone, the computer,
-            // or a prompt that went out over the socket just now -- in which
-            // case the held one is for the end of *that* turn.
-            guard let row = sessions.first(where: { $0.sessionId == sessionId }), !row.running else { return }
-            if await deliverHeldPrompt(sessionId: sessionId, as: .queue) { return }
-            guard attempt + 1 < Self.heldDeliveryAttempts else { break }
-            do {
-                try await Task.sleep(for: .seconds(attempt == 0 ? 2 : 4))
-            } catch {
-                return
-            }
-        }
-        // Out of attempts. The bar keeps the text and its send key; nothing here
-        // asks the host again until the operator does.
-        stallHeldDelivery(for: sessionId)
-        log.add(.sync, "held prompt for \(sessionId) could not be sent automatically; it stays in the bar")
-    }
-
-    /// Stop the automatic hand-over for a session without emptying the bar.
-    ///
-    /// - Parameter sessionId: the session whose held prompt stays put.
-    private func stallHeldDelivery(for sessionId: String) {
-        guard var held = pendingPrompts[sessionId] else { return }
-        held.stallAutomaticDelivery()
-        pendingPrompts[sessionId] = held
-    }
-
-    /// The one place a held prompt leaves the phone.
-    ///
-    /// - Parameters:
-    ///   - sessionId: the session it belongs to.
-    ///   - mode: how the host should take it. See ``PromptMode``.
-    /// - Returns: whether the host accepted it.
-    private func deliverHeldPrompt(sessionId: String, as mode: PromptMode) async -> Bool {
-        guard !deliveringHeldPrompts.contains(sessionId) else { return false }
-        guard let held = pendingPrompts.removeValue(forKey: sessionId) else { return false }
-        deliveringHeldPrompts.insert(sessionId)
-        defer { deliveringHeldPrompts.remove(sessionId) }
-        // Which computer this prompt is for. The request is a suspension, and a
-        // host switch clears `pendingPrompts` while it is in flight -- without
-        // this, a failure would put the old computer's held prompt back under the
-        // new one, and a success would draw it there.
-        let hostId = host?.hostId
-        let accepted = await sendPrompt(held.text, to: sessionId, mode: mode)
-        guard host?.hostId == hostId else {
-            log.add(.sync, "held prompt for \(sessionId) finished after its computer was left; dropped")
-            return accepted
-        }
-        guard accepted else {
-            restore(held, for: sessionId)
-            log.add(.sync, "held prompt for \(sessionId) was refused; it stays in the bar")
-            return false
-        }
-        deliveredPrompts[sessionId] = DeliveredPrompt(sessionId: sessionId, text: held.text)
-        log.add(.sync, "held prompt for \(sessionId) sent (\(mode.rawValue))")
-        return true
-    }
-
-    /// Put a refused prompt back in the bar.
-    ///
-    /// Anything typed while the request was in flight was held after it, and
-    /// keeps its order behind it.
-    ///
-    /// - Parameters:
-    ///   - held: the prompt the host refused.
-    ///   - sessionId: the session it belongs to.
-    private func restore(_ held: PendingPrompt, for sessionId: String) {
-        if var existing = pendingPrompts[sessionId] {
-            existing.prepend(held.text)
-            pendingPrompts[sessionId] = existing
-        } else {
-            pendingPrompts[sessionId] = held
-        }
-    }
-
-    /// Stop a sleeping retry for one session.
-    /// - Parameter sessionId: the session whose delivery is no longer wanted.
-    private func cancelHeldDelivery(for sessionId: String) {
-        heldDeliveries.removeValue(forKey: sessionId)?.task.cancel()
+        promptQueue.deliverIfDue(ready: phase == .ready, connected: connection != nil)
     }
 
     /// Upload one attachment over the socket that is already open.
@@ -9207,16 +9049,12 @@ final class AppModel {
               current.isSubagent == captured.isSubagent
         else { return false }
 
-        let currentRevision = verifiedContentRevision(current.contentRevision)
-        let capturedRevision = verifiedContentRevision(captured.contentRevision)
-        switch (currentRevision, capturedRevision) {
-        case let (.some(current), .some(captured)):
-            return current == captured
-        case (nil, nil):
-            return current.updatedAt == captured.updatedAt
-        default:
-            return false
-        }
+        return contentRevisionRuleCore.sourceRevisionsMatch(
+            currentRevision: current.contentRevision,
+            capturedRevision: captured.contentRevision,
+            currentUpdatedAt: current.updatedAt,
+            capturedUpdatedAt: captured.updatedAt,
+        )
     }
 
     private func sessionRebuildIdentity(
@@ -10760,117 +10598,79 @@ final class AppModel {
 
     // MARK: - Trusted content revisions
 
-    /// One exact body re-stage: this directory, this session, this revision.
-    ///
-    /// The revision is part of the identity on purpose. A newer token is a
-    /// different piece of work, not a retry of the older one, so a task still
-    /// staging revision A can never swallow revision B.
-    private struct ContentRevisionSyncKey: Hashable, Sendable {
+    /// Rust owns the adopted directory, observed tokens, pending/order/active
+    /// queues, drain gate, per-job transitions and completion sequence. Swift
+    /// keeps the TaskGroup/cache/network work and the observable completion
+    /// mirror below.
+    @ObservationIgnored private let contentRevisionCore = ContentRevisionSyncCore()
+    private static let contentRevisionSyncConcurrency = 3
+
+    private struct ContentRevisionSyncKey: Codable, Hashable, Sendable {
         let directory: SessionDirectoryIdentity
         let sessionId: String
         let revision: String
     }
 
-    /// How many revision re-stages may run at once.
-    ///
-    /// Three: each one is a whole conversation of pages, and this runs behind
-    /// the catalog, not on a screen the operator is waiting for.
-    private static let contentRevisionSyncConcurrency = 3
+    private struct ContentRevisionRowPayload: Encodable {
+        let sessionId: String
+        let origin: String?
+        let contentRevision: String?
+    }
 
-    /// The directory whose tokens are in ``observedContentRevisionTokens``.
-    @ObservationIgnored private var contentRevisionSyncDirectory: SessionDirectoryIdentity?
-    /// The last catalog token each active session showed in this scope, so a
-    /// tick that changed nothing schedules nothing.
-    @ObservationIgnored private var observedContentRevisionTokens: [String: String] = [:]
-    /// Bodies a catalog answer asked for and no checked commit has proven yet.
-    @ObservationIgnored private var pendingContentRevisionSyncs: Set<ContentRevisionSyncKey> = []
-    /// Pending keys in discovery order, so the pump has a stable queue.
-    @ObservationIgnored private var contentRevisionSyncOrder: [ContentRevisionSyncKey] = []
-    /// Keys currently staging. A second schedule for one of these coalesces.
-    @ObservationIgnored private var activeContentRevisionSyncs: Set<ContentRevisionSyncKey> = []
-    @ObservationIgnored private var isDrainingContentRevisionSyncs = false
+    private struct ContentRevisionScheduleResult: Decodable {
+        let directoryChanged: Bool
+    }
+
+    private struct ContentRevisionCompletionPayload: Decodable {
+        let revision: String
+        let sequence: UInt64
+    }
+
+    private struct ContentRevisionFinishResult: Decodable {
+        let action: String?
+        let completion: ContentRevisionCompletionPayload?
+    }
 
     /// A revision is a token only when it has text. Whitespace is the host
     /// saying "no revision", never a revision of blanks.
     private nonisolated static func verifiedContentRevision(_ value: String?) -> String? {
-        guard let value else { return nil }
-        let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : text
+        contentRevisionRuleCore.verifiedRevision(value: value)
     }
 
     /// Whether a returned page may be folded into what the cache holds now, and
     /// how much of it may win.
-    ///
-    /// Three answers, and each is load-bearing:
-    ///
-    /// - A stored token with a page that names the same token: the page belongs
-    ///   to the revision this cache was verified at, so it is folded in with the
-    ///   ordinary fresh-wins merge, whichever revision the request started from.
-    /// - A stored token with a page that names a different one: the page was
-    ///   read before a verified replacement, and folding it in would restore
-    ///   corrected same-id rows to their stale text while the verified marker
-    ///   kept saying the result is trustworthy. Refused whole.
-    /// - A stored token with a page that names nothing: an older host, or a read
-    ///   with no revision to echo. It is admitted only when the token captured
-    ///   before the request is still the stored one -- otherwise it is exactly
-    ///   the stale page above, just quieter. An admitted nil echo still cannot
-    ///   prove it is newer than a verified copy, so it only contributes item ids
-    ///   the cache does not already hold.
-    ///
-    /// No stored token is an older host, or a cache no verified commit has
-    /// touched: there is no proven revision to defend, so every page is admitted
-    /// with the legacy fresh-wins merge.
-    ///
-    /// Matching is literal. The only normalisation is trimming to decide whether
-    /// a value names a revision at all: tokens are compared as strings, with no
-    /// case folding and no other rewriting.
-    ///
-    /// - Parameters:
-    ///   - page: the page the host returned.
-    ///   - known: the stored copy the deciding write read, never an older one.
-    ///   - baseline: the token the request started from, when one was held.
-    /// - Returns: the merge rule the page earns.
     private nonisolated static func pageVerdict(
         _ page: SessionMessagesResult,
         over known: CachedConversation?,
         baseline: String?,
     ) -> PageRevisionVerdict {
-        guard let current = literalRevision(known?.contentRevision) else { return .fresh }
-        guard let echoed = literalRevision(page.contentRevision) else {
-            return literalRevision(baseline) == current ? .unknown : .refused
+        switch contentRevisionRuleCore.classifyPage(
+            pageRevision: page.contentRevision,
+            knownRevision: known?.contentRevision,
+            baselineRevision: baseline,
+        ) {
+        case "fresh":
+            return .fresh
+        case "unknown":
+            return .unknown
+        default:
+            return .refused
         }
-        return echoed == current ? .fresh : .refused
     }
 
     /// A revision token with whitespace removed from the decision, not the value.
-    ///
-    /// `nil` (or all whitespace) means the host named no revision. Anything with
-    /// text is returned byte for byte, so two tokens are equal only when they
-    /// are the same string.
     private nonisolated static func literalRevision(_ value: String?) -> String? {
-        guard let value,
-              !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return nil }
-        return value
+        contentRevisionRuleCore.literalRevision(value: value)
     }
 
     /// How a page stands against the verified revision stored now.
     private enum PageRevisionVerdict: Sendable, Equatable {
-        /// Fold in with the ordinary fresh-wins merge.
         case fresh
-        /// Fold in only the item ids the cache does not already hold.
         case unknown
-        /// Drop the whole page; nothing it carries may change.
         case refused
     }
 
     /// Fold a page that echoes no revision without letting it overwrite proof.
-    ///
-    /// The cache's same-id value wins: an echoed copy cannot demonstrate it is
-    /// newer than the verified one, so only ids the phone does not already hold
-    /// are appended. Turns still use ``mergeTurns(cached:fresh:)``: a turn is a
-    /// union by id, and a still-open turn may legitimately gain events from a
-    /// page even when its items are held back.
     private nonisolated static func mergingUnknownEcho(
         cached: [ConversationItem],
         fresh: [ConversationItem],
@@ -10879,10 +10679,6 @@ final class AppModel {
     }
 
     /// Records one page's refusal from inside a synchronous cache transform.
-    ///
-    /// The transform cannot return a decision beside its value, and a captured
-    /// mutable `var` is not sendable. The lock makes the hand-off honest: the
-    /// transform runs once, and the caller reads this after its `await`.
     private final class PageAdmission: @unchecked Sendable {
         private let lock = NSLock()
         private var refused = false
@@ -10901,86 +10697,49 @@ final class AppModel {
     }
 
     /// Schedule the body re-stages one checked catalog write proves.
-    ///
-    /// Called only for an answer that is already adopted and sequenced, so the
-    /// rows and the identity are the ones this phone will actually draw. The
-    /// first answer for a scope enqueues every nonblank token it carries --
-    /// that is how a cold launch discovers revisions the directory already
-    /// persisted, including an answer whose delta added no rows.
-    ///
-    /// - Parameters:
-    ///   - directory: the exact directory identity of the committed answer.
-    ///   - activeRows: the active rows adopted from it.
     private func scheduleContentRevisionSyncs(
         directory: SessionDirectoryIdentity,
         activeRows: [SessionRow],
     ) {
-        // A different directory is a different world. Nothing queued for the
-        // old one may read this one's bodies, and its tokens say nothing here.
-        if contentRevisionSyncDirectory != directory {
-            contentRevisionSyncDirectory = directory
-            observedContentRevisionTokens.removeAll()
-            pendingContentRevisionSyncs.removeAll()
-            contentRevisionSyncOrder.removeAll()
-            // A proof belongs to the directory it was read in. Keeping it
-            // across a switch would let the next directory's page draw it.
-            contentRevisionCompletions.removeAll()
-        }
-        let previous = observedContentRevisionTokens
-        let firstObservation = previous.isEmpty
-        var observed = previous
-        var live: Set<String> = []
-        for row in activeRows where !row.isSubagent {
-            live.insert(row.sessionId)
-            guard let revision = Self.verifiedContentRevision(row.contentRevision) else {
-                observed.removeValue(forKey: row.sessionId)
-                continue
-            }
-            let changed = firstObservation || observed[row.sessionId] != revision
-            observed[row.sessionId] = revision
-            guard changed else { continue }
-            let key = ContentRevisionSyncKey(
-                directory: directory,
-                sessionId: row.sessionId,
-                revision: revision,
+        let encoder = JSONEncoder()
+        guard let directoryData = try? encoder.encode(directory),
+              let directoryJson = String(data: directoryData, encoding: .utf8)
+        else { return }
+        let rows = activeRows.map {
+            ContentRevisionRowPayload(
+                sessionId: $0.sessionId,
+                origin: $0.origin,
+                contentRevision: $0.contentRevision,
             )
-            // Already staging this exact triple: the refresh coalesces into it.
-            guard !activeContentRevisionSyncs.contains(key) else { continue }
-            if pendingContentRevisionSyncs.insert(key).inserted {
-                contentRevisionSyncOrder.append(key)
-            }
         }
-        observed = observed.filter { live.contains($0.key) }
-        observedContentRevisionTokens = observed
-        // A failed or conflicted attempt stays pending. It is not a token
-        // change, so the loop above cannot reach it; this same-scope refresh is
-        // its next chance.
-        var queued = Set(contentRevisionSyncOrder)
-        for key in pendingContentRevisionSyncs.sorted(by: {
-            ($0.sessionId, $0.revision) < ($1.sessionId, $1.revision)
-        }) {
-            guard key.directory == directory,
-                  !queued.contains(key),
-                  !activeContentRevisionSyncs.contains(key)
-            else { continue }
-            contentRevisionSyncOrder.append(key)
-            queued.insert(key)
+        guard let rowsData = try? encoder.encode(rows),
+              let rowsJson = String(data: rowsData, encoding: .utf8),
+              let output = try? contentRevisionCore.schedule(
+                  directoryJson: directoryJson,
+                  activeRowsJson: rowsJson,
+              ),
+              let result = Self.decodeContentRevision(ContentRevisionScheduleResult.self, from: output)
+        else { return }
+        if result.directoryChanged {
+            contentRevisionCompletions.removeAll()
         }
         startContentRevisionSyncsIfNeeded()
     }
 
+    private static func decodeContentRevision<T: Decodable>(_ type: T.Type, from json: String) -> T? {
+        guard let data = json.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
     private func startContentRevisionSyncsIfNeeded() {
-        guard !isDrainingContentRevisionSyncs, !contentRevisionSyncOrder.isEmpty else {
-            return
-        }
-        isDrainingContentRevisionSyncs = true
+        guard contentRevisionCore.startDrain() else { return }
         Task { [weak self] in
             guard let self else { return }
             await self.drainContentRevisionSyncs()
-            self.isDrainingContentRevisionSyncs = false
-            // A catalog answer can land while the last task finishes. Its queue
-            // entry must not wait for the next answer.
-            self.startContentRevisionSyncsIfNeeded()
+            let shouldRestart = self.contentRevisionCore.finishDrain()
+            if shouldRestart {
+                self.startContentRevisionSyncsIfNeeded()
+            }
         }
     }
 
@@ -10993,66 +10752,63 @@ final class AppModel {
                     running -= 1
                     continue
                 }
-                guard let key = nextContentRevisionSync() else {
+                guard let jobJson = contentRevisionCore.claimNext() else {
                     guard running > 0 else { break }
                     _ = await group.next()
                     running -= 1
                     continue
                 }
-                activeContentRevisionSyncs.insert(key)
+                guard let key = Self.decodeContentRevision(
+                    ContentRevisionSyncKey.self,
+                    from: jobJson,
+                ) else {
+                    _ = try? contentRevisionCore.finish(
+                        jobJson: jobJson,
+                        outcomeJson: #"{"kind":"discard"}"#,
+                    )
+                    continue
+                }
                 group.addTask { [weak self] in
                     guard let self else { return }
-                    await self.runContentRevisionSync(key)
+                    await self.runContentRevisionSync(key, jobJson: jobJson)
                 }
                 running += 1
             }
         }
     }
 
-    private func nextContentRevisionSync() -> ContentRevisionSyncKey? {
-        while !contentRevisionSyncOrder.isEmpty {
-            let key = contentRevisionSyncOrder.removeFirst()
-            guard pendingContentRevisionSyncs.contains(key),
-                  !activeContentRevisionSyncs.contains(key)
-            else { continue }
-            return key
-        }
-        return nil
-    }
-
     /// Re-stage one body for one exact catalog revision.
-    ///
-    /// The directory identity and the row token are checked before any blob is
-    /// read and again after every await, so a task that outlives its catalog
-    /// answer discards itself instead of writing a body from another scope.
-    private func runContentRevisionSync(_ key: ContentRevisionSyncKey) async {
-        defer { activeContentRevisionSyncs.remove(key) }
-        guard pendingContentRevisionSyncs.contains(key),
-              contentRevisionSyncRow(for: key) != nil,
+    private func runContentRevisionSync(
+        _ key: ContentRevisionSyncKey,
+        jobJson: String,
+    ) async {
+        guard contentRevisionSyncRow(for: key) != nil,
               let cache = conversationCache(for: key.sessionId)
         else {
-            pendingContentRevisionSyncs.remove(key)
+            finishContentRevisionJob(key, jobJson: jobJson, outcome: #"{"kind":"discard"}"#)
             return
         }
         guard let cached = await cache.load(sessionId: key.sessionId) else {
-            // The row is active but this phone has no body for it yet. Keep the
-            // token queued: a later catalog refresh re-stages it once the
-            // ordinary history pass has persisted a body.
+            finishContentRevisionJob(key, jobJson: jobJson, outcome: #"{"kind":"retry"}"#)
             return
         }
-        guard pendingContentRevisionSyncs.contains(key),
-              let currentRow = contentRevisionSyncRow(for: key)
-        else {
-            pendingContentRevisionSyncs.remove(key)
+        guard let currentRow = contentRevisionSyncRow(for: key) else {
+            finishContentRevisionJob(key, jobJson: jobJson, outcome: #"{"kind":"discard"}"#)
             return
         }
-        guard !cached.items.isEmpty || cached.throughSeq != nil else { return }
+        guard !cached.items.isEmpty || cached.throughSeq != nil else {
+            finishContentRevisionJob(key, jobJson: jobJson, outcome: #"{"kind":"retry"}"#)
+            return
+        }
         guard cached.contentRevision != key.revision else {
-            // An earlier pass already proved this exact revision into the body;
-            // there is nothing to fetch, and the visible page can draw it from
-            // the local copy alone.
-            pendingContentRevisionSyncs.remove(key)
-            publishContentRevisionCompletion(for: key)
+            let rowValid = contentRevisionSyncRow(for: key) != nil
+            finishContentRevisionJob(
+                key,
+                jobJson: jobJson,
+                outcome: rowValid
+                    ? #"{"kind":"proven","rowValid":true}"#
+                    : #"{"kind":"proven","rowValid":false}"#,
+            )
             return
         }
         _ = await replaceConversationStaged(
@@ -11060,18 +10816,50 @@ final class AppModel {
             in: nil,
             validity: { [weak self] in self?.contentRevisionSyncRow(for: key) != nil },
         )
-        // Only the body itself can prove the step: reload what the checked
-        // commit left on disk and believe its revision, not the outcome value.
-        guard pendingContentRevisionSyncs.contains(key),
-              let persisted = await cache.load(sessionId: key.sessionId),
+        guard let persisted = await cache.load(sessionId: key.sessionId),
               persisted.contentRevision == key.revision
-        else { return }
-        pendingContentRevisionSyncs.remove(key)
-        publishContentRevisionCompletion(for: key)
-        log.add(
-            .sync,
-            "history revision: session \(key.sessionId) verified at its catalog revision",
+        else {
+            finishContentRevisionJob(key, jobJson: jobJson, outcome: #"{"kind":"retry"}"#)
+            return
+        }
+        let rowValid = contentRevisionSyncRow(for: key) != nil
+        let result = finishContentRevisionJob(
+            key,
+            jobJson: jobJson,
+            outcome: rowValid
+                ? #"{"kind":"proven","rowValid":true}"#
+                : #"{"kind":"proven","rowValid":false}"#,
         )
+        if result?.action == "completed" {
+            log.add(
+                .sync,
+                "history revision: session \(key.sessionId) verified at its catalog revision",
+            )
+        }
+    }
+
+    @discardableResult
+    private func finishContentRevisionJob(
+        _ key: ContentRevisionSyncKey,
+        jobJson: String,
+        outcome: String,
+    ) -> ContentRevisionFinishResult? {
+        guard let output = try? contentRevisionCore.finish(
+            jobJson: jobJson,
+            outcomeJson: outcome,
+        ),
+              let result = Self.decodeContentRevision(
+                  ContentRevisionFinishResult.self,
+                  from: output,
+              )
+        else { return nil }
+        if let completion = result.completion {
+            contentRevisionCompletions[key.sessionId] = ContentRevisionCompletion(
+                revision: completion.revision,
+                sequence: completion.sequence,
+            )
+        }
+        return result
     }
 
     /// The active row for this key, when the catalog still says exactly what
@@ -11092,72 +10880,27 @@ final class AppModel {
 
     /// A durable proof that one session's stored body carries one exact
     /// catalog revision.
-    ///
-    /// `sequence` makes two proofs of the same revision distinct: a body that
-    /// was corrected to a token the page already drew still has to be read
-    /// back, and the page watches this value rather than the revision string.
     struct ContentRevisionCompletion: Equatable, Sendable {
         let revision: String
         let sequence: UInt64
     }
 
-    /// The exact directory and session a completion belongs to.
-    private struct ContentRevisionCompletionKey: Hashable, Sendable {
-        let directory: SessionDirectoryIdentity
-        let sessionId: String
-    }
-
-    /// Proofs read back from the durable body cache, for the directory whose
-    /// catalog was last adopted.
-    ///
-    /// Observable on purpose: this is the only thing a visible page watches to
-    /// learn that a corrected body can be drawn without a request. It is
-    /// cleared with the scope in ``scheduleContentRevisionSyncs(directory:activeRows:)``,
-    /// and a lookup is answered only for the adopted directory, so a proof from
-    /// another host, account or agent cannot refresh the wrong page.
-    private var contentRevisionCompletions: [ContentRevisionCompletionKey: ContentRevisionCompletion] = [:]
-    /// Monotonic order of published proofs. Never reset: a proof left over from
-    /// another directory must not compare equal to a later one.
-    @ObservationIgnored private var contentRevisionCompletionSequence: UInt64 = 0
+    /// Observable mirror of the proofs in the adopted directory. The core owns
+    /// the dictionary and monotonic sequence; SwiftUI watches this mirror.
+    private var contentRevisionCompletions: [String: ContentRevisionCompletion] = [:]
 
     /// The durable correction proven for one session in the adopted directory.
-    ///
-    /// Reading this from a view registers the observation; a session from
-    /// another directory simply has no completion to return.
-    ///
-    /// - Parameter sessionId: the session whose page is asking.
-    /// - Returns: the proven revision and its sequence, or `nil`.
     func contentRevisionCompletion(for sessionId: String) -> ContentRevisionCompletion? {
-        // Read once even before a directory or a proof exists. A page that
-        // asked during launch must observe the later catalog commit and the
-        // first proof, or it would never be told when the durable correction
-        // finally lands.
         let completions = contentRevisionCompletions
-        guard let directory = contentRevisionSyncDirectory,
+        let directoryJson = contentRevisionCore.directoryJson()
+        guard directoryJson != "null",
+              let directory = Self.decodeContentRevision(
+                  SessionDirectoryIdentity.self,
+                  from: directoryJson,
+              ),
               sessionDirectoryIdentity(for: directory.hostId) == directory
         else { return nil }
-        return completions[
-            ContentRevisionCompletionKey(directory: directory, sessionId: sessionId)
-        ]
-    }
-
-    /// Publish a completion only for the exact directory and row still adopted.
-    ///
-    /// The checks repeat after the staging awaits because a catalog answer may
-    /// have replaced either one while the body was being read or written.
-    ///
-    /// - Parameter key: the exact revision whose marker was read back.
-    private func publishContentRevisionCompletion(for key: ContentRevisionSyncKey) {
-        guard key.directory == contentRevisionSyncDirectory,
-              contentRevisionSyncRow(for: key) != nil
-        else { return }
-        contentRevisionCompletionSequence &+= 1
-        contentRevisionCompletions[
-            ContentRevisionCompletionKey(directory: key.directory, sessionId: key.sessionId)
-        ] = ContentRevisionCompletion(
-            revision: key.revision,
-            sequence: contentRevisionCompletionSequence,
-        )
+        return completions[sessionId]
     }
 
     /// How many conversation pages a history sync may have in flight.
@@ -14451,8 +14194,18 @@ final class AppModel {
 
     // MARK: - Narrative
 
-    /// How far a server segment may have started before a local placeholder and still replace it.
-    private static let localPendingCoverSlackMs: Int64 = 1_500
+    private static let narrativeEncoder = JSONEncoder()
+    private static let narrativeDecoder = JSONDecoder()
+
+    private struct TaggedNarrativeEvent<Payload: Encodable>: Encodable {
+        let kind: String
+        let event: Payload
+    }
+
+    private struct CachedNarrativePayload: Encodable {
+        let narratives: [TurnNarrativeSegment]?
+        let provenance: DelegationProvenance?
+    }
 
     /// The process rows for one session. An unknown session is an empty state, not a crash.
     func narrativeState(for sessionId: String) -> NarrativeState {
@@ -14481,26 +14234,25 @@ final class AppModel {
         narrativeStates[sessionId]?.provenance
     }
 
-    /// Paint the cached rows immediately. A newer in-memory row wins on the same id.
+    /// Paint the cached rows immediately. Rust owns the state and returns the
+    /// updated mirror; the cache read stays here because it is platform I/O.
     func primeNarrative(sessionId: String) async {
         guard !sessionId.isEmpty else { return }
         let cached = await loadScopedConversation(sessionId)
-        var current = narrativeStates[sessionId] ?? NarrativeState(sessionId: sessionId)
-        let memoryEmpty = current.revision == 0 && current.segments.isEmpty && current.answers.isEmpty
-        if memoryEmpty {
-            current.segments = cached?.narratives ?? []
-            current.provenance = cached?.provenance
-            current.segments = current.orderedSegments
-            narrativeStates[sessionId] = current
-            return
+        let cachedJson: String
+        if let cached,
+           let data = try? Self.narrativeEncoder.encode(CachedNarrativePayload(
+               narratives: cached.narratives,
+               provenance: cached.provenance,
+           )),
+           let text = String(data: data, encoding: .utf8) {
+            cachedJson = text
+        } else {
+            cachedJson = "null"
         }
-        if let merged = NarrativeCore.union(cached?.narratives, current.segments) {
-            current.segments = NarrativeState(sessionId: sessionId, segments: merged).orderedSegments
-        }
-        if current.provenance == nil {
-            current.provenance = cached?.provenance
-        }
-        narrativeStates[sessionId] = current
+        applyNarrativeMutation(
+            narrativeStore.prime(sessionId: sessionId, cachedJson: cachedJson),
+        )
     }
 
     /// Cache first, then one `session.narrative` snapshot. A historical page stops after the cache.
@@ -14523,68 +14275,60 @@ final class AppModel {
     /// The sentence under a bubble the moment the operator sends, before the host has answered.
     func beginOptimisticNarrative(sessionId: String) {
         guard !sessionId.isEmpty else { return }
-        var state = narrativeStates[sessionId] ?? NarrativeState(sessionId: sessionId)
         let started = Int64((Date().timeIntervalSince1970 * 1000).rounded())
-        let segment = TurnNarrativeSegment(
-            segmentId: "local-pending-\(String(format: "%016lld", started))-\(UUID().uuidString)",
-            phase: .starting,
-            focus: String(localized: "Understanding your request…"),
-            startedAt: started,
+        applyNarrativeMutation(
+            narrativeStore.beginOptimisticWithFocus(
+                sessionId: sessionId,
+                nowMs: started,
+                token: UUID().uuidString,
+                focus: String(localized: "Understanding your request…"),
+            ),
         )
-        state.segments.append(segment)
-        state.segments = state.orderedSegments
-        narrativeStates[sessionId] = state
-        publishNarrativeFocusIfChanged(sessionId: sessionId)
     }
 
     /// Fold one push or snapshot into the session it names.
-    ///
-    /// A brand-new segment replaces the oldest local placeholder. A snapshot
-    /// replaces the list, then puts a placeholder back when no server row has
-    /// started for that send yet. Answer fragments update the text only.
     func absorbNarrative(_ event: NarrativeEvent) {
-        let sessionId = Self.narrativeSessionId(event)
-        guard !sessionId.isEmpty else { return }
-        var state = narrativeStates[sessionId] ?? NarrativeState(sessionId: sessionId)
-        var refreshConversation = false
+        guard let encoded = Self.encodeNarrativeEvent(event) else { return }
+        applyNarrativeMutation(
+            narrativeStore.absorbEventJson(eventJson: encoded),
+        )
+    }
+
+    private func applyNarrativeMutation(_ info: NarrativeMutationInfo) {
+        guard info.recognized, !info.sessionId.isEmpty else { return }
+        if let data = info.stateJson.data(using: .utf8),
+           let state = try? Self.narrativeDecoder.decode(NarrativeState.self, from: data) {
+            narrativeStates[info.sessionId] = state
+        }
+        if info.conversationRefresh {
+            bumpSessionLiveRefresh(info.sessionId)
+        }
+        if let generation = info.persistGeneration {
+            scheduleNarrativePersist(info.sessionId, generation: generation)
+        }
+        if info.focusChanged {
+            publishNarrativeFocus()
+        }
+    }
+
+    private static func encodeNarrativeEvent(_ event: NarrativeEvent) -> String? {
+        let data: Data?
         switch event {
         case .update(let update):
-            let previous = state.segments.first { $0.segmentId == update.segment.segmentId }
-            let revisionOK = update.revision >= state.revision
-            let reduced = NarrativeCore.reduce(state, event)
-            let applied = reduced.segments.contains { $0.segmentId == update.segment.segmentId }
-            state = reduced
-            if previous == nil, applied {
-                state.segments = Self.droppingOldestLocalPending(state.segments)
-            }
-            // A new segment is a desktop turn that just opened. A live row that
-            // settles is the turn that just finished. Either one should pull
-            // the message log now, not on the next 10 s poll.
-            if revisionOK, applied {
-                if previous == nil {
-                    refreshConversation = true
-                } else if previous?.isLive == true, !update.segment.isLive {
-                    refreshConversation = true
-                }
-            }
-        case .snapshot:
-            let locals = state.segments.filter(Self.isLocalPending)
-            state = NarrativeCore.reduce(state, event)
-            state.segments = Self.restoringUncoveredLocals(locals, into: state.segments)
-            state.segments = state.orderedSegments
+            data = try? narrativeEncoder.encode(
+                TaggedNarrativeEvent(kind: "update", event: update),
+            )
         case .answer(let answer):
-            state = NarrativeCore.reduce(state, event)
-            if answer.final { refreshConversation = true }
+            data = try? narrativeEncoder.encode(
+                TaggedNarrativeEvent(kind: "answer", event: answer),
+            )
+        case .snapshot(let snapshot):
+            data = try? narrativeEncoder.encode(
+                TaggedNarrativeEvent(kind: "snapshot", event: snapshot),
+            )
         }
-        narrativeStates[sessionId] = state
-        if refreshConversation { bumpSessionLiveRefresh(sessionId) }
-        switch event {
-        case .update, .snapshot:
-            scheduleNarrativePersist(sessionId)
-        case .answer:
-            break
-        }
-        publishNarrativeFocusIfChanged(sessionId: sessionId)
+        guard let data else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     /// Put the active segment's sentence on the Live Activity rows that name those sessions.
@@ -14594,7 +14338,7 @@ final class AppModel {
     private func applyingNarrativeFocus(_ state: LiveActivityState) -> LiveActivityState {
         var copy = state
         copy.rows = state.rows.map { row in
-            guard let focus = liveActivityNarrativeFocus(sessionId: row.id) else { return row }
+            guard let focus = narrativeStore.liveFocus(sessionId: row.id) else { return row }
             return LiveActivityRow(
                 id: row.id,
                 prompt: row.prompt,
@@ -14611,19 +14355,7 @@ final class AppModel {
         return copy
     }
 
-    private func liveActivityNarrativeFocus(sessionId: String) -> String? {
-        guard let state = narrativeStates[sessionId] else { return nil }
-        let ordered = state.orderedSegments
-        guard let segment = ordered.last(where: \.isLive) ?? ordered.last else { return nil }
-        let raw = segment.isLive ? segment.focus : (segment.summary ?? segment.focus)
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
-    }
-
-    private func publishNarrativeFocusIfChanged(sessionId: String) {
-        let focus = liveActivityNarrativeFocus(sessionId: sessionId) ?? ""
-        guard narrativeFocusPublished[sessionId] != focus else { return }
-        narrativeFocusPublished[sessionId] = focus
+    private func publishNarrativeFocus() {
         guard var aggregate = aggregateLiveActivityState else { return }
         aggregate = applyingNarrativeFocus(aggregate)
         aggregateLiveActivityState = aggregate
@@ -14632,15 +14364,16 @@ final class AppModel {
     }
 
     /// Write the rows beside an existing conversation. A session with no cache file is left alone.
-    private func scheduleNarrativePersist(_ sessionId: String) {
-        narrativePersistGeneration[sessionId, default: 0] &+= 1
-        let generation = narrativePersistGeneration[sessionId] ?? 0
+    private func scheduleNarrativePersist(_ sessionId: String, generation: UInt64) {
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard let existing = await self.loadScopedConversation(sessionId) else { return }
-            guard self.narrativePersistGeneration[sessionId] == generation else { return }
-            guard let state = self.narrativeStates[sessionId] else { return }
-            guard let cache = self.conversationCache(for: sessionId) else { return }
+            guard let stateJson = Self.nonEmpty(
+                self.narrativeStore.persistStateJson(sessionId: sessionId, generation: generation),
+            ),
+                let state = Self.decodeNarrativeState(stateJson),
+                let cache = self.conversationCache(for: sessionId)
+            else { return }
             let replacement = existing.replacingNarrative(
                 segments: state.segments,
                 provenance: state.provenance,
@@ -14650,9 +14383,12 @@ final class AppModel {
                 expected: existing,
                 replacement: replacement,
             )
-            guard self.narrativePersistGeneration[sessionId] == generation else { return }
             guard case .changed(let current?) = result,
-                  let latest = self.narrativeStates[sessionId] else { return }
+                  let latestJson = Self.nonEmpty(
+                      self.narrativeStore.persistStateJson(sessionId: sessionId, generation: generation),
+                  ),
+                  let latest = Self.decodeNarrativeState(latestJson)
+            else { return }
             _ = await cache.compareAndWrite(
                 sessionId: sessionId,
                 expected: current,
@@ -14664,47 +14400,13 @@ final class AppModel {
         }
     }
 
-    private static func narrativeSessionId(_ event: NarrativeEvent) -> String {
-        switch event {
-        case .update(let update): update.sessionId
-        case .answer(let answer): answer.sessionId
-        case .snapshot(let snapshot): snapshot.sessionId
-        }
+    private static func nonEmpty(_ value: String) -> String? {
+        value.isEmpty ? nil : value
     }
 
-    private static func isLocalPending(_ segment: TurnNarrativeSegment) -> Bool {
-        segment.segmentId.hasPrefix("local-pending-")
-    }
-
-    private static func droppingOldestLocalPending(
-        _ segments: [TurnNarrativeSegment],
-    ) -> [TurnNarrativeSegment] {
-        guard let oldest = segments.filter(isLocalPending).min(by: {
-            if $0.startedAt != $1.startedAt { return $0.startedAt < $1.startedAt }
-            return $0.segmentId < $1.segmentId
-        }) else { return segments }
-        return segments.filter { $0.segmentId != oldest.segmentId }
-    }
-
-    /// Keep a placeholder whose send has no server segment yet.
-    ///
-    /// A server row covers it when that row started no more than
-    /// ``localPendingCoverSlackMs`` before the placeholder, or any time after.
-    private static func restoringUncoveredLocals(
-        _ locals: [TurnNarrativeSegment],
-        into segments: [TurnNarrativeSegment],
-    ) -> [TurnNarrativeSegment] {
-        var next = segments
-        for local in locals {
-            let covered = segments.contains { segment in
-                !isLocalPending(segment)
-                    && segment.startedAt &+ localPendingCoverSlackMs >= local.startedAt
-            }
-            if !covered, !next.contains(where: { $0.segmentId == local.segmentId }) {
-                next.append(local)
-            }
-        }
-        return next
+    private static func decodeNarrativeState(_ json: String) -> NarrativeState? {
+        guard let data = json.data(using: .utf8) else { return nil }
+        return try? narrativeDecoder.decode(NarrativeState.self, from: data)
     }
 }
 

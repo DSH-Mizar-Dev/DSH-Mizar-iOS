@@ -1,11 +1,12 @@
 import Foundation
+import MizarKit
 
 /// Keeps the socket answering while the app is on screen.
 ///
 /// A TCP socket can stay "connected" after the network carrying it disappears.
-/// The coordinator asks the host a ping with its own deadline, then drops the
-/// socket after the route-specific number of misses. Connection selection and
-/// state writes stay with its caller.
+/// The shell owns the timer task, the connection object and the ping deadline;
+/// Mizar-Core's `LinkWatchdogCore` owns the miss count, the gate and the drop
+/// decision.
 @MainActor
 final class LinkWatchdogCoordinator {
     /// The capabilities the watchdog needs from a live connection.
@@ -25,15 +26,20 @@ final class LinkWatchdogCoordinator {
         var log: @MainActor (String) -> Void
     }
 
-    static let interval: Duration = .seconds(5)
-    static let probeTimeout: Duration = .seconds(3)
-
+    private let core = LinkWatchdogCore()
     private let sleep: @MainActor (Duration) async throws -> Void
     private var watchdog: Task<Void, Never>?
-    private var misses = 0
 
     var isRunning: Bool { watchdog != nil }
-    var missCount: Int { misses }
+    var missCount: Int { Int(core.missCount()) }
+
+    private var interval: Duration {
+        .milliseconds(Int64(core.intervalMs()))
+    }
+
+    private var probeTimeout: Duration {
+        .milliseconds(Int64(core.probeTimeoutMs()))
+    }
 
     init(
         sleep: @escaping @MainActor (Duration) async throws -> Void = {
@@ -46,43 +52,47 @@ final class LinkWatchdogCoordinator {
     /// Replace the watchdog for the current socket.
     func start(using operations: Operations) {
         stop()
-        guard operations.isAppActive(), operations.currentConnection() != nil else { return }
+        guard core.start(
+            appActive: operations.isAppActive(),
+            hasConnection: operations.currentConnection() != nil,
+        ) else { return }
 
+        let interval = self.interval
+        let probeTimeout = self.probeTimeout
         watchdog = Task { [weak self, sleep] in
             while !Task.isCancelled {
                 do {
-                    try await sleep(Self.interval)
+                    try await sleep(interval)
                 } catch {
                     return
                 }
-                guard let self,
-                      !Task.isCancelled,
-                      operations.isAppActive(),
-                      !operations.isReconnecting(),
-                      let watched = operations.currentConnection()
-                else {
+                guard let self, !Task.isCancelled else { return }
+                guard self.core.tickGate(
+                    appActive: operations.isAppActive(),
+                    reconnecting: operations.isReconnecting(),
+                    hasConnection: operations.currentConnection() != nil,
+                ) else {
                     return
                 }
+                guard let watched = operations.currentConnection() else { return }
 
-                let answered = await operations.ping(watched, Self.probeTimeout)
-                guard !Task.isCancelled,
-                      operations.currentConnection() === watched
-                else {
-                    return
-                }
-                if answered {
-                    misses = 0
+                let answered = await operations.ping(watched, probeTimeout)
+                guard !Task.isCancelled else { return }
+                let decision = self.core.onProbe(
+                    stillCurrent: operations.currentConnection() === watched,
+                    answered: answered,
+                    localRoute: operations.isLocalRoute(),
+                )
+                switch decision {
+                case .keepGoing:
                     continue
+                case .ignored:
+                    return
+                case .drop:
+                    operations.log(self.core.dropLog())
+                    await operations.dropDisconnectedSocket(watched)
+                    return
                 }
-
-                misses += 1
-                let missesNeeded = operations.isLocalRoute() ? 1 : 2
-                guard misses >= missesNeeded else { continue }
-
-                operations.log("link watchdog: the link stopped answering; dropping the socket")
-                misses = 0
-                await operations.dropDisconnectedSocket(watched)
-                return
             }
         }
     }
@@ -91,6 +101,6 @@ final class LinkWatchdogCoordinator {
     func stop() {
         watchdog?.cancel()
         watchdog = nil
-        misses = 0
+        core.stop()
     }
 }

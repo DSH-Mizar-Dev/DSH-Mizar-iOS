@@ -19,7 +19,7 @@
 import Foundation
 
 /// One message waiting for the end of a turn.
-struct PendingPrompt: Identifiable, Equatable, Sendable {
+struct PendingPrompt: Identifiable, Equatable, Sendable, Codable {
     /// Identity of the bar, and of the send that consumed it.
     ///
     /// Stable across merges on purpose: a second message sent while the first
@@ -95,7 +95,7 @@ struct PendingPrompt: Identifiable, Equatable, Sendable {
 /// Its own value rather than a bool on ``PendingPrompt`` because the send is what
 /// the screen reacts to, not the bar: the bar has already gone by the time this
 /// exists.
-struct DeliveredPrompt: Identifiable, Equatable, Sendable {
+struct DeliveredPrompt: Identifiable, Equatable, Sendable, Codable {
     let id: UUID
     let sessionId: String
     let text: String
