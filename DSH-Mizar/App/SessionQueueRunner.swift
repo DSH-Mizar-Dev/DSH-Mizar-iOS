@@ -67,8 +67,12 @@ final class SessionQueueRunner {
         queueCapability: RemoteFeatureCapability,
     ) async -> SessionQueueRunOutcome {
         await controller.refreshQueueProjection(scope: scope)
+        // Completed (and canceled) operations stay in the projection so the
+        // screen can still match a proven turn receipt to its operation id,
+        // but they are history, not work. Picking the oldest one forever made
+        // every later send in the same session wait behind a finished entry.
         guard let operation = controller.queuedOperations.first(where: {
-            $0.scope == scope
+            $0.scope == scope && !Self.isTerminal($0.state)
         }) else {
             return .noWork
         }
@@ -159,6 +163,15 @@ final class SessionQueueRunner {
                 operationID: operation.id,
                 scope: scope,
             )
+        }
+    }
+
+    private static func isTerminal(_ state: SessionOperationState) -> Bool {
+        switch state {
+        case .completed, .canceled, .rejected:
+            return true
+        default:
+            return false
         }
     }
 
