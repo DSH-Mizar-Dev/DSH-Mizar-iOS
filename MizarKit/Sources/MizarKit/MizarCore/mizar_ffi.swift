@@ -786,6 +786,31 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func markdownParseJson(source: String)  -> String
     
     /**
+     * Identity derived from a secret and purpose (`host` / `device`).
+     */
+    func mizarNetIdentityDerived(secret: Data, purpose: String) throws  -> IdentityInfo
+    
+    /**
+     * This phone's identity derived from a device token.
+     */
+    func mizarNetIdentityDevice(token: String)  -> IdentityInfo
+    
+    /**
+     * Identity from a raw 32-byte Ed25519 seed.
+     */
+    func mizarNetIdentityFromSeed(seed: Data) throws  -> IdentityInfo
+    
+    /**
+     * Sign a message with the seed's endpoint key.
+     */
+    func mizarNetIdentitySign(seed: Data, message: Data) throws  -> Data
+    
+    /**
+     * Verify a signature against an endpoint id.
+     */
+    func mizarNetIdentityVerify(signature: Data, message: Data, endpointId: String)  -> Bool
+    
+    /**
      * Parse a base64url ticket wire form.
      */
     func mizarNetTicketDecode(encoded: String) throws  -> MizarNetTicketInfo
@@ -1751,6 +1776,65 @@ open func markdownParseJson(source: String) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_markdown_parse_json(self.uniffiClonePointer(),
         FfiConverterString.lower(source),$0
+    )
+})
+}
+    
+    /**
+     * Identity derived from a secret and purpose (`host` / `device`).
+     */
+open func mizarNetIdentityDerived(secret: Data, purpose: String)throws  -> IdentityInfo  {
+    return try  FfiConverterTypeIdentityInfo_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_identity_derived(self.uniffiClonePointer(),
+        FfiConverterData.lower(secret),
+        FfiConverterString.lower(purpose),$0
+    )
+})
+}
+    
+    /**
+     * This phone's identity derived from a device token.
+     */
+open func mizarNetIdentityDevice(token: String) -> IdentityInfo  {
+    return try!  FfiConverterTypeIdentityInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_identity_device(self.uniffiClonePointer(),
+        FfiConverterString.lower(token),$0
+    )
+})
+}
+    
+    /**
+     * Identity from a raw 32-byte Ed25519 seed.
+     */
+open func mizarNetIdentityFromSeed(seed: Data)throws  -> IdentityInfo  {
+    return try  FfiConverterTypeIdentityInfo_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_identity_from_seed(self.uniffiClonePointer(),
+        FfiConverterData.lower(seed),$0
+    )
+})
+}
+    
+    /**
+     * Sign a message with the seed's endpoint key.
+     */
+open func mizarNetIdentitySign(seed: Data, message: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_identity_sign(self.uniffiClonePointer(),
+        FfiConverterData.lower(seed),
+        FfiConverterData.lower(message),$0
+    )
+})
+}
+    
+    /**
+     * Verify a signature against an endpoint id.
+     */
+open func mizarNetIdentityVerify(signature: Data, message: Data, endpointId: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_identity_verify(self.uniffiClonePointer(),
+        FfiConverterData.lower(signature),
+        FfiConverterData.lower(message),
+        FfiConverterString.lower(endpointId),$0
     )
 })
 }
@@ -3113,6 +3197,196 @@ public func FfiConverterTypeHostEnginePresenceCore_lift(_ pointer: UnsafeMutable
 #endif
 public func FfiConverterTypeHostEnginePresenceCore_lower(_ value: HostEnginePresenceCore) -> UnsafeMutableRawPointer {
     return FfiConverterTypeHostEnginePresenceCore.lower(value)
+}
+
+
+
+
+
+
+/**
+ * Opaque MizarNet endpoint identity; the seed stays inside the kernel.
+ */
+public protocol MizarNetIdentityCoreProtocol: AnyObject, Sendable {
+    
+    func endpointId()  -> String
+    
+    func publicKey()  -> Data
+    
+    func shortId()  -> String
+    
+    func sign(message: Data)  -> Data
+    
+}
+/**
+ * Opaque MizarNet endpoint identity; the seed stays inside the kernel.
+ */
+open class MizarNetIdentityCore: MizarNetIdentityCoreProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mizar_ffi_fn_clone_mizarnetidentitycore(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mizar_ffi_fn_free_mizarnetidentitycore(pointer, $0) }
+    }
+
+    
+    /**
+     * Derived from an existing secret.
+     */
+public static func derived(secret: Data, purpose: String)throws  -> MizarNetIdentityCore  {
+    return try  FfiConverterTypeMizarNetIdentityCore_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_constructor_mizarnetidentitycore_derived(
+        FfiConverterData.lower(secret),
+        FfiConverterString.lower(purpose),$0
+    )
+})
+}
+    
+    /**
+     * This phone's identity derived from a device token.
+     */
+public static func device(token: String) -> MizarNetIdentityCore  {
+    return try!  FfiConverterTypeMizarNetIdentityCore_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_constructor_mizarnetidentitycore_device(
+        FfiConverterString.lower(token),$0
+    )
+})
+}
+    
+    /**
+     * From a raw 32-byte Ed25519 seed.
+     */
+public static func fromSeed(seed: Data)throws  -> MizarNetIdentityCore  {
+    return try  FfiConverterTypeMizarNetIdentityCore_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_constructor_mizarnetidentitycore_from_seed(
+        FfiConverterData.lower(seed),$0
+    )
+})
+}
+    
+
+    
+open func endpointId() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_mizarnetidentitycore_endpoint_id(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func publicKey() -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_mizarnetidentitycore_public_key(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func shortId() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_mizarnetidentitycore_short_id(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func sign(message: Data) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_mizarnetidentitycore_sign(self.uniffiClonePointer(),
+        FfiConverterData.lower(message),$0
+    )
+})
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMizarNetIdentityCore: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = MizarNetIdentityCore
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> MizarNetIdentityCore {
+        return MizarNetIdentityCore(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: MizarNetIdentityCore) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MizarNetIdentityCore {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: MizarNetIdentityCore, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMizarNetIdentityCore_lift(_ pointer: UnsafeMutableRawPointer) throws -> MizarNetIdentityCore {
+    return try FfiConverterTypeMizarNetIdentityCore.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMizarNetIdentityCore_lower(_ value: MizarNetIdentityCore) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeMizarNetIdentityCore.lower(value)
 }
 
 
@@ -4946,6 +5220,84 @@ public func FfiConverterTypeHeaderPair_lift(_ buf: RustBuffer) throws -> HeaderP
 #endif
 public func FfiConverterTypeHeaderPair_lower(_ value: HeaderPair) -> RustBuffer {
     return FfiConverterTypeHeaderPair.lower(value)
+}
+
+
+public struct IdentityInfo {
+    public var endpointId: String
+    public var shortId: String
+    public var publicKey: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(endpointId: String, shortId: String, publicKey: Data) {
+        self.endpointId = endpointId
+        self.shortId = shortId
+        self.publicKey = publicKey
+    }
+}
+
+#if compiler(>=6)
+extension IdentityInfo: Sendable {}
+#endif
+
+
+extension IdentityInfo: Equatable, Hashable {
+    public static func ==(lhs: IdentityInfo, rhs: IdentityInfo) -> Bool {
+        if lhs.endpointId != rhs.endpointId {
+            return false
+        }
+        if lhs.shortId != rhs.shortId {
+            return false
+        }
+        if lhs.publicKey != rhs.publicKey {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(endpointId)
+        hasher.combine(shortId)
+        hasher.combine(publicKey)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIdentityInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IdentityInfo {
+        return
+            try IdentityInfo(
+                endpointId: FfiConverterString.read(from: &buf), 
+                shortId: FfiConverterString.read(from: &buf), 
+                publicKey: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: IdentityInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.endpointId, into: &buf)
+        FfiConverterString.write(value.shortId, into: &buf)
+        FfiConverterData.write(value.publicKey, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIdentityInfo_lift(_ buf: RustBuffer) throws -> IdentityInfo {
+    return try FfiConverterTypeIdentityInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIdentityInfo_lower(_ value: IdentityInfo) -> RustBuffer {
+    return FfiConverterTypeIdentityInfo.lower(value)
 }
 
 
@@ -8332,6 +8684,21 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_markdown_parse_json() != 9411) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_identity_derived() != 25842) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_identity_device() != 37622) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_identity_from_seed() != 46034) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_identity_sign() != 61160) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_identity_verify() != 48972) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_ticket_decode() != 46534) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8626,6 +8993,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_hostenginepresencecore_reset() != 1970) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_mizarnetidentitycore_endpoint_id() != 54967) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_mizarnetidentitycore_public_key() != 39599) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_mizarnetidentitycore_short_id() != 63314) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_mizarnetidentitycore_sign() != 40369) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_pollrecoverycore_failures() != 24816) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8768,6 +9147,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_hostenginepresencecore_new() != 652) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_constructor_mizarnetidentitycore_derived() != 29207) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_constructor_mizarnetidentitycore_device() != 2353) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_constructor_mizarnetidentitycore_from_seed() != 36284) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_pollrecoverycore_new() != 48773) {
