@@ -612,6 +612,33 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func forkSession(sessionId: String, atSeq: Int64) throws  -> String
     
     /**
+     * Decode a `narrative.update` or `narrative.answer` push into the tagged
+     * event JSON. An empty string means the shell ignores the push.
+     */
+    func narrativeDecodeEventJson(name: String, dataJson: String)  -> String
+    
+    /**
+     * Whether the state still has genuine in-flight work.
+     */
+    func narrativeIsSessionLive(stateJson: String, latestTurn: NarrativeTurnRef?, sessionRunning: Bool?) throws  -> Bool
+    
+    /**
+     * Mark live narrative rows interrupted after the link dropped.
+     */
+    func narrativeMarkLinkInterruptedJson(stateJson: String, focus: String) throws  -> String
+    
+    /**
+     * Apply one tagged narrative event to the JSON state. The state shape is
+     * the 1.0.4 `NarrativeState` JSON.
+     */
+    func narrativeReduceJson(stateJson: String, eventJson: String) throws  -> String
+    
+    /**
+     * Merge two narrative segment lists; `null` on both sides stays `null`.
+     */
+    func narrativeUnionJson(cachedJson: String, freshJson: String) throws  -> String
+    
+    /**
      * Subscribe to host events. Zero means there is no link.
      */
     func openEvents()  -> UInt64
@@ -978,6 +1005,69 @@ open func forkSession(sessionId: String, atSeq: Int64)throws  -> String  {
     uniffi_mizar_ffi_fn_method_corehandle_fork_session(self.uniffiClonePointer(),
         FfiConverterString.lower(sessionId),
         FfiConverterInt64.lower(atSeq),$0
+    )
+})
+}
+    
+    /**
+     * Decode a `narrative.update` or `narrative.answer` push into the tagged
+     * event JSON. An empty string means the shell ignores the push.
+     */
+open func narrativeDecodeEventJson(name: String, dataJson: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_narrative_decode_event_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(name),
+        FfiConverterString.lower(dataJson),$0
+    )
+})
+}
+    
+    /**
+     * Whether the state still has genuine in-flight work.
+     */
+open func narrativeIsSessionLive(stateJson: String, latestTurn: NarrativeTurnRef?, sessionRunning: Bool?)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_narrative_is_session_live(self.uniffiClonePointer(),
+        FfiConverterString.lower(stateJson),
+        FfiConverterOptionTypeNarrativeTurnRef.lower(latestTurn),
+        FfiConverterOptionBool.lower(sessionRunning),$0
+    )
+})
+}
+    
+    /**
+     * Mark live narrative rows interrupted after the link dropped.
+     */
+open func narrativeMarkLinkInterruptedJson(stateJson: String, focus: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_narrative_mark_link_interrupted_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(stateJson),
+        FfiConverterString.lower(focus),$0
+    )
+})
+}
+    
+    /**
+     * Apply one tagged narrative event to the JSON state. The state shape is
+     * the 1.0.4 `NarrativeState` JSON.
+     */
+open func narrativeReduceJson(stateJson: String, eventJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_narrative_reduce_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(stateJson),
+        FfiConverterString.lower(eventJson),$0
+    )
+})
+}
+    
+    /**
+     * Merge two narrative segment lists; `null` on both sides stays `null`.
+     */
+open func narrativeUnionJson(cachedJson: String, freshJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_narrative_union_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(cachedJson),
+        FfiConverterString.lower(freshJson),$0
     )
 })
 }
@@ -1638,6 +1728,161 @@ public func FfiConverterTypeHeaderPair_lift(_ buf: RustBuffer) throws -> HeaderP
 #endif
 public func FfiConverterTypeHeaderPair_lower(_ value: HeaderPair) -> RustBuffer {
     return FfiConverterTypeHeaderPair.lower(value)
+}
+
+
+/**
+ * The subset of `ConversationTurn` the liveness rule reads.
+ */
+public struct NarrativeTurnRef {
+    /**
+     * Turn number, when the turn has one.
+     */
+    public var turn: Int64?
+    /**
+     * Last continuation number in a folded chain.
+     */
+    public var lastTurn: Int64?
+    /**
+     * End instant in milliseconds since the Unix epoch.
+     */
+    public var endedAtMs: Int64?
+    /**
+     * True when the end was inferred rather than read from the log.
+     */
+    public var endInferred: Bool?
+    /**
+     * Earliest log position held by the turn's markers.
+     */
+    public var firstSeq: Int64?
+    /**
+     * Inclusive durable boundary.
+     */
+    public var endSeq: Int64?
+    /**
+     * Positions of the turn's prompts and steps.
+     */
+    public var itemSeqs: [Int64]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Turn number, when the turn has one.
+         */turn: Int64?, 
+        /**
+         * Last continuation number in a folded chain.
+         */lastTurn: Int64?, 
+        /**
+         * End instant in milliseconds since the Unix epoch.
+         */endedAtMs: Int64?, 
+        /**
+         * True when the end was inferred rather than read from the log.
+         */endInferred: Bool?, 
+        /**
+         * Earliest log position held by the turn's markers.
+         */firstSeq: Int64?, 
+        /**
+         * Inclusive durable boundary.
+         */endSeq: Int64?, 
+        /**
+         * Positions of the turn's prompts and steps.
+         */itemSeqs: [Int64]) {
+        self.turn = turn
+        self.lastTurn = lastTurn
+        self.endedAtMs = endedAtMs
+        self.endInferred = endInferred
+        self.firstSeq = firstSeq
+        self.endSeq = endSeq
+        self.itemSeqs = itemSeqs
+    }
+}
+
+#if compiler(>=6)
+extension NarrativeTurnRef: Sendable {}
+#endif
+
+
+extension NarrativeTurnRef: Equatable, Hashable {
+    public static func ==(lhs: NarrativeTurnRef, rhs: NarrativeTurnRef) -> Bool {
+        if lhs.turn != rhs.turn {
+            return false
+        }
+        if lhs.lastTurn != rhs.lastTurn {
+            return false
+        }
+        if lhs.endedAtMs != rhs.endedAtMs {
+            return false
+        }
+        if lhs.endInferred != rhs.endInferred {
+            return false
+        }
+        if lhs.firstSeq != rhs.firstSeq {
+            return false
+        }
+        if lhs.endSeq != rhs.endSeq {
+            return false
+        }
+        if lhs.itemSeqs != rhs.itemSeqs {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(turn)
+        hasher.combine(lastTurn)
+        hasher.combine(endedAtMs)
+        hasher.combine(endInferred)
+        hasher.combine(firstSeq)
+        hasher.combine(endSeq)
+        hasher.combine(itemSeqs)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNarrativeTurnRef: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NarrativeTurnRef {
+        return
+            try NarrativeTurnRef(
+                turn: FfiConverterOptionInt64.read(from: &buf), 
+                lastTurn: FfiConverterOptionInt64.read(from: &buf), 
+                endedAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                endInferred: FfiConverterOptionBool.read(from: &buf), 
+                firstSeq: FfiConverterOptionInt64.read(from: &buf), 
+                endSeq: FfiConverterOptionInt64.read(from: &buf), 
+                itemSeqs: FfiConverterSequenceInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NarrativeTurnRef, into buf: inout [UInt8]) {
+        FfiConverterOptionInt64.write(value.turn, into: &buf)
+        FfiConverterOptionInt64.write(value.lastTurn, into: &buf)
+        FfiConverterOptionInt64.write(value.endedAtMs, into: &buf)
+        FfiConverterOptionBool.write(value.endInferred, into: &buf)
+        FfiConverterOptionInt64.write(value.firstSeq, into: &buf)
+        FfiConverterOptionInt64.write(value.endSeq, into: &buf)
+        FfiConverterSequenceInt64.write(value.itemSeqs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNarrativeTurnRef_lift(_ buf: RustBuffer) throws -> NarrativeTurnRef {
+    return try FfiConverterTypeNarrativeTurnRef.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNarrativeTurnRef_lower(_ value: NarrativeTurnRef) -> RustBuffer {
+    return FfiConverterTypeNarrativeTurnRef.lower(value)
 }
 
 
@@ -3328,6 +3573,103 @@ extension SnapshotDomain: Equatable, Hashable {}
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionInt64: FfiConverterRustBuffer {
+    typealias SwiftType = Int64?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterInt64.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterInt64.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionBool: FfiConverterRustBuffer {
+    typealias SwiftType = Bool?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterBool.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterBool.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeNarrativeTurnRef: FfiConverterRustBuffer {
+    typealias SwiftType = NarrativeTurnRef?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeNarrativeTurnRef.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeNarrativeTurnRef.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceInt64: FfiConverterRustBuffer {
+    typealias SwiftType = [Int64]
+
+    public static func write(_ value: [Int64], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterInt64.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Int64] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Int64]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterInt64.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
     typealias SwiftType = [String]
 
@@ -3530,6 +3872,21 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_fork_session() != 13827) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_decode_event_json() != 61340) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_is_session_live() != 46977) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_mark_link_interrupted_json() != 43149) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_reduce_json() != 21441) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_narrative_union_json() != 35203) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_open_events() != 55475) {

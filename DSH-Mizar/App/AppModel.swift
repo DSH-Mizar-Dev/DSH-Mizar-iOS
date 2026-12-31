@@ -5639,7 +5639,7 @@ final class AppModel {
                     continue
                 }
                 if name == "narrative.update" || name == "narrative.answer" {
-                    if let event = NarrativeReducer.decode(name: name, data: data) {
+                    if let event = NarrativeCore.decode(name: name, data: data) {
                         self.absorbNarrative(event)
                     }
                     continue
@@ -10803,7 +10803,7 @@ final class AppModel {
             stats: statsFrame(carrying: page.context, over: known.stats),
             deliveredSeq: known.deliveredSeq,
             contentRevision: known.contentRevision,
-            narratives: NarrativeFlow.union(known.narratives, page.narratives),
+            narratives: NarrativeCore.union(known.narratives, page.narratives),
             provenance: page.provenance ?? known.provenance,
             seqPrecisionFixed: known.seqPrecisionFixed,
         )
@@ -11733,7 +11733,7 @@ final class AppModel {
                     // stale delta cannot prove a revision. Only the staged
                     // verified commit may advance it.
                     contentRevision: cached?.contentRevision,
-                    narratives: NarrativeFlow.union(cached?.narratives, result.narratives),
+                    narratives: NarrativeCore.union(cached?.narratives, result.narratives),
                     provenance: result.provenance ?? cached?.provenance,
                     seqPrecisionFixed: markFixed ? true : cached?.seqPrecisionFixed,
                 )
@@ -14549,7 +14549,7 @@ final class AppModel {
 
     /// Whether narrative state is genuine in-flight work for this session.
     func narrativeIsLive(_ sessionId: String, latestTurn: ConversationTurn?) -> Bool {
-        NarrativeFlow.isSessionLive(
+        NarrativeCore.isSessionLive(
             narrativeState(for: sessionId),
             latestTurn: latestTurn,
             sessionRunning: sessions.first { $0.sessionId == sessionId }?.running,
@@ -14574,7 +14574,7 @@ final class AppModel {
             narrativeStates[sessionId] = current
             return
         }
-        if let merged = NarrativeFlow.union(cached?.narratives, current.segments) {
+        if let merged = NarrativeCore.union(cached?.narratives, current.segments) {
             current.segments = NarrativeState(sessionId: sessionId, segments: merged).orderedSegments
         }
         if current.provenance == nil {
@@ -14631,7 +14631,7 @@ final class AppModel {
         case .update(let update):
             let previous = state.segments.first { $0.segmentId == update.segment.segmentId }
             let revisionOK = update.revision >= state.revision
-            let reduced = NarrativeReducer.reduce(state, event)
+            let reduced = NarrativeCore.reduce(state, event)
             let applied = reduced.segments.contains { $0.segmentId == update.segment.segmentId }
             state = reduced
             if previous == nil, applied {
@@ -14649,11 +14649,11 @@ final class AppModel {
             }
         case .snapshot:
             let locals = state.segments.filter(Self.isLocalPending)
-            state = NarrativeReducer.reduce(state, event)
+            state = NarrativeCore.reduce(state, event)
             state.segments = Self.restoringUncoveredLocals(locals, into: state.segments)
             state.segments = state.orderedSegments
         case .answer(let answer):
-            state = NarrativeReducer.reduce(state, event)
+            state = NarrativeCore.reduce(state, event)
             if answer.final { refreshConversation = true }
         }
         narrativeStates[sessionId] = state
