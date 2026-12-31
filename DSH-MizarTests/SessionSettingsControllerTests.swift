@@ -114,6 +114,39 @@ struct SessionSettingsControllerTests {
         #expect(controller.phase == .confirmed)
     }
 
+    @Test("SETTINGS_UNAVAILABLE on a fresh session promotes an unprobed capability")
+    func settingsUnavailablePromotesCapability() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let scope = scope()
+        let controller = SessionSettingsController(
+            outbox: SessionOperationOutbox(
+                fileURL: directory.appendingPathComponent("outbox.json"),
+            ),
+            cache: ScopedSessionSettingsCache(
+                fileURL: directory.appendingPathComponent("cache.json"),
+            ),
+        )
+        await controller.focus(scope: scope)
+        #expect(controller.settingsCapability == .unknown)
+
+        let rpc = SessionSettingsRPC { method, _ in
+            #expect(method == SessionSettingsWireMethod.get)
+            throw MizarError(
+                code: "SETTINGS_UNAVAILABLE",
+                message: "this session has no model yet",
+            )
+        }
+        let adopted = await controller.refreshFromAuthority(
+            scope: scope,
+            rpc: rpc,
+            supportsSettingsV1: true,
+        )
+        #expect(!adopted)
+        #expect(controller.settingsCapability == .supported)
+        #expect(controller.confirmedRevision == nil)
+    }
+
     @Test("apply payload preserves the opaque decimal revision and optional model")
     func applyPayloadShape() throws {
         let scope = scope()

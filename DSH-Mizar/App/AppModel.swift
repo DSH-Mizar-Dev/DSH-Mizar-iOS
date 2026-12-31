@@ -5977,9 +5977,18 @@ final class AppModel {
         let hostSettings = pluginCapabilities.contains("session.settings.v1")
         let hostQueue = pluginCapabilities.contains("session.queue.v1")
         let engine = info.engines?.first { $0.id == agentId }
+        // A host that implements `session.settings.v1` can still fail to name
+        // an engine's settings on a fresh session. OpenCode's frozen-settings
+        // probe reads the session's model, and a session created without one
+        // has no model until the first selection -- so the probe answers nil
+        // and the picker stayed disabled with "Checking settings support"
+        // forever. The host-level capability is the contract; a missing
+        // per-engine probe is not a refusal. Explicit `supported: false` still
+        // wins, and a failed settings read still leaves the revision unknown.
+        let engineSettings = engine?.capabilities?.settings?.supported
         let settings = RemoteFeatureCapability.resolve(
             hostAdvertises: hostSettings,
-            engineSupport: engine?.capabilities?.settings?.supported,
+            engineSupport: engineSettings ?? (hostSettings ? true : nil),
         )
         let queue = RemoteFeatureCapability.resolve(
             hostAdvertises: hostQueue,
@@ -8145,6 +8154,29 @@ final class AppModel {
             return false
         }
         if case .remote(let scope) = route {
+            // No authoritative revision yet means the host's durable settings
+            // path cannot accept a selection from this phone. A fresh OpenCode
+            // session is the common case: its engine has no model until one is
+            // chosen, so `session.settings.get` answers SETTINGS_UNAVAILABLE
+            // and `session.settings.apply` cannot run either. The legacy
+            // `session.model.set` method writes the model directly and is what
+            // makes the session readable afterwards. Once the selection lands,
+            // refresh the authority so the normal durable path takes over.
+            let needsLegacyBootstrap = sessionSettings.settingsCapability != .supported
+                || sessionSettings.confirmedRevision == nil
+            if needsLegacyBootstrap {
+                let accepted = await setModelLegacy(
+                    provider: provider,
+                    model: model,
+                    effort: effort,
+                    sessionId: sessionId,
+                    previousSelection: previousSelection,
+                )
+                if accepted {
+                    await refreshSelectedSessionAuthority()
+                }
+                return accepted
+            }
             let selection = ModelSelection(
                 provider: provider,
                 model: model,
@@ -8175,9 +8207,24 @@ final class AppModel {
             return true
         }
         guard route == .localLegacy else { return false }
+        return await setModelLegacy(
+            provider: provider,
+            model: model,
+            effort: effort,
+            sessionId: sessionId,
+            previousSelection: previousSelection,
+        )
+    }
 
-        // Local-agent compatibility path only. A remote session can never
-        // reach this legacy setter.
+    /// The direct model setter used on the on-device agent and to bootstrap a
+    /// remote session whose authoritative settings cannot be read yet.
+    private func setModelLegacy(
+        provider: String,
+        model: String,
+        effort: String?,
+        sessionId: String,
+        previousSelection: ModelSelection?,
+    ) async -> Bool {
         // Remembered before the call, not after. The host has no "what is this
         // session using" read on the phone's side of the protocol, so this is
         // what lets the picker show a checkmark when it is reopened -- without
@@ -8295,6 +8342,14 @@ final class AppModel {
             return nil
         }
         if case .remote(let scope) = route {
+            // The same bootstrap as the model picker: without an authoritative
+            // revision the durable apply cannot run, so write the preset
+            // directly through the legacy setter instead of leaving the picker
+            // stuck.
+            if sessionSettings.settingsCapability != .supported
+                || sessionSettings.confirmedRevision == nil {
+                return await setPermissionLegacy(preset, sessionId: sessionId)
+            }
             // Desktop does not publish permission comparability metadata yet.
             // Leave a real change unclassified so the controller fails closed.
             let permissionChange: SessionPermissionChange? = nil
@@ -8316,9 +8371,15 @@ final class AppModel {
             return nil
         }
         guard route == .localLegacy else { return nil }
+        return await setPermissionLegacy(preset, sessionId: sessionId)
+    }
 
-        // Local-agent compatibility path only. A remote session can never reach
-        // the legacy permission setter.
+    /// The direct permission setter used on the on-device agent and to
+    /// bootstrap a remote session whose authoritative settings are unavailable.
+    private func setPermissionLegacy(
+        _ preset: String,
+        sessionId: String,
+    ) async -> SetPermissionResult? {
         guard let connection else { return nil }
         let payload = JSONValue.object([
             "sessionId": .string(sessionId),

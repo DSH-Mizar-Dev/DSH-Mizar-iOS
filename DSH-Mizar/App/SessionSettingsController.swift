@@ -675,6 +675,17 @@ final class SessionSettingsController {
                 epoch: epoch,
             )
         } catch {
+            // The host answered `session.settings.get`, so the settings
+            // boundary exists; the engine could not report it yet. OpenCode
+            // leaves a freshly created session without a model until one is
+            // selected, which makes the frozen-settings read fail before the
+            // first choice. Treating the capability as supported keeps the
+            // model and permission pickers available so the legacy setter can
+            // bootstrap the session; the next read is authoritative.
+            if settingsCapability == .unknown,
+               (error as? MizarError)?.code == "SETTINGS_UNAVAILABLE" {
+                settingsCapability = .supported
+            }
             await noteRPCCallFailure(
                 error,
                 requestedScope: scope,
