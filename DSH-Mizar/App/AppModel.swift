@@ -10864,10 +10864,7 @@ final class AppModel {
         cached: [ConversationItem],
         fresh: [ConversationItem],
     ) -> [ConversationItem] {
-        var byId: [String: ConversationItem] = [:]
-        for item in cached { byId[item.id] = item }
-        for item in fresh where byId[item.id] == nil { byId[item.id] = item }
-        return byId.values.sorted(by: ConversationItem.precedes)
+        mergeUnknownEcho(cached: cached, fresh: fresh)
     }
 
     /// Records one page's refusal from inside a synchronous cache transform.

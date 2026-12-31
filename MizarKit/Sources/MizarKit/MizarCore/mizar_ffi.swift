@@ -861,6 +861,16 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func codeSyntaxLanguageDisplayName(language: String)  -> String
     
     /**
+     * Fold prompt-less continuation turns into the turn above them.
+     */
+    func collapseContinuationsJson(turnsJson: String) throws  -> String
+    
+    /**
+     * Flatten raw session records into `ConversationItem` JSON.
+     */
+    func conversationItemsJson(recordsJson: String) throws  -> String
+    
+    /**
      * One conversation JSON, or `null` when missing or unreadable.
      */
     func conversationLoadJson(directory: String, sessionId: String)  -> String
@@ -874,6 +884,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Validate and atomically write one conversation JSON.
      */
     func conversationStoreJson(directory: String, sessionId: String, conversationJson: String) throws 
+    
+    /**
+     * Group a `SessionMessagesResult` JSON object's records into turns JSON.
+     */
+    func conversationTurnsJson(resultJson: String) throws  -> String
     
     /**
      * Queue `session.create` for a working directory. An empty directory is sent.
@@ -969,6 +984,21 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Parsed Markdown blocks as JSON.
      */
     func markdownParseJson(source: String)  -> String
+    
+    /**
+     * Merge two conversation item lists, fresh winning on duplicate ids.
+     */
+    func mergeConversationsJson(cachedItemsJson: String, freshItemsJson: String) throws  -> String
+    
+    /**
+     * Merge conversation turns by id, collapse continuations and repair chains.
+     */
+    func mergeTurnsJson(cachedTurnsJson: String, freshTurnsJson: String, preservingKnownItems: Bool) throws  -> String
+    
+    /**
+     * Merge items where the cached copy wins on duplicate ids.
+     */
+    func mergeUnknownEchoJson(cachedItemsJson: String, freshItemsJson: String) throws  -> String
     
     /**
      * Build an ack packet.
@@ -1253,6 +1283,23 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func openEvents()  -> UInt64
     
     /**
+     * Apply one command to the session outbox journal in the pure kernel.
+     *
+     * The returned envelope always includes the (possibly unchanged) journal
+     * JSON, an optional result, and an optional stable error code.
+     */
+    func outboxApplyJson(journalJson: String, commandJson: String, nowIso: String)  -> String
+    
+    /**
+     * Restore and validate the durable session outbox journal JSON.
+     *
+     * Returns an envelope `{"journal": <journal>, ...}` on success, or
+     * `{"journal": null, "error": "corruptJournal"}` when the stored text is
+     * not a valid schema-v1 journal.
+     */
+    func outboxRestoreJson(stored: String?)  -> String
+    
+    /**
      * Build a `mizar://pair?…` URI.
      */
     func pairingBuild(authority: String, code: String, hostName: String, protocolVersion: Int64, baseUrl: String?)  -> String?
@@ -1398,6 +1445,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func pushRegisterJson(fields: PushRegister)  -> String
     
     /**
+     * Reattach page-edge prompts to the turn they started.
+     */
+    func reclaimStrandedPromptsJson(turnsJson: String) throws  -> String
+    
+    /**
      * Attempts one reconnect call gets.
      */
     func reconnectAttempts(routeCount: UInt32, patient: Bool)  -> UInt32
@@ -1441,6 +1493,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * The `relay.set` object.
      */
     func relaySetJson(url: String)  -> String
+    
+    /**
+     * Give over-folded chains their own steps back when standalone copies exist.
+     */
+    func repairingOverfoldedChainsJson(turnsJson: String) throws  -> String
     
     /**
      * Queue `push.presence`. The shell reports whether it is on screen.
@@ -1608,9 +1665,24 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func setPermission(sessionId: String, preset: String) throws  -> String
     
     /**
+     * Settle running turns when the host confirms the session stopped.
+     */
+    func settlingConfirmedRunsJson(turnsJson: String, endReferenceSeconds: Double) throws  -> String
+    
+    /**
+     * Settle every stale running turn at the next turn's start.
+     */
+    func settlingStaleRunsJson(turnsJson: String) throws  -> String
+    
+    /**
      * The `skill.catalog` object. `known` is sent even when it is empty.
      */
     func skillCatalogJson(known: [SkillKnown])  -> String
+    
+    /**
+     * Detect the first running turn superseded by a later turn.
+     */
+    func staleRunningTurnJson(turnsJson: String) throws  -> String
     
     /**
      * The relay ACK JSON body for bundle ids.
@@ -2468,6 +2540,28 @@ open func codeSyntaxLanguageDisplayName(language: String) -> String  {
 }
     
     /**
+     * Fold prompt-less continuation turns into the turn above them.
+     */
+open func collapseContinuationsJson(turnsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_collapse_continuations_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(turnsJson),$0
+    )
+})
+}
+    
+    /**
+     * Flatten raw session records into `ConversationItem` JSON.
+     */
+open func conversationItemsJson(recordsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_conversation_items_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(recordsJson),$0
+    )
+})
+}
+    
+    /**
      * One conversation JSON, or `null` when missing or unreadable.
      */
 open func conversationLoadJson(directory: String, sessionId: String) -> String  {
@@ -2501,6 +2595,17 @@ open func conversationStoreJson(directory: String, sessionId: String, conversati
         FfiConverterString.lower(conversationJson),$0
     )
 }
+}
+    
+    /**
+     * Group a `SessionMessagesResult` JSON object's records into turns JSON.
+     */
+open func conversationTurnsJson(resultJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_conversation_turns_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(resultJson),$0
+    )
+})
 }
     
     /**
@@ -2719,6 +2824,43 @@ open func markdownParseJson(source: String) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_markdown_parse_json(self.uniffiClonePointer(),
         FfiConverterString.lower(source),$0
+    )
+})
+}
+    
+    /**
+     * Merge two conversation item lists, fresh winning on duplicate ids.
+     */
+open func mergeConversationsJson(cachedItemsJson: String, freshItemsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_merge_conversations_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(cachedItemsJson),
+        FfiConverterString.lower(freshItemsJson),$0
+    )
+})
+}
+    
+    /**
+     * Merge conversation turns by id, collapse continuations and repair chains.
+     */
+open func mergeTurnsJson(cachedTurnsJson: String, freshTurnsJson: String, preservingKnownItems: Bool)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_merge_turns_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(cachedTurnsJson),
+        FfiConverterString.lower(freshTurnsJson),
+        FfiConverterBool.lower(preservingKnownItems),$0
+    )
+})
+}
+    
+    /**
+     * Merge items where the cached copy wins on duplicate ids.
+     */
+open func mergeUnknownEchoJson(cachedItemsJson: String, freshItemsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_merge_unknown_echo_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(cachedItemsJson),
+        FfiConverterString.lower(freshItemsJson),$0
     )
 })
 }
@@ -3400,6 +3542,37 @@ open func openEvents() -> UInt64  {
 }
     
     /**
+     * Apply one command to the session outbox journal in the pure kernel.
+     *
+     * The returned envelope always includes the (possibly unchanged) journal
+     * JSON, an optional result, and an optional stable error code.
+     */
+open func outboxApplyJson(journalJson: String, commandJson: String, nowIso: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_outbox_apply_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(journalJson),
+        FfiConverterString.lower(commandJson),
+        FfiConverterString.lower(nowIso),$0
+    )
+})
+}
+    
+    /**
+     * Restore and validate the durable session outbox journal JSON.
+     *
+     * Returns an envelope `{"journal": <journal>, ...}` on success, or
+     * `{"journal": null, "error": "corruptJournal"}` when the stored text is
+     * not a valid schema-v1 journal.
+     */
+open func outboxRestoreJson(stored: String?) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_outbox_restore_json(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(stored),$0
+    )
+})
+}
+    
+    /**
      * Build a `mizar://pair?…` URI.
      */
 open func pairingBuild(authority: String, code: String, hostName: String, protocolVersion: Int64, baseUrl: String?) -> String?  {
@@ -3744,6 +3917,17 @@ open func pushRegisterJson(fields: PushRegister) -> String  {
 }
     
     /**
+     * Reattach page-edge prompts to the turn they started.
+     */
+open func reclaimStrandedPromptsJson(turnsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_reclaim_stranded_prompts_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(turnsJson),$0
+    )
+})
+}
+    
+    /**
      * Attempts one reconnect call gets.
      */
 open func reconnectAttempts(routeCount: UInt32, patient: Bool) -> UInt32  {
@@ -3844,6 +4028,17 @@ open func relaySetJson(url: String) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_relay_set_json(self.uniffiClonePointer(),
         FfiConverterString.lower(url),$0
+    )
+})
+}
+    
+    /**
+     * Give over-folded chains their own steps back when standalone copies exist.
+     */
+open func repairingOverfoldedChainsJson(turnsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_repairing_overfolded_chains_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(turnsJson),$0
     )
 })
 }
@@ -4234,12 +4429,46 @@ open func setPermission(sessionId: String, preset: String)throws  -> String  {
 }
     
     /**
+     * Settle running turns when the host confirms the session stopped.
+     */
+open func settlingConfirmedRunsJson(turnsJson: String, endReferenceSeconds: Double)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_settling_confirmed_runs_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(turnsJson),
+        FfiConverterDouble.lower(endReferenceSeconds),$0
+    )
+})
+}
+    
+    /**
+     * Settle every stale running turn at the next turn's start.
+     */
+open func settlingStaleRunsJson(turnsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_settling_stale_runs_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(turnsJson),$0
+    )
+})
+}
+    
+    /**
      * The `skill.catalog` object. `known` is sent even when it is empty.
      */
 open func skillCatalogJson(known: [SkillKnown]) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_skill_catalog_json(self.uniffiClonePointer(),
         FfiConverterSequenceTypeSkillKnown.lower(known),$0
+    )
+})
+}
+    
+    /**
+     * Detect the first running turn superseded by a later turn.
+     */
+open func staleRunningTurnJson(turnsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_stale_running_turn_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(turnsJson),$0
     )
 })
 }
@@ -15957,6 +16186,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_code_syntax_language_display_name() != 6571) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_collapse_continuations_json() != 24746) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_conversation_items_json() != 22371) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_conversation_load_json() != 3191) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -15964,6 +16199,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_conversation_store_json() != 10438) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_conversation_turns_json() != 47689) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_create_session() != 44172) {
@@ -16021,6 +16259,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_markdown_parse_json() != 9411) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_merge_conversations_json() != 64577) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_merge_turns_json() != 57457) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_merge_unknown_echo_json() != 34636) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_ack_packet() != 56453) {
@@ -16191,6 +16438,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_open_events() != 55475) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_outbox_apply_json() != 9164) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_outbox_restore_json() != 24526) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_build() != 19018) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -16278,6 +16531,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_push_register_json() != 54084) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_reclaim_stranded_prompts_json() != 42928) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_reconnect_attempts() != 38946) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -16303,6 +16559,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_relay_set_json() != 22798) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_repairing_overfolded_chains_json() != 37615) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_report_presence() != 44460) {
@@ -16395,7 +16654,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_set_permission() != 42613) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_settling_confirmed_runs_json() != 3025) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_settling_stale_runs_json() != 45905) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_skill_catalog_json() != 39239) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stale_running_turn_json() != 9213) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_stash_ack_body_json() != 43316) {
