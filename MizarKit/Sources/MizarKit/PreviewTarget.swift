@@ -68,10 +68,19 @@ public struct PreviewHistoryItem: Codable, Sendable, Equatable, Identifiable {
 /// stay where the settings screen manages them.
 public actor PreviewHistoryStore {
     /// How many opens one session remembers.
-    public static let limit = 50
+    public static let limit = Int(PreviewHistoryCore().limit())
+
+    private struct ItemJSON: Decodable {
+        let sessionId: String
+        let hostId: String
+        let path: String
+        let detail: String?
+        let viewedAtMs: Int64
+    }
 
     private let file: URL
-    private var entries: [String: [PreviewHistoryItem]]?
+    private let core = PreviewHistoryCore()
+    private var loaded = false
 
     /// - Parameter directory: where to keep the index. Defaults to Application
     ///   Support, beside the cache it describes.
@@ -80,130 +89,115 @@ public actor PreviewHistoryStore {
     }
 
     /// What a session was last showing.
-    ///
-    /// - Parameter sessionId: the conversation.
-    /// - Returns: the newest target, or `nil` when nothing has been opened there.
     public func last(for sessionId: String) -> PreviewTarget? {
         list(for: sessionId).first?.target
     }
 
     /// The session's opens, newest first.
-    ///
-    /// - Parameter sessionId: the conversation.
-    /// - Returns: the remembered opens. Empty when the session has none.
     public func list(for sessionId: String) -> [PreviewHistoryItem] {
-        load()[sessionId] ?? []
+        ensureLoaded()
+        let json = core.listJson(sessionId: sessionId)
+        guard let data = json.data(using: .utf8),
+              let rows = try? JSONDecoder().decode([ItemJSON].self, from: data) else {
+            return []
+        }
+        return rows.map { row in
+            PreviewHistoryItem(
+                target: PreviewTarget(
+                    sessionId: row.sessionId,
+                    hostId: row.hostId,
+                    file: DeliveredFile(path: row.path, detail: row.detail),
+                ),
+                viewedAt: Date(timeIntervalSince1970: Double(row.viewedAtMs) / 1000),
+            )
+        }
     }
 
     /// Record that a file was opened.
-    ///
-    /// An existing row with the same target id, or the same normalized path in
-    /// this session, is removed before the new row is placed first. The list
-    /// is then trimmed to ``limit``.
-    ///
-    /// - Parameters:
-    ///   - target: the file that was opened.
-    ///   - date: when it was opened. Defaults to now.
     public func remember(_ target: PreviewTarget, at date: Date = .now) {
-        var all = load()
-        var items = all[target.sessionId] ?? []
-        let path = SessionFilesAggregator.normalizePath(target.path)
-        items.removeAll { item in
-            item.id == target.id
-                || SessionFilesAggregator.normalizePath(item.target.path) == path
-        }
-        items.insert(PreviewHistoryItem(target: target, viewedAt: date), at: 0)
-        if items.count > Self.limit {
-            items.removeLast(items.count - Self.limit)
-        }
-        all[target.sessionId] = items
-        entries = all
-        write(all)
+        ensureLoaded()
+        core.remember(
+            sessionId: target.sessionId,
+            hostId: target.hostId,
+            path: target.path,
+            detail: target.detail,
+            viewedAtMs: Self.milliseconds(date),
+        )
+        write()
     }
 
     /// Drop one remembered open. The cached bytes are left alone.
-    ///
-    /// - Parameters:
-    ///   - id: ``PreviewHistoryItem/id``, which is the target's id.
-    ///   - sessionId: the conversation the row belongs to.
     public func remove(id: String, in sessionId: String) {
-        var all = load()
-        guard var items = all[sessionId] else { return }
-        let before = items.count
-        items.removeAll { $0.id == id }
-        guard items.count != before else { return }
-        if items.isEmpty {
-            all.removeValue(forKey: sessionId)
-        } else {
-            all[sessionId] = items
-        }
-        entries = all
-        write(all)
+        ensureLoaded()
+        guard core.remove(id: id, sessionId: sessionId) else { return }
+        write()
     }
 
     /// Forget one session's preview history.
-    ///
-    /// The same operation as ``forget(sessionId:)``. It rewrites the index and
-    /// does not delete anything in ``FilePreviewCache``.
-    ///
-    /// - Parameter sessionId: the conversation.
     public func clear(sessionId: String) {
         forget(sessionId: sessionId)
     }
 
     /// Forget one session's preview, for a conversation that no longer exists.
-    ///
-    /// - Parameter sessionId: the conversation.
     public func forget(sessionId: String) {
-        var all = load()
-        guard all.removeValue(forKey: sessionId) != nil else { return }
-        entries = all
-        write(all)
+        ensureLoaded()
+        guard core.clearSession(sessionId: sessionId) else { return }
+        write()
     }
 
     /// Forget every session's preview history.
-    ///
-    /// Called when the file cache is cleared: the index names files that no
-    /// longer exist, and a page that remembered one would show a broken preview
-    /// instead of its empty state.
     public func forgetAll() {
-        entries = [:]
+        ensureLoaded()
+        core.forgetAll()
         try? FileManager.default.removeItem(at: file)
     }
 
-    private func load() -> [String: [PreviewHistoryItem]] {
-        if let entries { return entries }
-        guard let data = try? Data(contentsOf: file) else {
-            entries = [:]
-            return [:]
-        }
-        let decoder = JSONDecoder()
-        if let decoded = try? decoder.decode([String: [PreviewHistoryItem]].self, from: data) {
-            entries = decoded
-            return decoded
-        }
-        // A build that stored one target per session wrote `[String: PreviewTarget]`.
-        // Each of those becomes a single history row so the last file still opens.
-        if let legacy = try? decoder.decode([String: PreviewTarget].self, from: data) {
-            var migrated: [String: [PreviewHistoryItem]] = [:]
-            for (sessionId, target) in legacy {
-                migrated[sessionId] = [PreviewHistoryItem(target: target, viewedAt: .distantPast)]
-            }
-            entries = migrated
-            write(migrated)
-            return migrated
-        }
-        entries = [:]
-        return [:]
+    private static func milliseconds(_ date: Date) -> Int64 {
+        Int64((date.timeIntervalSince1970 * 1000).rounded())
     }
 
-    private func write(_ all: [String: [PreviewHistoryItem]]) {
+    private func ensureLoaded() {
+        guard !loaded else { return }
+        loaded = true
+        guard let data = try? Data(contentsOf: file) else { return }
+        let decoder = JSONDecoder()
+        if let decoded = try? decoder.decode([String: [PreviewHistoryItem]].self, from: data) {
+            for (sessionId, items) in decoded {
+                for item in items.reversed() {
+                    core.remember(
+                        sessionId: sessionId,
+                        hostId: item.target.hostId,
+                        path: item.target.path,
+                        detail: item.target.detail,
+                        viewedAtMs: Self.milliseconds(item.viewedAt),
+                    )
+                }
+            }
+            return
+        }
+        // A build that stored one target per session wrote `[String: PreviewTarget]`.
+        if let legacy = try? decoder.decode([String: PreviewTarget].self, from: data) {
+            for (sessionId, target) in legacy {
+                core.remember(
+                    sessionId: sessionId,
+                    hostId: target.hostId,
+                    path: target.path,
+                    detail: target.detail,
+                    viewedAtMs: Self.milliseconds(.distantPast),
+                )
+            }
+            write()
+        }
+    }
+
+    private func write() {
         do {
             try FileManager.default.createDirectory(
                 at: file.deletingLastPathComponent(),
                 withIntermediateDirectories: true,
             )
-            let data = try JSONEncoder().encode(all)
+            let map = core.mapForSessionsJson(sessionIds: core.sessionIds())
+            guard let data = map.data(using: .utf8) else { return }
             try data.write(to: file, options: .atomic)
         } catch {
             // An index that cannot be written is an index that does not exist,

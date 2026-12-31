@@ -2562,6 +2562,254 @@ public func FfiConverterTypePollRecoveryCore_lower(_ value: PollRecoveryCore) ->
 
 
 
+public protocol PreviewHistoryCoreProtocol: AnyObject, Sendable {
+    
+    /**
+     * Forget one session's history. Returns whether it had any rows.
+     */
+    func clearSession(sessionId: String)  -> Bool
+    
+    /**
+     * Forget every session.
+     */
+    func forgetAll() 
+    
+    /**
+     * How many opens one session remembers.
+     */
+    func limit()  -> UInt32
+    
+    /**
+     * Session rows, newest first, as a flat JSON array.
+     */
+    func listJson(sessionId: String)  -> String
+    
+    /**
+     * Persistable map built from explicit session ids.
+     */
+    func mapForSessionsJson(sessionIds: [String])  -> String
+    
+    /**
+     * Record one open. Same id or normalized path moves to the front.
+     */
+    func remember(sessionId: String, hostId: String, path: String, detail: String?, viewedAtMs: Int64) 
+    
+    /**
+     * Drop one remembered open. Returns whether a row was removed.
+     */
+    func remove(id: String, sessionId: String)  -> Bool
+    
+    /**
+     * Session ids that currently hold at least one remembered open.
+     */
+    func sessionIds()  -> [String]
+    
+}
+open class PreviewHistoryCore: PreviewHistoryCoreProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mizar_ffi_fn_clone_previewhistorycore(self.pointer, $0) }
+    }
+public convenience init() {
+    let pointer =
+        try! rustCall() {
+    uniffi_mizar_ffi_fn_constructor_previewhistorycore_new($0
+    )
+}
+    self.init(unsafeFromRawPointer: pointer)
+}
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mizar_ffi_fn_free_previewhistorycore(pointer, $0) }
+    }
+
+    
+
+    
+    /**
+     * Forget one session's history. Returns whether it had any rows.
+     */
+open func clearSession(sessionId: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_previewhistorycore_clear_session(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Forget every session.
+     */
+open func forgetAll()  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_previewhistorycore_forget_all(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * How many opens one session remembers.
+     */
+open func limit() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_previewhistorycore_limit(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Session rows, newest first, as a flat JSON array.
+     */
+open func listJson(sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_previewhistorycore_list_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Persistable map built from explicit session ids.
+     */
+open func mapForSessionsJson(sessionIds: [String]) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_previewhistorycore_map_for_sessions_json(self.uniffiClonePointer(),
+        FfiConverterSequenceString.lower(sessionIds),$0
+    )
+})
+}
+    
+    /**
+     * Record one open. Same id or normalized path moves to the front.
+     */
+open func remember(sessionId: String, hostId: String, path: String, detail: String?, viewedAtMs: Int64)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_previewhistorycore_remember(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(hostId),
+        FfiConverterString.lower(path),
+        FfiConverterOptionString.lower(detail),
+        FfiConverterInt64.lower(viewedAtMs),$0
+    )
+}
+}
+    
+    /**
+     * Drop one remembered open. Returns whether a row was removed.
+     */
+open func remove(id: String, sessionId: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_previewhistorycore_remove(self.uniffiClonePointer(),
+        FfiConverterString.lower(id),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Session ids that currently hold at least one remembered open.
+     */
+open func sessionIds() -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_previewhistorycore_session_ids(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePreviewHistoryCore: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = PreviewHistoryCore
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> PreviewHistoryCore {
+        return PreviewHistoryCore(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: PreviewHistoryCore) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PreviewHistoryCore {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: PreviewHistoryCore, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePreviewHistoryCore_lift(_ pointer: UnsafeMutableRawPointer) throws -> PreviewHistoryCore {
+    return try FfiConverterTypePreviewHistoryCore.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePreviewHistoryCore_lower(_ value: PreviewHistoryCore) -> UnsafeMutableRawPointer {
+    return FfiConverterTypePreviewHistoryCore.lower(value)
+}
+
+
+
+
+
+
 /**
  * The running-poll state machine.
  */
@@ -6188,6 +6436,30 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_pollrecoverycore_reset() != 38231) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_previewhistorycore_clear_session() != 56817) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_previewhistorycore_forget_all() != 40103) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_previewhistorycore_limit() != 36079) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_previewhistorycore_list_json() != 34547) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_previewhistorycore_map_for_sessions_json() != 31239) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_previewhistorycore_remember() != 64061) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_previewhistorycore_remove() != 3055) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_previewhistorycore_session_ids() != 22172) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_runningpollcore_any_running() != 21886) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6243,6 +6515,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_pollrecoverycore_new() != 48773) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_constructor_previewhistorycore_new() != 40922) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_runningpollcore_new() != 23413) {
