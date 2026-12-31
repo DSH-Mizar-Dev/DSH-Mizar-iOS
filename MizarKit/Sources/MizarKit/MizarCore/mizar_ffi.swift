@@ -684,6 +684,21 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func durableSessionCreateJson(fields: DurableCreate)  -> String
     
     /**
+     * Aggregated session output files as JSON.
+     */
+    func filesAggregateOutputsJson(turnsJson: String, narrativeJson: String, workspaceRoot: String?, gitPathsJson: String) throws  -> String
+    
+    /**
+     * Index of the git entry a preview path names, or `-1`.
+     */
+    func filesMatchGitIndex(previewPath: String, entriesJson: String, workspaceRoot: String?) throws  -> Int64
+    
+    /**
+     * Normalize one workspace path.
+     */
+    func filesNormalizePath(raw: String, workspaceRoot: String?)  -> String
+    
+    /**
      * Queue `session.fork` at an inclusive log boundary. An empty session id is refused.
      */
     func forkSession(sessionId: String, atSeq: Int64) throws  -> String
@@ -1357,6 +1372,45 @@ open func durableSessionCreateJson(fields: DurableCreate) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_durable_session_create_json(self.uniffiClonePointer(),
         FfiConverterTypeDurableCreate_lower(fields),$0
+    )
+})
+}
+    
+    /**
+     * Aggregated session output files as JSON.
+     */
+open func filesAggregateOutputsJson(turnsJson: String, narrativeJson: String, workspaceRoot: String?, gitPathsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_files_aggregate_outputs_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(turnsJson),
+        FfiConverterString.lower(narrativeJson),
+        FfiConverterOptionString.lower(workspaceRoot),
+        FfiConverterString.lower(gitPathsJson),$0
+    )
+})
+}
+    
+    /**
+     * Index of the git entry a preview path names, or `-1`.
+     */
+open func filesMatchGitIndex(previewPath: String, entriesJson: String, workspaceRoot: String?)throws  -> Int64  {
+    return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_files_match_git_index(self.uniffiClonePointer(),
+        FfiConverterString.lower(previewPath),
+        FfiConverterString.lower(entriesJson),
+        FfiConverterOptionString.lower(workspaceRoot),$0
+    )
+})
+}
+    
+    /**
+     * Normalize one workspace path.
+     */
+open func filesNormalizePath(raw: String, workspaceRoot: String?) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_files_normalize_path(self.uniffiClonePointer(),
+        FfiConverterString.lower(raw),
+        FfiConverterOptionString.lower(workspaceRoot),$0
     )
 })
 }
@@ -5859,6 +5913,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_durable_session_create_json() != 53972) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_files_aggregate_outputs_json() != 29329) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_files_match_git_index() != 40996) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_files_normalize_path() != 31176) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_fork_session() != 13827) {
