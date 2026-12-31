@@ -101,13 +101,22 @@ final class AppModel {
 
         var hostId: String { directory.hostId }
         var engine: String? { directory.engine }
-    }
 
-    /// A session-catalog request's place in the current scope.
-    private struct SessionCatalogRequest: Equatable, Sendable {
-        let scope: SessionCatalogScope
-        let sequence: UInt64
-        let baselineCursor: String?
+        /// Stable key for the kernel's catalog sequence bookkeeping.
+        var catalogScopeKey: String {
+            [
+                String(directory.selectionGeneration),
+                String(directory.directoryGeneration),
+                String(epoch),
+                directory.hostId,
+                directory.engine ?? "",
+                directory.serverMode.rawValue,
+                directory.origin,
+                directory.accountId ?? "",
+            ]
+            .map { "\($0.utf8.count):\($0)" }
+            .joined(separator: "|")
+        }
     }
 
     private enum SessionCatalogApplyOutcome: Sendable {
@@ -656,7 +665,11 @@ final class AppModel {
     /// the relay minted is scoped on the computer's side and that is what the
     /// arriving rows were actually filtered by. `nil` is "all agents" -- an older
     /// host, or a pairing nobody has chosen for yet.
-    private(set) var engineScope: AgentEngine?
+    private(set) var engineScope: AgentEngine? {
+        didSet {
+            if engineScope != oldValue { syncDirectoryScope() }
+        }
+    }
 
     /// Which surface of ``engineScope`` the list is showing.
     ///
@@ -665,7 +678,11 @@ final class AppModel {
     /// bit: GUI transcripts (`source` is `claude_desktop` / `codex_desktop`)
     /// and CLI conversations are different destinations under one engine.
     /// DSH, OpenCode, Grok and Antigravity have no split, so their value is always `nil`.
-    private(set) var surfaceScope: AgentSurface?
+    private(set) var surfaceScope: AgentSurface? {
+        didSet {
+            if surfaceScope != oldValue { syncDirectoryScope() }
+        }
+    }
 
     /// What the computer last said about each agent's bridge.
     ///
@@ -882,18 +899,7 @@ final class AppModel {
     ///
     /// - Parameter rows: the list that was just read.
     private func adoptTitles(from rows: [SessionRow]) {
-        // Built as one value and assigned once: `titles` is observed, and a
-        // dictionary written key by key notifies the sidebar once per row -- on
-        // a 342-session machine that is 342 reasons to redraw the list that was
-        // just read, which is the class of cost this whole change is about.
-        var merged = titles
-        for row in rows {
-            guard let title = row.title, !title.isEmpty else { continue }
-            merged[row.sessionId] = title
-        }
-        if merged != titles {
-            titles = merged
-        }
+        applyDirectorySnapshot(directoryCore.mergeTitles(rows: rows))
     }
 
     /// Fetch titles for sessions that do not have one yet.
@@ -924,7 +930,7 @@ final class AppModel {
         for sessionId in missing {
             guard let frame = await stats(for: sessionId) else { continue }
             if let title = frame.title, !title.isEmpty {
-                titles[sessionId] = title
+                applyDirectorySnapshot(directoryCore.setTitle(sessionId: sessionId, title: title))
                 learned = true
             }
         }
@@ -1976,6 +1982,8 @@ final class AppModel {
     /// conversation that will not load is a screen with no messages, an index
     /// that will not load is a list with no rows.
     private let indexStore: any SessionIndexStore
+    /// The session directory state machine, owned by MizarCore.
+    @ObservationIgnored private let directoryCore = AppDirectoryCore()
 
     /// The process text of turns the relay delivered while the computer was
     /// offline.
@@ -1999,10 +2007,6 @@ final class AppModel {
     /// checked write. Reusing it lets `saveChecked` answer `.unchanged` during a
     /// ten-second poll that learned nothing.
     @ObservationIgnored private var sessionDirectoryUpdatedAt: Date?
-    /// Scopes that proved `session.catalog` is unavailable on this connection.
-    @ObservationIgnored private var sessionCatalogLegacyScopes: Set<SessionCatalogScope> = []
-    /// Monotonic request order for one connection's catalog reads.
-    @ObservationIgnored private var nextSessionCatalogSequence: UInt64 = 0
     /// Changes when the exact server/account/host/agent directory below the
     /// socket changes, including an A → B → A round trip on one connection.
     @ObservationIgnored private var sessionDirectoryGeneration: UInt64 = 0
@@ -2010,8 +2014,6 @@ final class AppModel {
     /// stopped while the cache still draws it running. One timestamp per
     /// session so a failed confirmation is not retried on every poll.
     @ObservationIgnored private var newestRunRecoveryAttemptedAt: [String: Date] = [:]
-    /// The newest request whose answer has been allowed to publish.
-    @ObservationIgnored private var appliedSessionCatalogSequence: [SessionCatalogScope: UInt64] = [:]
     /// One checked write at a time. There is no main-actor polling loop while a
     /// disk store is suspended.
     @ObservationIgnored private let sessionDirectoryWriteGate = SessionDirectoryWriteGate()
@@ -3494,12 +3496,12 @@ final class AppModel {
             return
         }
         guard let indexes = sessionIndexStore(for: hostId) else {
-            hasStoredIndex = false
+            applyDirectorySnapshot(directoryCore.setHasStoredIndex(false))
             log.add(.cache, "index: no exact server scope for \(hostId)")
             return
         }
         guard let storedIdentity = sessionDirectoryIdentity(for: hostId) else {
-            hasStoredIndex = false
+            applyDirectorySnapshot(directoryCore.setHasStoredIndex(false))
             log.add(.cache, "index: authorization scope for \(hostId) is incomplete")
             return
         }
@@ -3552,13 +3554,9 @@ final class AppModel {
         // The overlay is a row store of its own: a session the host never listed
         // can still have a stash body. Publish it whether or not an index exists.
         // The no-index path invents no index, cursor, title or membership.
-        stashOverlayEntries = overlay
-        publishMergedSessions()
-        // The session index and the stash overlay are separate durable records.
-        // A scoped overlay row with a readable body is enough for the failed
-        // connection screen to keep the shell instead of hiding that body.
-        hasStoredIndex = hasStoredIndex || !sessions.isEmpty
-        sessionsAreKnown = sessionsAreKnown || !overlay.isEmpty
+        applyDirectorySnapshot(
+            directoryCore.setOverlay(overlay, markSessionsKnown: !overlay.isEmpty)
+        )
 
         guard let merged = mergedForRecovery else { return }
         Task { [weak self] in
@@ -3692,44 +3690,15 @@ final class AppModel {
         return nil
     }
 
-    /// The directory currently visible in this exact agent scope.
+    /// The directory currently visible in this exact agent scope, owned by MizarCore.
     private func currentSessionIndex(hostId: String) -> SessionIndex {
-        let overlayIds = Set(stashOverlayEntries.map(\.sessionId))
-        var index = SessionIndex(
-            hostId: hostId,
-            sessions: hostSessions,
-            titles: titles.filter { !overlayIds.contains($0.key) },
-            workspaces: workspaces,
-            updatedAt: sessionDirectoryUpdatedAt ?? Date(),
-        )
-        index.historicalSessions = historicalHostSessions.isEmpty
-            ? nil
-            : historicalHostSessions
-        index.catalogCursor = sessionCatalogCursor
-        return index
+        directoryCore.currentIndex(hostId: hostId)
     }
 
     /// Project one checked directory into the model. The caller owns scope and
     /// persistence checks; this is the one publication point for catalog data.
     private func adoptSessionDirectory(_ index: SessionIndex) {
-        hostSessions = Self.scoped(index.sessions, to: engineScope)
-        historicalHostSessions = Self.scoped(index.historicalSessions ?? [], to: engineScope)
-        sessionCatalogCursor = index.catalogCursor
-        sessionDirectoryUpdatedAt = index.updatedAt
-        adoptTitles(from: hostSessions + historicalHostSessions)
-        if !index.titles.isEmpty {
-            var next = titles
-            next.merge(index.titles) { _, stored in stored }
-            if next != titles { titles = next }
-        }
-        if let storedWorkspaces = index.workspaces {
-            workspaces = Self.scoped(storedWorkspaces, to: engineScope)
-        }
-        hasStoredIndex = !hostSessions.isEmpty
-            || !historicalHostSessions.isEmpty
-            || !(workspaces ?? []).isEmpty
-        sessionsAreKnown = true
-        publishMergedSessions()
+        applyDirectorySnapshot(directoryCore.adoptIndex(index))
     }
 
     /// Restore rows proven by this exact scope's persisted workspace membership
@@ -3831,18 +3800,15 @@ final class AppModel {
             // Overlay titles are inferred from a letter. They stay on screen,
             // and they stay out of the index: the next launch must not treat
             // them as something the host said.
-            let overlayIds = Set(stashOverlayEntries.map(\.sessionId))
-            let hostTitles = titles.filter { !overlayIds.contains($0.key) }
+            let index = directoryCore.currentIndex(hostId: hostId)
             log.add(
                 .cache,
-                "index: wrote \(hostSessions.count) sessions, \(hostTitles.count) titles"
-                    + (workspaces.map { ", \($0.count) workspaces" } ?? ", no workspace list"),
+                "index: wrote \(index.sessions.count) sessions, \(index.titles.count) titles"
+                    + (index.workspaces.map { ", \($0.count) workspaces" } ?? ", no workspace list"),
             )
-            var index = currentSessionIndex(hostId: hostId)
-            index.titles = hostTitles
             switch await indexes.saveChecked(index) {
             case .persisted, .unchanged:
-                sessionDirectoryUpdatedAt = index.updatedAt
+                applyDirectorySnapshot(directoryCore.noteWritten(updatedAt: index.updatedAt))
                 return true
             case .failed:
                 log.add(.cache, "index: checked write failed; keeping the previous directory")
@@ -4360,8 +4326,7 @@ final class AppModel {
             guard host.hostId == self.host?.hostId,
                   sessionDirectoryIdentity(for: host.hostId) == identity
             else { return applied }
-            stashOverlayEntries = confirmed
-            publishMergedSessions()
+            applyDirectorySnapshot(directoryCore.setOverlay(confirmed, markSessionsKnown: false))
         }
         return applied
     }
@@ -4381,33 +4346,50 @@ final class AppModel {
         guard host?.hostId == hostId,
               sessionDirectoryIdentity(for: hostId) == identity
         else { return }
-        stashOverlayEntries = pruned
-        publishMergedSessions()
+        applyDirectorySnapshot(directoryCore.setOverlay(pruned, markSessionsKnown: false))
     }
 
     /// Replace the host's session list and redraw, without touching the overlay store.
     private func replaceHostSessions(_ rows: [SessionRow]) {
-        hostSessions = rows
-        publishMergedSessions()
+        applyDirectorySnapshot(directoryCore.setHostRows(rows))
     }
 
-    /// The list on screen: scoped host rows plus overlay rows the host has not named.
+    /// The list on screen, projected from the directory core.
     private func publishMergedSessions() {
-        var visibleHost = Self.scoped(hostSessions, to: engineScope)
-        visibleHost = Self.surfaced(visibleHost, to: surfaceScope)
-        let hostIds = Set(visibleHost.map(\.sessionId))
-            .union(historicalSessions.map(\.sessionId))
-        let overlayRows = stashOverlayEntries
-            .filter { !hostIds.contains($0.sessionId) }
-            .map { StashSessionOverlay.sessionRow(for: $0) }
-        let merged = StashSessionOverlay.mergedList(host: visibleHost, overlay: overlayRows)
-        guard merged != sessions else { return }
-        sessions = merged
-        for row in overlayRows where titles[row.sessionId] == nil {
-            if let title = row.title, !title.isEmpty {
-                titles[row.sessionId] = title
-            }
+        applyDirectorySnapshot(directoryCore.snapshot())
+    }
+
+    private func applyDirectorySnapshot(_ snapshot: AppDirectoryCore.Snapshot?) {
+        guard let snapshot else { return }
+        if hostSessions != snapshot.hostSessions { hostSessions = snapshot.hostSessions }
+        if historicalHostSessions != snapshot.historicalHostSessions {
+            historicalHostSessions = snapshot.historicalHostSessions
         }
+        if titles != snapshot.titles { titles = snapshot.titles }
+        if workspaces != snapshot.workspaces { workspaces = snapshot.workspaces }
+        if stashOverlayEntries != snapshot.overlayEntries {
+            stashOverlayEntries = snapshot.overlayEntries
+        }
+        if sessionCatalogCursor != snapshot.catalogCursor {
+            sessionCatalogCursor = snapshot.catalogCursor
+        }
+        if sessionDirectoryUpdatedAt != snapshot.updatedAt {
+            sessionDirectoryUpdatedAt = snapshot.updatedAt
+        }
+        if sessionsAreKnown != snapshot.sessionsKnown {
+            sessionsAreKnown = snapshot.sessionsKnown
+        }
+        if hasStoredIndex != snapshot.hasStoredIndex {
+            hasStoredIndex = snapshot.hasStoredIndex
+        }
+        if sessions != snapshot.sessions { sessions = snapshot.sessions }
+    }
+
+    private func syncDirectoryScope() {
+        applyDirectorySnapshot(directoryCore.setScope(
+            engine: engineScope?.rawValue,
+            surface: surfaceScope?.rawValue,
+        ))
     }
 
     /// The replayed process text for one session, by turn number.
@@ -4482,7 +4464,7 @@ final class AppModel {
         guard host?.hostId == next.hostId,
               sessionDirectoryIdentity(for: next.hostId) == overlayIdentity
         else { return false }
-        stashOverlayEntries = overlay
+        applyDirectorySnapshot(directoryCore.setOverlay(overlay, markSessionsKnown: false))
         // The next launch opens this one. Remembered here, when the operator
         // chose it, rather than when a connection happens to succeed: where they
         // chose to be is the question the next launch asks.
@@ -4909,8 +4891,7 @@ final class AppModel {
             log.add(.cache, "onboarding: overlay discarded; its exact scope changed")
             return false
         }
-        stashOverlayEntries = overlay
-        publishMergedSessions()
+        applyDirectorySnapshot(directoryCore.setOverlay(overlay, markSessionsKnown: false))
 
         if case .supported(let overview) = snapshot.usage {
             saveCachedUsage(overview, hostId: host.hostId)
@@ -4959,15 +4940,7 @@ final class AppModel {
         // The cross belonged to the link that was just closed. A redial, or a
         // different computer, is a new picture.
         linkFailure = nil
-        hostSessions = []
-        historicalHostSessions = []
-        sessionCatalogCursor = nil
-        sessionDirectoryUpdatedAt = nil
-        sessionCatalogLegacyScopes.removeAll()
-        appliedSessionCatalogSequence.removeAll()
-        sessions = []
-        stashOverlayEntries = []
-        sessionsAreKnown = false
+        applyDirectorySnapshot(directoryCore.clearAll())
         if !preserveSelection {
             selectedSessionId = nil
         }
@@ -4978,9 +4951,6 @@ final class AppModel {
         // computer's own list: leaving it in place means the next machine's sessions
         // are drawn under this one's workspace names -- and a deleted workspace
         // belonging to a computer this phone is no longer paired with comes back.
-        titles = [:]
-        workspaces = nil
-        hasStoredIndex = false
         // The catalogues, the pending set and the host events are that computer's too,
         // and they are kept rather than re-read: leaving them is how the second
         // machine's picker offered the first machine's models. They are also
@@ -5276,11 +5246,13 @@ final class AppModel {
         includeLegacyWorkspaces: Bool,
         historyValidity: (@MainActor () -> Bool)? = nil,
     ) async throws -> SessionCatalogApplyOutcome {
-        guard let request = beginSessionCatalogRequest(),
+        guard let scope = sessionCatalogScope,
               historyValidity?() ?? true
         else { return .ignored }
+        let scopeKey = scope.catalogScopeKey
+        let request = directoryCore.beginRequest(scopeKey: scopeKey, hostId: scope.hostId)
 
-        if !sessionCatalogLegacyScopes.contains(request.scope) {
+        if !directoryCore.isLegacyScope(scopeKey: scopeKey) {
             do {
                 let payload = SessionWirePayload.sessionCatalog(cursor: request.baselineCursor)
                 let response = try await loggedCall(
@@ -5289,36 +5261,40 @@ final class AppModel {
                     on: connection,
                     as: SessionCatalogResult.self,
                 )
-                guard historyValidity?() ?? true else { return .ignored }
+                guard historyValidity?() ?? true else {
+                    directoryCore.rejectPrepared(requestId: request.requestId)
+                    return .ignored
+                }
                 guard !response.complete || response.reset || request.baselineCursor != nil else {
+                    directoryCore.rejectPrepared(requestId: request.requestId)
                     log.add(
                         .sync,
                         "catalog: complete delta without its request baseline cursor was ignored",
                     )
                     return .ignored
                 }
-                let committed = await commitSessionDirectory(
-                    for: request,
+                guard let proposed = directoryCore.prepareCatalog(
+                    requestId: request.requestId,
+                    currentScopeKey: sessionCatalogScope?.catalogScopeKey,
+                    result: response,
                     allowCursorAdvance: response.complete,
-                ) { baseline in
-                    var proposed = SessionDirectory.applyingCatalog(
-                        response,
-                        to: baseline,
-                        agentId: request.scope.engine,
-                    )
-                    if !response.complete {
-                        // An incomplete page may merge the rows it did send,
-                        // but it cannot prove removals or advance beyond the
-                        // unknown gap.
-                        proposed.catalogCursor = baseline.catalogCursor
-                    }
-                    return proposed
-                }
+                ) else { return .ignored }
+                let committed = await commitPreparedSessionDirectory(
+                    requestId: request.requestId,
+                    proposed: proposed,
+                    scope: scope,
+                )
                 return committed ? .applied(complete: response.complete) : .ignored
             } catch let error as MizarError where error.known == .notImplemented {
-                guard request.scope == sessionCatalogScope else { return .ignored }
-                sessionCatalogLegacyScopes.insert(request.scope)
+                guard sessionCatalogScope?.catalogScopeKey == scopeKey else {
+                    directoryCore.rejectPrepared(requestId: request.requestId)
+                    return .ignored
+                }
+                directoryCore.noteLegacyScope(scopeKey: scopeKey)
                 log.add(.sync, "catalog: session.catalog.v1 unavailable; using legacy merge for this connection")
+            } catch {
+                directoryCore.rejectPrepared(requestId: request.requestId)
+                throw error
             }
         }
 
@@ -5328,7 +5304,10 @@ final class AppModel {
             as: SessionListResult.self,
         )
         guard historyValidity?() ?? true,
-              request.scope == sessionCatalogScope else { return .ignored }
+              sessionCatalogScope?.catalogScopeKey == scopeKey else {
+            directoryCore.rejectPrepared(requestId: request.requestId)
+            return .ignored
+        }
         var workspaceResult: WorkspaceListResult?
         if includeLegacyWorkspaces {
             // Workspace is optional after the session list. A failure leaves the
@@ -5340,40 +5319,24 @@ final class AppModel {
                 as: WorkspaceListResult.self,
             )
             guard historyValidity?() ?? true,
-                  request.scope == sessionCatalogScope else { return .ignored }
-        }
-        let committed = await commitSessionDirectory(
-            for: request,
-            allowCursorAdvance: false,
-        ) { baseline in
-            var proposed = SessionDirectory.applyingLegacyList(
-                result.items,
-                to: baseline,
-                agentId: request.scope.engine,
-            )
-            if let workspaceResult, workspaceResult.complete {
-                proposed.workspaces = mergingLegacyWorkspaceMembership(
-                    workspaceResult.items,
-                    into: proposed.workspaces,
-                    listedSessionIds: Set(result.items.map(\.sessionId)),
-                    retainedSessionIds: Set(proposed.sessions.map(\.sessionId)),
-                )
+                  sessionCatalogScope?.catalogScopeKey == scopeKey else {
+                directoryCore.rejectPrepared(requestId: request.requestId)
+                return .ignored
             }
-            return proposed
         }
-        return committed ? .applied(complete: true) : .ignored
-    }
-
-    /// Claim a request before its first suspension. The cursor is part of the
-    /// request so a delta can only land on the directory it was computed from.
-    private func beginSessionCatalogRequest() -> SessionCatalogRequest? {
-        guard let scope = sessionCatalogScope else { return nil }
-        nextSessionCatalogSequence &+= 1
-        return SessionCatalogRequest(
+        guard let proposed = directoryCore.prepareLegacyList(
+            requestId: request.requestId,
+            currentScopeKey: sessionCatalogScope?.catalogScopeKey,
+            items: result.items,
+            workspaceItems: workspaceResult?.items,
+            workspacesComplete: workspaceResult?.complete ?? false,
+        ) else { return .ignored }
+        let committed = await commitPreparedSessionDirectory(
+            requestId: request.requestId,
+            proposed: proposed,
             scope: scope,
-            sequence: nextSessionCatalogSequence,
-            baselineCursor: sessionCatalogCursor,
         )
+        return committed ? .applied(complete: true) : .ignored
     }
 
     /// Run one main-actor directory mutation and checked write while holding
@@ -5387,70 +5350,68 @@ final class AppModel {
         return result
     }
 
-    /// Publish and persist one directory transaction.
-    private func commitSessionDirectory(
-        for request: SessionCatalogRequest,
-        allowCursorAdvance: Bool,
-        transform: @MainActor (SessionIndex) -> SessionIndex,
+    /// Persist one prepared catalog transaction, then let MizarCore publish it.
+    private func commitPreparedSessionDirectory(
+        requestId: UInt64,
+        proposed: SessionIndex,
+        scope: SessionCatalogScope,
     ) async -> Bool {
         let committed = await withSessionDirectoryWrite { () -> Bool in
-            guard request.scope == sessionCatalogScope,
-                  request.sequence > (appliedSessionCatalogSequence[request.scope] ?? 0),
-                  request.baselineCursor == sessionCatalogCursor,
-                  let indexes = sessionIndexStore(for: request.scope.hostId)
-            else {
+            guard let indexes = sessionIndexStore(for: scope.hostId) else {
+                directoryCore.rejectPrepared(requestId: requestId)
                 log.add(.cache, "catalog: answer dropped before commit; its scope or cursor baseline changed")
                 return false
             }
-
-            let baseline = currentSessionIndex(hostId: request.scope.hostId)
-            var next = transform(baseline)
-            next.hostId = request.scope.hostId
-            if !allowCursorAdvance {
-                next.catalogCursor = request.baselineCursor
-            }
-            switch await indexes.saveChecked(next) {
+            switch await indexes.saveChecked(proposed) {
             case .persisted, .unchanged:
                 break
             case .failed, .unverified:
+                directoryCore.rejectPrepared(requestId: requestId)
                 log.add(.cache, "catalog: checked write did not persist; rows, removals and cursor stay uncommitted")
                 return false
             }
-            guard request.scope == sessionCatalogScope,
-                  request.baselineCursor == sessionCatalogCursor
-            else { return false }
-            adoptSessionDirectory(next)
-            appliedSessionCatalogSequence[request.scope] = request.sequence
+            guard let currentScope = sessionCatalogScope,
+                  currentScope.catalogScopeKey == scope.catalogScopeKey else {
+                directoryCore.rejectPrepared(requestId: requestId)
+                log.add(.cache, "catalog: answer dropped before commit; its scope or cursor baseline changed")
+                return false
+            }
+            guard let snapshot = directoryCore.commitPrepared(
+                requestId: requestId,
+                currentScopeKey: currentScope.catalogScopeKey,
+            ) else {
+                log.add(.cache, "catalog: answer dropped before commit; its scope or cursor baseline changed")
+                return false
+            }
+            applyDirectorySnapshot(snapshot)
             // The catalog is the only thing that can hand this phone a trusted
             // content revision; schedule the body re-stage from exactly what
             // was just adopted, in exactly this directory identity.
             scheduleContentRevisionSyncs(
-                directory: request.scope.directory,
+                directory: scope.directory,
                 activeRows: hostSessions,
             )
             return true
         }
         guard committed else { return false }
-
-        guard request.scope == sessionCatalogScope else { return false }
+        guard sessionCatalogScope?.catalogScopeKey == scope.catalogScopeKey else { return false }
         guard !stashOverlayEntries.isEmpty else { return true }
-        let hostId = request.scope.hostId
+        let hostId = scope.hostId
         let known = Set(hostSessions.map(\.sessionId))
         guard stashOverlayEntries.contains(where: { known.contains($0.sessionId) }) else {
             return true
         }
         _ = await stashOverlay.prune(
             hostId: hostId,
-            scopeKey: request.scope.directory.stashOverlayScopeKey,
+            scopeKey: scope.directory.stashOverlayScopeKey,
             knownSessionIds: known,
         )
         let pruned = await confirmedStashOverlay(
             hostId: hostId,
-            identity: request.scope.directory,
+            identity: scope.directory,
         )
-        guard request.scope == sessionCatalogScope else { return false }
-        stashOverlayEntries = pruned
-        publishMergedSessions()
+        guard sessionCatalogScope?.catalogScopeKey == scope.catalogScopeKey else { return false }
+        applyDirectorySnapshot(directoryCore.setOverlay(pruned, markSessionsKnown: false))
         return true
     }
 
@@ -5773,12 +5734,10 @@ final class AppModel {
         guard let sessionId = data["sessionId"]?.stringValue, !sessionId.isEmpty, !removed else { return }
         bumpSessionLiveRefresh(sessionId)
         guard let running = data["running"]?.boolValue,
-              let index = hostSessions.firstIndex(where: { $0.sessionId == sessionId }),
-              hostSessions[index].running != running
+              let row = hostSessions.first(where: { $0.sessionId == sessionId }),
+              row.running != running
         else { return }
-        var rows = hostSessions
-        rows[index] = rows[index].settingRunning(running)
-        replaceHostSessions(rows)
+        applyDirectorySnapshot(directoryCore.setRunning(sessionId: sessionId, running: running))
     }
 
     /// Move the live-refresh generation for one session.
@@ -6970,16 +6929,7 @@ final class AppModel {
         // The old lists were already filtered before this correction arrived.
         // Re-filtering them cannot recover rows discarded under the wrong
         // engine and would carry another agent's rows across the boundary.
-        hostSessions = []
-        historicalHostSessions = []
-        workspaces = nil
-        titles = [:]
-        sessionCatalogCursor = nil
-        sessionDirectoryUpdatedAt = nil
-        sessions = []
-        hasStoredIndex = false
-        sessionsAreKnown = false
-        publishMergedSessions()
+        applyDirectorySnapshot(directoryCore.clearAll())
         guard let selectedHost = host else { return }
         var current = selectedHost
         let wire = engine.rawValue
@@ -7814,19 +7764,19 @@ final class AppModel {
             agentAvailable: true,
             cwd: cwd,
         )
-        hostSessions = CreatedSessionAdoption.sessionsAfterCreate(
+        let nextSessions = CreatedSessionAdoption.sessionsAfterCreate(
             current: hostSessions,
             previous: oldSessions,
             new: row,
         )
-        publishMergedSessions()
+        applyDirectorySnapshot(directoryCore.setHostRows(nextSessions))
         guard let next = CreatedSessionAdoption.workspacesAfterCreate(
             current: workspaces,
             previous: oldWorkspaces,
             cwd: cwd,
             sessionId: sessionId,
         ) else { return }
-        workspaces = next
+        applyDirectorySnapshot(directoryCore.setWorkspaces(next))
     }
 
     /// Branch through the selected turn's exact inclusive log boundary.
@@ -8666,14 +8616,7 @@ final class AppModel {
         await connection?.disconnect()
         clearConnection()
         welcome = nil
-        hostSessions = []
-        historicalHostSessions = []
-        sessionCatalogCursor = nil
-        sessionDirectoryUpdatedAt = nil
-        sessionCatalogLegacyScopes.removeAll()
-        appliedSessionCatalogSequence.removeAll()
-        sessions = []
-        stashOverlayEntries = []
+        applyDirectorySnapshot(directoryCore.clearAll())
         selectedSessionId = nil
         // Captured first. Iterating `hosts` after `hosts = []` walked an empty
         // array, so "start over" left every stored session list on disk.
@@ -8692,9 +8635,6 @@ final class AppModel {
                 await stashOverlay.remove(hostId: forgotten, scopeKey: scopeKey)
             }
         }
-        titles = [:]
-        workspaces = nil
-        hasStoredIndex = false
         // Every host-scoped value, for every machine at once. `connection` is
         // already nil, so none of these is readable any more -- dropping them is
         // what keeps them out of the next pairing's export.
@@ -11432,7 +11372,7 @@ final class AppModel {
         // keeps an observed dictionary from notifying the sidebar once per
         // session.
         if let title = entry.session.title, !title.isEmpty, titles[entry.session.sessionId] != title {
-            titles[entry.session.sessionId] = title
+            applyDirectorySnapshot(directoryCore.setTitle(sessionId: entry.session.sessionId, title: title))
         }
         if synced.succeeded {
             return await markConversationSynced(

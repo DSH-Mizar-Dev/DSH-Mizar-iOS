@@ -4196,6 +4196,922 @@ public func FfiConverterTypePreviewHistoryCore_lower(_ value: PreviewHistoryCore
 
 
 /**
+ * Scripted punch engine; the shell moves bytes and advances the clock.
+ */
+public protocol PunchEngineCoreProtocol: AnyObject, Sendable {
+    
+    /**
+     * Start a dial. `Ok(Some(id))` adopts an existing session; `Ok(None)`
+     * means the dial is in flight.
+     */
+    func beginDial(nowMs: UInt64, endpointId: String, hints: [HostPortInfo], timeoutMs: UInt64) throws  -> UInt64?
+    
+    /**
+     * Close one session and queue its close datagram.
+     */
+    func closeSession(connectionId: UInt64) 
+    
+    /**
+     * Datagrams produced since the last drain.
+     */
+    func drainOutbound()  -> [DatagramInfo]
+    
+    /**
+     * This endpoint's id.
+     */
+    func endpointId()  -> String
+    
+    /**
+     * Whether a STUN budget is still open and a request is unanswered.
+     */
+    func gathering(nowMs: UInt64)  -> Bool
+    
+    /**
+     * Health of the session that was opened last.
+     */
+    func health()  -> PunchHealthInfo
+    
+    /**
+     * The bound address datagrams are sent from, once started.
+     */
+    func localAddress()  -> HostPortInfo
+    
+    /**
+     * Candidates this endpoint would put in a signaling hello.
+     */
+    func localCandidates()  -> [CandidateInfo]
+    
+    /**
+     * Whether the half-lease renew should be sent.
+     */
+    func mappingRenewDue(nowMs: UInt64)  -> Bool
+    
+    /**
+     * Replace host candidates and ask STUN again. Live sessions stay put.
+     */
+    func networkChanged(nowMs: UInt64, hosts: [String]) 
+    
+    /**
+     * Dial or accept.
+     */
+    func noteIntent(intent: PunchIntentInfo) 
+    
+    /**
+     * The router forgot the mapping. Stop advertising it.
+     */
+    func noteMappingFailed() 
+    
+    /**
+     * The router extended the lease. The original interval stays.
+     */
+    func noteMappingRenewed(nowMs: UInt64, mapping: PortMappingInfo) 
+    
+    /**
+     * Pair the first reflexive address with a granted external port.
+     * Returns false when there is no reflexive address yet.
+     */
+    func notePortMapping(nowMs: UInt64, mapping: PortMappingInfo)  -> Bool
+    
+    /**
+     * Candidates the peer announced.
+     */
+    func offerCandidates(nowMs: UInt64, candidates: [CandidateInfo]) 
+    
+    /**
+     * Advance punch rounds, commits, and session timers to `now_ms`.
+     */
+    func poll(nowMs: UInt64) 
+    
+    /**
+     * Next reassembled message on a session.
+     */
+    func popMessage(connectionId: UInt64)  -> Data?
+    
+    /**
+     * Next dial or punch uses this connection id.
+     */
+    func pushConnectionId(id: UInt64) 
+    
+    /**
+     * Next ephemeral secret, which must be 32 bytes.
+     */
+    func pushEphemeralSecret(secret: Data) throws 
+    
+    /**
+     * Feed one datagram that arrived from `ip:port`.
+     */
+    func pushInbound(nowMs: UInt64, ip: String, port: UInt16, bytes: Data) 
+    
+    /**
+     * Next STUN transaction id, which must be 12 bytes. Empty input is ignored.
+     */
+    func pushStunTransaction(id: Data) throws 
+    
+    /**
+     * Send one message on a live session.
+     */
+    func send(connectionId: UInt64, bytes: Data, nowMs: UInt64) throws 
+    
+    /**
+     * Address the local socket is bound to. Pass it before `start`.
+     */
+    func setLocalAddress(ip: String, port: UInt16) 
+    
+    /**
+     * STUN servers to ask when `start` or `network_changed` arms gathering.
+     */
+    func setStunServers(servers: [HostPortInfo]) 
+    
+    /**
+     * Close sessions, drop the dial, and forget candidates.
+     */
+    func shutdown() 
+    
+    /**
+     * Bind and gather. A second call does nothing.
+     */
+    func start(nowMs: UInt64, hosts: [String]) throws 
+    
+    /**
+     * Next session offered to an accepting connection.
+     */
+    func takeIncoming()  -> UInt64?
+    
+    /**
+     * The dial's outcome, if one is ready. Taking it frees the dial slot.
+     */
+    func takeOutcome()  -> DialOutcomeInfo?
+    
+}
+/**
+ * Scripted punch engine; the shell moves bytes and advances the clock.
+ */
+open class PunchEngineCore: PunchEngineCoreProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mizar_ffi_fn_clone_punchenginecore(self.pointer, $0) }
+    }
+    /**
+     * An engine that has not bound or started yet.
+     *
+     * `seed` must be a 32-byte Ed25519 seed. `policy` of `None` uses the
+     * standard phone policy.
+     */
+public convenience init(seed: Data, policy: PunchPolicyInfo?)throws  {
+    let pointer =
+        try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_constructor_punchenginecore_new(
+        FfiConverterData.lower(seed),
+        FfiConverterOptionTypePunchPolicyInfo.lower(policy),$0
+    )
+}
+    self.init(unsafeFromRawPointer: pointer)
+}
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mizar_ffi_fn_free_punchenginecore(pointer, $0) }
+    }
+
+    
+
+    
+    /**
+     * Start a dial. `Ok(Some(id))` adopts an existing session; `Ok(None)`
+     * means the dial is in flight.
+     */
+open func beginDial(nowMs: UInt64, endpointId: String, hints: [HostPortInfo], timeoutMs: UInt64)throws  -> UInt64?  {
+    return try  FfiConverterOptionUInt64.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_punchenginecore_begin_dial(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(nowMs),
+        FfiConverterString.lower(endpointId),
+        FfiConverterSequenceTypeHostPortInfo.lower(hints),
+        FfiConverterUInt64.lower(timeoutMs),$0
+    )
+})
+}
+    
+    /**
+     * Close one session and queue its close datagram.
+     */
+open func closeSession(connectionId: UInt64)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_close_session(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(connectionId),$0
+    )
+}
+}
+    
+    /**
+     * Datagrams produced since the last drain.
+     */
+open func drainOutbound() -> [DatagramInfo]  {
+    return try!  FfiConverterSequenceTypeDatagramInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_drain_outbound(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * This endpoint's id.
+     */
+open func endpointId() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_endpoint_id(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Whether a STUN budget is still open and a request is unanswered.
+     */
+open func gathering(nowMs: UInt64) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_gathering(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Health of the session that was opened last.
+     */
+open func health() -> PunchHealthInfo  {
+    return try!  FfiConverterTypePunchHealthInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_health(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * The bound address datagrams are sent from, once started.
+     */
+open func localAddress() -> HostPortInfo  {
+    return try!  FfiConverterTypeHostPortInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_local_address(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Candidates this endpoint would put in a signaling hello.
+     */
+open func localCandidates() -> [CandidateInfo]  {
+    return try!  FfiConverterSequenceTypeCandidateInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_local_candidates(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Whether the half-lease renew should be sent.
+     */
+open func mappingRenewDue(nowMs: UInt64) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_mapping_renew_due(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Replace host candidates and ask STUN again. Live sessions stay put.
+     */
+open func networkChanged(nowMs: UInt64, hosts: [String])  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_network_changed(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(nowMs),
+        FfiConverterSequenceString.lower(hosts),$0
+    )
+}
+}
+    
+    /**
+     * Dial or accept.
+     */
+open func noteIntent(intent: PunchIntentInfo)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_note_intent(self.uniffiClonePointer(),
+        FfiConverterTypePunchIntentInfo_lower(intent),$0
+    )
+}
+}
+    
+    /**
+     * The router forgot the mapping. Stop advertising it.
+     */
+open func noteMappingFailed()  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_note_mapping_failed(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * The router extended the lease. The original interval stays.
+     */
+open func noteMappingRenewed(nowMs: UInt64, mapping: PortMappingInfo)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_note_mapping_renewed(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(nowMs),
+        FfiConverterTypePortMappingInfo_lower(mapping),$0
+    )
+}
+}
+    
+    /**
+     * Pair the first reflexive address with a granted external port.
+     * Returns false when there is no reflexive address yet.
+     */
+open func notePortMapping(nowMs: UInt64, mapping: PortMappingInfo) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_note_port_mapping(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(nowMs),
+        FfiConverterTypePortMappingInfo_lower(mapping),$0
+    )
+})
+}
+    
+    /**
+     * Candidates the peer announced.
+     */
+open func offerCandidates(nowMs: UInt64, candidates: [CandidateInfo])  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_offer_candidates(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(nowMs),
+        FfiConverterSequenceTypeCandidateInfo.lower(candidates),$0
+    )
+}
+}
+    
+    /**
+     * Advance punch rounds, commits, and session timers to `now_ms`.
+     */
+open func poll(nowMs: UInt64)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_poll(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(nowMs),$0
+    )
+}
+}
+    
+    /**
+     * Next reassembled message on a session.
+     */
+open func popMessage(connectionId: UInt64) -> Data?  {
+    return try!  FfiConverterOptionData.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_pop_message(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(connectionId),$0
+    )
+})
+}
+    
+    /**
+     * Next dial or punch uses this connection id.
+     */
+open func pushConnectionId(id: UInt64)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_push_connection_id(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(id),$0
+    )
+}
+}
+    
+    /**
+     * Next ephemeral secret, which must be 32 bytes.
+     */
+open func pushEphemeralSecret(secret: Data)throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_punchenginecore_push_ephemeral_secret(self.uniffiClonePointer(),
+        FfiConverterData.lower(secret),$0
+    )
+}
+}
+    
+    /**
+     * Feed one datagram that arrived from `ip:port`.
+     */
+open func pushInbound(nowMs: UInt64, ip: String, port: UInt16, bytes: Data)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_push_inbound(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(nowMs),
+        FfiConverterString.lower(ip),
+        FfiConverterUInt16.lower(port),
+        FfiConverterData.lower(bytes),$0
+    )
+}
+}
+    
+    /**
+     * Next STUN transaction id, which must be 12 bytes. Empty input is ignored.
+     */
+open func pushStunTransaction(id: Data)throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_punchenginecore_push_stun_transaction(self.uniffiClonePointer(),
+        FfiConverterData.lower(id),$0
+    )
+}
+}
+    
+    /**
+     * Send one message on a live session.
+     */
+open func send(connectionId: UInt64, bytes: Data, nowMs: UInt64)throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_punchenginecore_send(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(connectionId),
+        FfiConverterData.lower(bytes),
+        FfiConverterUInt64.lower(nowMs),$0
+    )
+}
+}
+    
+    /**
+     * Address the local socket is bound to. Pass it before `start`.
+     */
+open func setLocalAddress(ip: String, port: UInt16)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_set_local_address(self.uniffiClonePointer(),
+        FfiConverterString.lower(ip),
+        FfiConverterUInt16.lower(port),$0
+    )
+}
+}
+    
+    /**
+     * STUN servers to ask when `start` or `network_changed` arms gathering.
+     */
+open func setStunServers(servers: [HostPortInfo])  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_set_stun_servers(self.uniffiClonePointer(),
+        FfiConverterSequenceTypeHostPortInfo.lower(servers),$0
+    )
+}
+}
+    
+    /**
+     * Close sessions, drop the dial, and forget candidates.
+     */
+open func shutdown()  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_shutdown(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * Bind and gather. A second call does nothing.
+     */
+open func start(nowMs: UInt64, hosts: [String])throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_punchenginecore_start(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(nowMs),
+        FfiConverterSequenceString.lower(hosts),$0
+    )
+}
+}
+    
+    /**
+     * Next session offered to an accepting connection.
+     */
+open func takeIncoming() -> UInt64?  {
+    return try!  FfiConverterOptionUInt64.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_take_incoming(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * The dial's outcome, if one is ready. Taking it frees the dial slot.
+     */
+open func takeOutcome() -> DialOutcomeInfo?  {
+    return try!  FfiConverterOptionTypeDialOutcomeInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchenginecore_take_outcome(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePunchEngineCore: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = PunchEngineCore
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> PunchEngineCore {
+        return PunchEngineCore(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: PunchEngineCore) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PunchEngineCore {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: PunchEngineCore, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePunchEngineCore_lift(_ pointer: UnsafeMutableRawPointer) throws -> PunchEngineCore {
+    return try FfiConverterTypePunchEngineCore.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePunchEngineCore_lower(_ value: PunchEngineCore) -> UnsafeMutableRawPointer {
+    return FfiConverterTypePunchEngineCore.lower(value)
+}
+
+
+
+
+
+
+/**
+ * Reliable messages over punch datagrams.
+ */
+public protocol PunchSessionCoreProtocol: AnyObject, Sendable {
+    
+    /**
+     * Tell the peer and drop queued messages.
+     */
+    func close() 
+    
+    /**
+     * Connection id copied onto every packet.
+     */
+    func connectionId()  -> UInt64
+    
+    /**
+     * Datagrams produced since the last drain, in send order.
+     */
+    func drainOutbound()  -> [Data]
+    
+    /**
+     * Whether the local punch allocated the connection id.
+     */
+    func fromOwnPunch()  -> Bool
+    
+    /**
+     * What this session reports to the shell.
+     */
+    func health()  -> PunchHealthInfo
+    
+    /**
+     * The session has sent or received a close.
+     */
+    func isClosed()  -> Bool
+    
+    /**
+     * Local ephemeral public key, 32 bytes.
+     */
+    func localEphemeralPublic()  -> Data
+    
+    /**
+     * Packets still waiting for an ack.
+     */
+    func pendingCount()  -> UInt32
+    
+    /**
+     * Next reassembled message, if one is waiting.
+     */
+    func popMessage()  -> Data?
+    
+    /**
+     * Feed one datagram.
+     */
+    func receiveDatagram(data: Data, nowMs: UInt64) 
+    
+    /**
+     * Far endpoint, as named at open.
+     */
+    func remoteEndpointId()  -> String
+    
+    /**
+     * Dialer or acceptor.
+     */
+    func role()  -> PunchRoleInfo
+    
+    /**
+     * Chunk, seal, and queue one message. Empty input is one empty chunk.
+     */
+    func send(payload: Data, nowMs: UInt64) throws 
+    
+    /**
+     * Run every ack, retransmit, and keepalive deadline that is due.
+     */
+    func tick(nowMs: UInt64) 
+    
+}
+/**
+ * Reliable messages over punch datagrams.
+ */
+open class PunchSessionCore: PunchSessionCoreProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mizar_ffi_fn_clone_punchsessioncore(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mizar_ffi_fn_free_punchsessioncore(pointer, $0) }
+    }
+
+    
+    /**
+     * Open a session from an already verified handshake.
+     */
+public static func `open`(config: PunchSessionOpenInfo)throws  -> PunchSessionCore  {
+    return try  FfiConverterTypePunchSessionCore_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_constructor_punchsessioncore_open(
+        FfiConverterTypePunchSessionOpenInfo_lower(config),$0
+    )
+})
+}
+    
+
+    
+    /**
+     * Tell the peer and drop queued messages.
+     */
+open func close()  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchsessioncore_close(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * Connection id copied onto every packet.
+     */
+open func connectionId() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchsessioncore_connection_id(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Datagrams produced since the last drain, in send order.
+     */
+open func drainOutbound() -> [Data]  {
+    return try!  FfiConverterSequenceData.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchsessioncore_drain_outbound(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Whether the local punch allocated the connection id.
+     */
+open func fromOwnPunch() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchsessioncore_from_own_punch(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * What this session reports to the shell.
+     */
+open func health() -> PunchHealthInfo  {
+    return try!  FfiConverterTypePunchHealthInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchsessioncore_health(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * The session has sent or received a close.
+     */
+open func isClosed() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchsessioncore_is_closed(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Local ephemeral public key, 32 bytes.
+     */
+open func localEphemeralPublic() -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchsessioncore_local_ephemeral_public(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Packets still waiting for an ack.
+     */
+open func pendingCount() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchsessioncore_pending_count(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Next reassembled message, if one is waiting.
+     */
+open func popMessage() -> Data?  {
+    return try!  FfiConverterOptionData.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchsessioncore_pop_message(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Feed one datagram.
+     */
+open func receiveDatagram(data: Data, nowMs: UInt64)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchsessioncore_receive_datagram(self.uniffiClonePointer(),
+        FfiConverterData.lower(data),
+        FfiConverterUInt64.lower(nowMs),$0
+    )
+}
+}
+    
+    /**
+     * Far endpoint, as named at open.
+     */
+open func remoteEndpointId() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchsessioncore_remote_endpoint_id(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Dialer or acceptor.
+     */
+open func role() -> PunchRoleInfo  {
+    return try!  FfiConverterTypePunchRoleInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchsessioncore_role(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Chunk, seal, and queue one message. Empty input is one empty chunk.
+     */
+open func send(payload: Data, nowMs: UInt64)throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_punchsessioncore_send(self.uniffiClonePointer(),
+        FfiConverterData.lower(payload),
+        FfiConverterUInt64.lower(nowMs),$0
+    )
+}
+}
+    
+    /**
+     * Run every ack, retransmit, and keepalive deadline that is due.
+     */
+open func tick(nowMs: UInt64)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchsessioncore_tick(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(nowMs),$0
+    )
+}
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePunchSessionCore: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = PunchSessionCore
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> PunchSessionCore {
+        return PunchSessionCore(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: PunchSessionCore) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PunchSessionCore {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: PunchSessionCore, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePunchSessionCore_lift(_ pointer: UnsafeMutableRawPointer) throws -> PunchSessionCore {
+    return try FfiConverterTypePunchSessionCore.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePunchSessionCore_lower(_ value: PunchSessionCore) -> UnsafeMutableRawPointer {
+    return FfiConverterTypePunchSessionCore.lower(value)
+}
+
+
+
+
+
+
+/**
  * Process-wide self-hosted relay override and tier classification.
  */
 public protocol RelayTierCoreProtocol: AnyObject, Sendable {
@@ -4991,6 +5907,359 @@ public func FfiConverterTypeSentMediaIndex_lower(_ value: SentMediaIndex) -> Uns
 
 
 
+public protocol SessionDirectoryCoreProtocol: AnyObject, Sendable {
+    
+    func adoptIndex(indexJson: String, nowReference: Double) throws  -> DirectorySnapshotInfo
+    
+    func beginRequest(scopeKey: String, hostId: String)  -> CatalogRequestInfo
+    
+    func clearAll()  -> DirectorySnapshotInfo
+    
+    func commitPrepared(requestId: UInt64, currentScopeKey: String?)  -> DirectorySnapshotInfo?
+    
+    func currentIndexJson(hostId: String, nowReference: Double) throws  -> String
+    
+    func isLegacyScope(scopeKey: String)  -> Bool
+    
+    func mergeTitles(rowsJson: String) throws  -> DirectorySnapshotInfo
+    
+    func noteLegacyScope(scopeKey: String) 
+    
+    func noteWritten(updatedAtReference: Double)  -> DirectorySnapshotInfo
+    
+    func prepareCatalog(requestId: UInt64, currentScopeKey: String?, resultJson: String, allowCursorAdvance: Bool, nowReference: Double)  -> DirectoryDecisionInfo
+    
+    func prepareLegacyList(requestId: UInt64, currentScopeKey: String?, itemsJson: String, workspaceItemsJson: String?, workspacesComplete: Bool, nowReference: Double)  -> DirectoryDecisionInfo
+    
+    func rejectPrepared(requestId: UInt64) 
+    
+    func setHasStoredIndex(has: Bool)  -> DirectorySnapshotInfo
+    
+    func setHostId(hostId: String)  -> DirectorySnapshotInfo
+    
+    func setHostRows(rowsJson: String) throws  -> DirectorySnapshotInfo
+    
+    func setOverlay(entriesJson: String, markSessionsKnown: Bool) throws  -> DirectorySnapshotInfo
+    
+    func setRunning(sessionId: String, running: Bool) throws  -> DirectorySnapshotInfo
+    
+    func setScope(engine: String?, surface: String?)  -> DirectorySnapshotInfo
+    
+    func setSessionsKnown(known: Bool)  -> DirectorySnapshotInfo
+    
+    func setTitle(sessionId: String, title: String)  -> DirectorySnapshotInfo
+    
+    func setWorkspaces(rowsJson: String?) throws  -> DirectorySnapshotInfo
+    
+    func snapshot()  -> DirectorySnapshotInfo
+    
+}
+open class SessionDirectoryCore: SessionDirectoryCoreProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mizar_ffi_fn_clone_sessiondirectorycore(self.pointer, $0) }
+    }
+public convenience init() {
+    let pointer =
+        try! rustCall() {
+    uniffi_mizar_ffi_fn_constructor_sessiondirectorycore_new($0
+    )
+}
+    self.init(unsafeFromRawPointer: pointer)
+}
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mizar_ffi_fn_free_sessiondirectorycore(pointer, $0) }
+    }
+
+    
+
+    
+open func adoptIndex(indexJson: String, nowReference: Double)throws  -> DirectorySnapshotInfo  {
+    return try  FfiConverterTypeDirectorySnapshotInfo_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_adopt_index(self.uniffiClonePointer(),
+        FfiConverterString.lower(indexJson),
+        FfiConverterDouble.lower(nowReference),$0
+    )
+})
+}
+    
+open func beginRequest(scopeKey: String, hostId: String) -> CatalogRequestInfo  {
+    return try!  FfiConverterTypeCatalogRequestInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_begin_request(self.uniffiClonePointer(),
+        FfiConverterString.lower(scopeKey),
+        FfiConverterString.lower(hostId),$0
+    )
+})
+}
+    
+open func clearAll() -> DirectorySnapshotInfo  {
+    return try!  FfiConverterTypeDirectorySnapshotInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_clear_all(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func commitPrepared(requestId: UInt64, currentScopeKey: String?) -> DirectorySnapshotInfo?  {
+    return try!  FfiConverterOptionTypeDirectorySnapshotInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_commit_prepared(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(requestId),
+        FfiConverterOptionString.lower(currentScopeKey),$0
+    )
+})
+}
+    
+open func currentIndexJson(hostId: String, nowReference: Double)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_current_index_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(hostId),
+        FfiConverterDouble.lower(nowReference),$0
+    )
+})
+}
+    
+open func isLegacyScope(scopeKey: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_is_legacy_scope(self.uniffiClonePointer(),
+        FfiConverterString.lower(scopeKey),$0
+    )
+})
+}
+    
+open func mergeTitles(rowsJson: String)throws  -> DirectorySnapshotInfo  {
+    return try  FfiConverterTypeDirectorySnapshotInfo_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_merge_titles(self.uniffiClonePointer(),
+        FfiConverterString.lower(rowsJson),$0
+    )
+})
+}
+    
+open func noteLegacyScope(scopeKey: String)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_note_legacy_scope(self.uniffiClonePointer(),
+        FfiConverterString.lower(scopeKey),$0
+    )
+}
+}
+    
+open func noteWritten(updatedAtReference: Double) -> DirectorySnapshotInfo  {
+    return try!  FfiConverterTypeDirectorySnapshotInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_note_written(self.uniffiClonePointer(),
+        FfiConverterDouble.lower(updatedAtReference),$0
+    )
+})
+}
+    
+open func prepareCatalog(requestId: UInt64, currentScopeKey: String?, resultJson: String, allowCursorAdvance: Bool, nowReference: Double) -> DirectoryDecisionInfo  {
+    return try!  FfiConverterTypeDirectoryDecisionInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_prepare_catalog(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(requestId),
+        FfiConverterOptionString.lower(currentScopeKey),
+        FfiConverterString.lower(resultJson),
+        FfiConverterBool.lower(allowCursorAdvance),
+        FfiConverterDouble.lower(nowReference),$0
+    )
+})
+}
+    
+open func prepareLegacyList(requestId: UInt64, currentScopeKey: String?, itemsJson: String, workspaceItemsJson: String?, workspacesComplete: Bool, nowReference: Double) -> DirectoryDecisionInfo  {
+    return try!  FfiConverterTypeDirectoryDecisionInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_prepare_legacy_list(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(requestId),
+        FfiConverterOptionString.lower(currentScopeKey),
+        FfiConverterString.lower(itemsJson),
+        FfiConverterOptionString.lower(workspaceItemsJson),
+        FfiConverterBool.lower(workspacesComplete),
+        FfiConverterDouble.lower(nowReference),$0
+    )
+})
+}
+    
+open func rejectPrepared(requestId: UInt64)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_reject_prepared(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(requestId),$0
+    )
+}
+}
+    
+open func setHasStoredIndex(has: Bool) -> DirectorySnapshotInfo  {
+    return try!  FfiConverterTypeDirectorySnapshotInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_set_has_stored_index(self.uniffiClonePointer(),
+        FfiConverterBool.lower(has),$0
+    )
+})
+}
+    
+open func setHostId(hostId: String) -> DirectorySnapshotInfo  {
+    return try!  FfiConverterTypeDirectorySnapshotInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_set_host_id(self.uniffiClonePointer(),
+        FfiConverterString.lower(hostId),$0
+    )
+})
+}
+    
+open func setHostRows(rowsJson: String)throws  -> DirectorySnapshotInfo  {
+    return try  FfiConverterTypeDirectorySnapshotInfo_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_set_host_rows(self.uniffiClonePointer(),
+        FfiConverterString.lower(rowsJson),$0
+    )
+})
+}
+    
+open func setOverlay(entriesJson: String, markSessionsKnown: Bool)throws  -> DirectorySnapshotInfo  {
+    return try  FfiConverterTypeDirectorySnapshotInfo_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_set_overlay(self.uniffiClonePointer(),
+        FfiConverterString.lower(entriesJson),
+        FfiConverterBool.lower(markSessionsKnown),$0
+    )
+})
+}
+    
+open func setRunning(sessionId: String, running: Bool)throws  -> DirectorySnapshotInfo  {
+    return try  FfiConverterTypeDirectorySnapshotInfo_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_set_running(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterBool.lower(running),$0
+    )
+})
+}
+    
+open func setScope(engine: String?, surface: String?) -> DirectorySnapshotInfo  {
+    return try!  FfiConverterTypeDirectorySnapshotInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_set_scope(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(engine),
+        FfiConverterOptionString.lower(surface),$0
+    )
+})
+}
+    
+open func setSessionsKnown(known: Bool) -> DirectorySnapshotInfo  {
+    return try!  FfiConverterTypeDirectorySnapshotInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_set_sessions_known(self.uniffiClonePointer(),
+        FfiConverterBool.lower(known),$0
+    )
+})
+}
+    
+open func setTitle(sessionId: String, title: String) -> DirectorySnapshotInfo  {
+    return try!  FfiConverterTypeDirectorySnapshotInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_set_title(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(title),$0
+    )
+})
+}
+    
+open func setWorkspaces(rowsJson: String?)throws  -> DirectorySnapshotInfo  {
+    return try  FfiConverterTypeDirectorySnapshotInfo_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_set_workspaces(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(rowsJson),$0
+    )
+})
+}
+    
+open func snapshot() -> DirectorySnapshotInfo  {
+    return try!  FfiConverterTypeDirectorySnapshotInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sessiondirectorycore_snapshot(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSessionDirectoryCore: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = SessionDirectoryCore
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> SessionDirectoryCore {
+        return SessionDirectoryCore(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: SessionDirectoryCore) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SessionDirectoryCore {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: SessionDirectoryCore, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSessionDirectoryCore_lift(_ pointer: UnsafeMutableRawPointer) throws -> SessionDirectoryCore {
+    return try FfiConverterTypeSessionDirectoryCore.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSessionDirectoryCore_lower(_ value: SessionDirectoryCore) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeSessionDirectoryCore.lower(value)
+}
+
+
+
+
+
+
 /**
  * The receiver state machine for one session's state channel.
  */
@@ -5345,6 +6614,191 @@ public func FfiConverterTypeBalanceClient_lower(_ value: BalanceClient) -> RustB
 }
 
 
+/**
+ * One address a peer may answer on.
+ */
+public struct CandidateInfo {
+    /**
+     * Host, server-reflexive, or relay.
+     */
+    public var kind: CandidateKindInfo
+    /**
+     * IPv4, IPv6, or a host name.
+     */
+    public var address: String
+    /**
+     * UDP port.
+     */
+    public var port: UInt16
+    /**
+     * ICE-style priority. Higher is tried first. `0` selects the default
+     * priority for the candidate kind.
+     */
+    public var priority: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Host, server-reflexive, or relay.
+         */kind: CandidateKindInfo, 
+        /**
+         * IPv4, IPv6, or a host name.
+         */address: String, 
+        /**
+         * UDP port.
+         */port: UInt16, 
+        /**
+         * ICE-style priority. Higher is tried first. `0` selects the default
+         * priority for the candidate kind.
+         */priority: Int64) {
+        self.kind = kind
+        self.address = address
+        self.port = port
+        self.priority = priority
+    }
+}
+
+#if compiler(>=6)
+extension CandidateInfo: Sendable {}
+#endif
+
+
+extension CandidateInfo: Equatable, Hashable {
+    public static func ==(lhs: CandidateInfo, rhs: CandidateInfo) -> Bool {
+        if lhs.kind != rhs.kind {
+            return false
+        }
+        if lhs.address != rhs.address {
+            return false
+        }
+        if lhs.port != rhs.port {
+            return false
+        }
+        if lhs.priority != rhs.priority {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(kind)
+        hasher.combine(address)
+        hasher.combine(port)
+        hasher.combine(priority)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCandidateInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CandidateInfo {
+        return
+            try CandidateInfo(
+                kind: FfiConverterTypeCandidateKindInfo.read(from: &buf), 
+                address: FfiConverterString.read(from: &buf), 
+                port: FfiConverterUInt16.read(from: &buf), 
+                priority: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CandidateInfo, into buf: inout [UInt8]) {
+        FfiConverterTypeCandidateKindInfo.write(value.kind, into: &buf)
+        FfiConverterString.write(value.address, into: &buf)
+        FfiConverterUInt16.write(value.port, into: &buf)
+        FfiConverterInt64.write(value.priority, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCandidateInfo_lift(_ buf: RustBuffer) throws -> CandidateInfo {
+    return try FfiConverterTypeCandidateInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCandidateInfo_lower(_ value: CandidateInfo) -> RustBuffer {
+    return FfiConverterTypeCandidateInfo.lower(value)
+}
+
+
+public struct CatalogRequestInfo {
+    public var requestId: UInt64
+    public var baselineCursor: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(requestId: UInt64, baselineCursor: String?) {
+        self.requestId = requestId
+        self.baselineCursor = baselineCursor
+    }
+}
+
+#if compiler(>=6)
+extension CatalogRequestInfo: Sendable {}
+#endif
+
+
+extension CatalogRequestInfo: Equatable, Hashable {
+    public static func ==(lhs: CatalogRequestInfo, rhs: CatalogRequestInfo) -> Bool {
+        if lhs.requestId != rhs.requestId {
+            return false
+        }
+        if lhs.baselineCursor != rhs.baselineCursor {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(requestId)
+        hasher.combine(baselineCursor)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCatalogRequestInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CatalogRequestInfo {
+        return
+            try CatalogRequestInfo(
+                requestId: FfiConverterUInt64.read(from: &buf), 
+                baselineCursor: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CatalogRequestInfo, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.requestId, into: &buf)
+        FfiConverterOptionString.write(value.baselineCursor, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCatalogRequestInfo_lift(_ buf: RustBuffer) throws -> CatalogRequestInfo {
+    return try FfiConverterTypeCatalogRequestInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCatalogRequestInfo_lower(_ value: CatalogRequestInfo) -> RustBuffer {
+    return FfiConverterTypeCatalogRequestInfo.lower(value)
+}
+
+
 public struct CloseInfo {
     public var connectionId: UInt64
     public var reason: String
@@ -5518,6 +6972,105 @@ public func FfiConverterTypeDataPacketInfo_lower(_ value: DataPacketInfo) -> Rus
 
 
 /**
+ * One datagram the engine wants on the wire.
+ */
+public struct DatagramInfo {
+    /**
+     * Far address.
+     */
+    public var ip: String
+    /**
+     * Far UDP port.
+     */
+    public var port: UInt16
+    /**
+     * `MZP1` or STUN bytes.
+     */
+    public var bytes: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Far address.
+         */ip: String, 
+        /**
+         * Far UDP port.
+         */port: UInt16, 
+        /**
+         * `MZP1` or STUN bytes.
+         */bytes: Data) {
+        self.ip = ip
+        self.port = port
+        self.bytes = bytes
+    }
+}
+
+#if compiler(>=6)
+extension DatagramInfo: Sendable {}
+#endif
+
+
+extension DatagramInfo: Equatable, Hashable {
+    public static func ==(lhs: DatagramInfo, rhs: DatagramInfo) -> Bool {
+        if lhs.ip != rhs.ip {
+            return false
+        }
+        if lhs.port != rhs.port {
+            return false
+        }
+        if lhs.bytes != rhs.bytes {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(ip)
+        hasher.combine(port)
+        hasher.combine(bytes)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDatagramInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DatagramInfo {
+        return
+            try DatagramInfo(
+                ip: FfiConverterString.read(from: &buf), 
+                port: FfiConverterUInt16.read(from: &buf), 
+                bytes: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DatagramInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.ip, into: &buf)
+        FfiConverterUInt16.write(value.port, into: &buf)
+        FfiConverterData.write(value.bytes, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDatagramInfo_lift(_ buf: RustBuffer) throws -> DatagramInfo {
+    return try FfiConverterTypeDatagramInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDatagramInfo_lower(_ value: DatagramInfo) -> RustBuffer {
+    return FfiConverterTypeDatagramInfo.lower(value)
+}
+
+
+/**
  * One decoded state frame, without validating state tables in the shell.
  */
 public struct DecodedStateFrame {
@@ -5611,6 +7164,226 @@ public func FfiConverterTypeDecodedStateFrame_lift(_ buf: RustBuffer) throws -> 
 #endif
 public func FfiConverterTypeDecodedStateFrame_lower(_ value: DecodedStateFrame) -> RustBuffer {
     return FfiConverterTypeDecodedStateFrame.lower(value)
+}
+
+
+public struct DirectoryDecisionInfo {
+    public var grant: Bool
+    public var indexJson: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(grant: Bool, indexJson: String) {
+        self.grant = grant
+        self.indexJson = indexJson
+    }
+}
+
+#if compiler(>=6)
+extension DirectoryDecisionInfo: Sendable {}
+#endif
+
+
+extension DirectoryDecisionInfo: Equatable, Hashable {
+    public static func ==(lhs: DirectoryDecisionInfo, rhs: DirectoryDecisionInfo) -> Bool {
+        if lhs.grant != rhs.grant {
+            return false
+        }
+        if lhs.indexJson != rhs.indexJson {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(grant)
+        hasher.combine(indexJson)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDirectoryDecisionInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DirectoryDecisionInfo {
+        return
+            try DirectoryDecisionInfo(
+                grant: FfiConverterBool.read(from: &buf), 
+                indexJson: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DirectoryDecisionInfo, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.grant, into: &buf)
+        FfiConverterString.write(value.indexJson, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDirectoryDecisionInfo_lift(_ buf: RustBuffer) throws -> DirectoryDecisionInfo {
+    return try FfiConverterTypeDirectoryDecisionInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDirectoryDecisionInfo_lower(_ value: DirectoryDecisionInfo) -> RustBuffer {
+    return FfiConverterTypeDirectoryDecisionInfo.lower(value)
+}
+
+
+public struct DirectorySnapshotInfo {
+    public var revision: UInt64
+    public var hostId: String
+    public var hostRowsJson: String
+    public var historicalRowsJson: String
+    public var titlesJson: String
+    public var workspacesJson: String?
+    public var overlayEntriesJson: String
+    public var sessionsJson: String
+    public var catalogCursor: String?
+    public var updatedAtReference: Double?
+    public var sessionsKnown: Bool
+    public var hasStoredIndex: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(revision: UInt64, hostId: String, hostRowsJson: String, historicalRowsJson: String, titlesJson: String, workspacesJson: String?, overlayEntriesJson: String, sessionsJson: String, catalogCursor: String?, updatedAtReference: Double?, sessionsKnown: Bool, hasStoredIndex: Bool) {
+        self.revision = revision
+        self.hostId = hostId
+        self.hostRowsJson = hostRowsJson
+        self.historicalRowsJson = historicalRowsJson
+        self.titlesJson = titlesJson
+        self.workspacesJson = workspacesJson
+        self.overlayEntriesJson = overlayEntriesJson
+        self.sessionsJson = sessionsJson
+        self.catalogCursor = catalogCursor
+        self.updatedAtReference = updatedAtReference
+        self.sessionsKnown = sessionsKnown
+        self.hasStoredIndex = hasStoredIndex
+    }
+}
+
+#if compiler(>=6)
+extension DirectorySnapshotInfo: Sendable {}
+#endif
+
+
+extension DirectorySnapshotInfo: Equatable, Hashable {
+    public static func ==(lhs: DirectorySnapshotInfo, rhs: DirectorySnapshotInfo) -> Bool {
+        if lhs.revision != rhs.revision {
+            return false
+        }
+        if lhs.hostId != rhs.hostId {
+            return false
+        }
+        if lhs.hostRowsJson != rhs.hostRowsJson {
+            return false
+        }
+        if lhs.historicalRowsJson != rhs.historicalRowsJson {
+            return false
+        }
+        if lhs.titlesJson != rhs.titlesJson {
+            return false
+        }
+        if lhs.workspacesJson != rhs.workspacesJson {
+            return false
+        }
+        if lhs.overlayEntriesJson != rhs.overlayEntriesJson {
+            return false
+        }
+        if lhs.sessionsJson != rhs.sessionsJson {
+            return false
+        }
+        if lhs.catalogCursor != rhs.catalogCursor {
+            return false
+        }
+        if lhs.updatedAtReference != rhs.updatedAtReference {
+            return false
+        }
+        if lhs.sessionsKnown != rhs.sessionsKnown {
+            return false
+        }
+        if lhs.hasStoredIndex != rhs.hasStoredIndex {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(revision)
+        hasher.combine(hostId)
+        hasher.combine(hostRowsJson)
+        hasher.combine(historicalRowsJson)
+        hasher.combine(titlesJson)
+        hasher.combine(workspacesJson)
+        hasher.combine(overlayEntriesJson)
+        hasher.combine(sessionsJson)
+        hasher.combine(catalogCursor)
+        hasher.combine(updatedAtReference)
+        hasher.combine(sessionsKnown)
+        hasher.combine(hasStoredIndex)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDirectorySnapshotInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DirectorySnapshotInfo {
+        return
+            try DirectorySnapshotInfo(
+                revision: FfiConverterUInt64.read(from: &buf), 
+                hostId: FfiConverterString.read(from: &buf), 
+                hostRowsJson: FfiConverterString.read(from: &buf), 
+                historicalRowsJson: FfiConverterString.read(from: &buf), 
+                titlesJson: FfiConverterString.read(from: &buf), 
+                workspacesJson: FfiConverterOptionString.read(from: &buf), 
+                overlayEntriesJson: FfiConverterString.read(from: &buf), 
+                sessionsJson: FfiConverterString.read(from: &buf), 
+                catalogCursor: FfiConverterOptionString.read(from: &buf), 
+                updatedAtReference: FfiConverterOptionDouble.read(from: &buf), 
+                sessionsKnown: FfiConverterBool.read(from: &buf), 
+                hasStoredIndex: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DirectorySnapshotInfo, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.revision, into: &buf)
+        FfiConverterString.write(value.hostId, into: &buf)
+        FfiConverterString.write(value.hostRowsJson, into: &buf)
+        FfiConverterString.write(value.historicalRowsJson, into: &buf)
+        FfiConverterString.write(value.titlesJson, into: &buf)
+        FfiConverterOptionString.write(value.workspacesJson, into: &buf)
+        FfiConverterString.write(value.overlayEntriesJson, into: &buf)
+        FfiConverterString.write(value.sessionsJson, into: &buf)
+        FfiConverterOptionString.write(value.catalogCursor, into: &buf)
+        FfiConverterOptionDouble.write(value.updatedAtReference, into: &buf)
+        FfiConverterBool.write(value.sessionsKnown, into: &buf)
+        FfiConverterBool.write(value.hasStoredIndex, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDirectorySnapshotInfo_lift(_ buf: RustBuffer) throws -> DirectorySnapshotInfo {
+    return try FfiConverterTypeDirectorySnapshotInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDirectorySnapshotInfo_lower(_ value: DirectorySnapshotInfo) -> RustBuffer {
+    return FfiConverterTypeDirectorySnapshotInfo.lower(value)
 }
 
 
@@ -5875,6 +7648,91 @@ public func FfiConverterTypeHeaderPair_lift(_ buf: RustBuffer) throws -> HeaderP
 #endif
 public func FfiConverterTypeHeaderPair_lower(_ value: HeaderPair) -> RustBuffer {
     return FfiConverterTypeHeaderPair.lower(value)
+}
+
+
+/**
+ * A host name or address and a UDP port.
+ */
+public struct HostPortInfo {
+    /**
+     * Host name or numeric address.
+     */
+    public var ip: String
+    /**
+     * UDP port.
+     */
+    public var port: UInt16
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Host name or numeric address.
+         */ip: String, 
+        /**
+         * UDP port.
+         */port: UInt16) {
+        self.ip = ip
+        self.port = port
+    }
+}
+
+#if compiler(>=6)
+extension HostPortInfo: Sendable {}
+#endif
+
+
+extension HostPortInfo: Equatable, Hashable {
+    public static func ==(lhs: HostPortInfo, rhs: HostPortInfo) -> Bool {
+        if lhs.ip != rhs.ip {
+            return false
+        }
+        if lhs.port != rhs.port {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(ip)
+        hasher.combine(port)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHostPortInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HostPortInfo {
+        return
+            try HostPortInfo(
+                ip: FfiConverterString.read(from: &buf), 
+                port: FfiConverterUInt16.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HostPortInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.ip, into: &buf)
+        FfiConverterUInt16.write(value.port, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHostPortInfo_lift(_ buf: RustBuffer) throws -> HostPortInfo {
+    return try FfiConverterTypeHostPortInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHostPortInfo_lower(_ value: HostPortInfo) -> RustBuffer {
+    return FfiConverterTypeHostPortInfo.lower(value)
 }
 
 
@@ -6436,6 +8294,457 @@ public func FfiConverterTypeParsedHello_lift(_ buf: RustBuffer) throws -> Parsed
 #endif
 public func FfiConverterTypeParsedHello_lower(_ value: ParsedHello) -> RustBuffer {
     return FfiConverterTypeParsedHello.lower(value)
+}
+
+
+/**
+ * A granted forwarding from the router.
+ */
+public struct PortMappingInfo {
+    /**
+     * The port the router forwards.
+     */
+    public var externalPort: UInt16
+    /**
+     * Seconds the router promised. Zero means permanent.
+     */
+    public var lifetimeSeconds: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The port the router forwards.
+         */externalPort: UInt16, 
+        /**
+         * Seconds the router promised. Zero means permanent.
+         */lifetimeSeconds: UInt32) {
+        self.externalPort = externalPort
+        self.lifetimeSeconds = lifetimeSeconds
+    }
+}
+
+#if compiler(>=6)
+extension PortMappingInfo: Sendable {}
+#endif
+
+
+extension PortMappingInfo: Equatable, Hashable {
+    public static func ==(lhs: PortMappingInfo, rhs: PortMappingInfo) -> Bool {
+        if lhs.externalPort != rhs.externalPort {
+            return false
+        }
+        if lhs.lifetimeSeconds != rhs.lifetimeSeconds {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(externalPort)
+        hasher.combine(lifetimeSeconds)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePortMappingInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PortMappingInfo {
+        return
+            try PortMappingInfo(
+                externalPort: FfiConverterUInt16.read(from: &buf), 
+                lifetimeSeconds: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PortMappingInfo, into buf: inout [UInt8]) {
+        FfiConverterUInt16.write(value.externalPort, into: &buf)
+        FfiConverterUInt32.write(value.lifetimeSeconds, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePortMappingInfo_lift(_ buf: RustBuffer) throws -> PortMappingInfo {
+    return try FfiConverterTypePortMappingInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePortMappingInfo_lower(_ value: PortMappingInfo) -> RustBuffer {
+    return FfiConverterTypePortMappingInfo.lower(value)
+}
+
+
+/**
+ * Numbers the punch engine reads.
+ */
+public struct PunchPolicyInfo {
+    /**
+     * Hellos sent to every remote address per punch attempt.
+     */
+    public var punchRounds: UInt32
+    /**
+     * Pause between rounds, in milliseconds.
+     */
+    public var punchIntervalMs: UInt64
+    /**
+     * Plaintext bytes per session datagram. `0` selects the session default.
+     */
+    public var streamChunkBytes: UInt32
+    /**
+     * Session keepalive, in milliseconds. `0` selects the session default.
+     */
+    public var keepaliveMs: UInt64
+    /**
+     * How long `start` waits for STUN, in milliseconds.
+     */
+    public var stunBudgetMs: UInt64
+    /**
+     * How long an acceptor punch keeps sending, in milliseconds.
+     */
+    public var acceptorPunchWindowMs: UInt64
+    /**
+     * How long a commit waits for both session kinds, in milliseconds.
+     */
+    public var punchAnswerGraceMs: UInt64
+    /**
+     * How long a dial waits for a remote address, in milliseconds.
+     */
+    public var candidateGraceMs: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Hellos sent to every remote address per punch attempt.
+         */punchRounds: UInt32, 
+        /**
+         * Pause between rounds, in milliseconds.
+         */punchIntervalMs: UInt64, 
+        /**
+         * Plaintext bytes per session datagram. `0` selects the session default.
+         */streamChunkBytes: UInt32, 
+        /**
+         * Session keepalive, in milliseconds. `0` selects the session default.
+         */keepaliveMs: UInt64, 
+        /**
+         * How long `start` waits for STUN, in milliseconds.
+         */stunBudgetMs: UInt64, 
+        /**
+         * How long an acceptor punch keeps sending, in milliseconds.
+         */acceptorPunchWindowMs: UInt64, 
+        /**
+         * How long a commit waits for both session kinds, in milliseconds.
+         */punchAnswerGraceMs: UInt64, 
+        /**
+         * How long a dial waits for a remote address, in milliseconds.
+         */candidateGraceMs: UInt64) {
+        self.punchRounds = punchRounds
+        self.punchIntervalMs = punchIntervalMs
+        self.streamChunkBytes = streamChunkBytes
+        self.keepaliveMs = keepaliveMs
+        self.stunBudgetMs = stunBudgetMs
+        self.acceptorPunchWindowMs = acceptorPunchWindowMs
+        self.punchAnswerGraceMs = punchAnswerGraceMs
+        self.candidateGraceMs = candidateGraceMs
+    }
+}
+
+#if compiler(>=6)
+extension PunchPolicyInfo: Sendable {}
+#endif
+
+
+extension PunchPolicyInfo: Equatable, Hashable {
+    public static func ==(lhs: PunchPolicyInfo, rhs: PunchPolicyInfo) -> Bool {
+        if lhs.punchRounds != rhs.punchRounds {
+            return false
+        }
+        if lhs.punchIntervalMs != rhs.punchIntervalMs {
+            return false
+        }
+        if lhs.streamChunkBytes != rhs.streamChunkBytes {
+            return false
+        }
+        if lhs.keepaliveMs != rhs.keepaliveMs {
+            return false
+        }
+        if lhs.stunBudgetMs != rhs.stunBudgetMs {
+            return false
+        }
+        if lhs.acceptorPunchWindowMs != rhs.acceptorPunchWindowMs {
+            return false
+        }
+        if lhs.punchAnswerGraceMs != rhs.punchAnswerGraceMs {
+            return false
+        }
+        if lhs.candidateGraceMs != rhs.candidateGraceMs {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(punchRounds)
+        hasher.combine(punchIntervalMs)
+        hasher.combine(streamChunkBytes)
+        hasher.combine(keepaliveMs)
+        hasher.combine(stunBudgetMs)
+        hasher.combine(acceptorPunchWindowMs)
+        hasher.combine(punchAnswerGraceMs)
+        hasher.combine(candidateGraceMs)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePunchPolicyInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PunchPolicyInfo {
+        return
+            try PunchPolicyInfo(
+                punchRounds: FfiConverterUInt32.read(from: &buf), 
+                punchIntervalMs: FfiConverterUInt64.read(from: &buf), 
+                streamChunkBytes: FfiConverterUInt32.read(from: &buf), 
+                keepaliveMs: FfiConverterUInt64.read(from: &buf), 
+                stunBudgetMs: FfiConverterUInt64.read(from: &buf), 
+                acceptorPunchWindowMs: FfiConverterUInt64.read(from: &buf), 
+                punchAnswerGraceMs: FfiConverterUInt64.read(from: &buf), 
+                candidateGraceMs: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PunchPolicyInfo, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.punchRounds, into: &buf)
+        FfiConverterUInt64.write(value.punchIntervalMs, into: &buf)
+        FfiConverterUInt32.write(value.streamChunkBytes, into: &buf)
+        FfiConverterUInt64.write(value.keepaliveMs, into: &buf)
+        FfiConverterUInt64.write(value.stunBudgetMs, into: &buf)
+        FfiConverterUInt64.write(value.acceptorPunchWindowMs, into: &buf)
+        FfiConverterUInt64.write(value.punchAnswerGraceMs, into: &buf)
+        FfiConverterUInt64.write(value.candidateGraceMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePunchPolicyInfo_lift(_ buf: RustBuffer) throws -> PunchPolicyInfo {
+    return try FfiConverterTypePunchPolicyInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePunchPolicyInfo_lower(_ value: PunchPolicyInfo) -> RustBuffer {
+    return FfiConverterTypePunchPolicyInfo.lower(value)
+}
+
+
+/**
+ * Inputs for a session whose handshake has already been checked.
+ */
+public struct PunchSessionOpenInfo {
+    /**
+     * Dialer or acceptor. Selects the seal key.
+     */
+    public var role: PunchRoleInfo
+    /**
+     * Multiplexing id. Both sides use the dialer's value.
+     */
+    public var connectionId: UInt64
+    /**
+     * Local endpoint id, mixed into the session salt.
+     */
+    public var localEndpointId: String
+    /**
+     * Remote endpoint id, mixed into the session salt.
+     */
+    public var remoteEndpointId: String
+    /**
+     * Local X25519 ephemeral secret, 32 bytes.
+     */
+    public var localEphemeralSecret: Data
+    /**
+     * Remote X25519 ephemeral public key, 32 bytes.
+     */
+    public var remoteEphemeralPublic: Data
+    /**
+     * Clock at construction, in milliseconds.
+     */
+    public var nowMs: UInt64
+    /**
+     * Whether this side's punch created the connection id.
+     */
+    public var fromOwnPunch: Bool
+    /**
+     * Plaintext bytes per data packet. `0` selects 1024.
+     */
+    public var chunkBytes: UInt32
+    /**
+     * Keepalive period, in milliseconds. `0` selects 22 seconds.
+     */
+    public var keepaliveMs: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Dialer or acceptor. Selects the seal key.
+         */role: PunchRoleInfo, 
+        /**
+         * Multiplexing id. Both sides use the dialer's value.
+         */connectionId: UInt64, 
+        /**
+         * Local endpoint id, mixed into the session salt.
+         */localEndpointId: String, 
+        /**
+         * Remote endpoint id, mixed into the session salt.
+         */remoteEndpointId: String, 
+        /**
+         * Local X25519 ephemeral secret, 32 bytes.
+         */localEphemeralSecret: Data, 
+        /**
+         * Remote X25519 ephemeral public key, 32 bytes.
+         */remoteEphemeralPublic: Data, 
+        /**
+         * Clock at construction, in milliseconds.
+         */nowMs: UInt64, 
+        /**
+         * Whether this side's punch created the connection id.
+         */fromOwnPunch: Bool, 
+        /**
+         * Plaintext bytes per data packet. `0` selects 1024.
+         */chunkBytes: UInt32, 
+        /**
+         * Keepalive period, in milliseconds. `0` selects 22 seconds.
+         */keepaliveMs: UInt64) {
+        self.role = role
+        self.connectionId = connectionId
+        self.localEndpointId = localEndpointId
+        self.remoteEndpointId = remoteEndpointId
+        self.localEphemeralSecret = localEphemeralSecret
+        self.remoteEphemeralPublic = remoteEphemeralPublic
+        self.nowMs = nowMs
+        self.fromOwnPunch = fromOwnPunch
+        self.chunkBytes = chunkBytes
+        self.keepaliveMs = keepaliveMs
+    }
+}
+
+#if compiler(>=6)
+extension PunchSessionOpenInfo: Sendable {}
+#endif
+
+
+extension PunchSessionOpenInfo: Equatable, Hashable {
+    public static func ==(lhs: PunchSessionOpenInfo, rhs: PunchSessionOpenInfo) -> Bool {
+        if lhs.role != rhs.role {
+            return false
+        }
+        if lhs.connectionId != rhs.connectionId {
+            return false
+        }
+        if lhs.localEndpointId != rhs.localEndpointId {
+            return false
+        }
+        if lhs.remoteEndpointId != rhs.remoteEndpointId {
+            return false
+        }
+        if lhs.localEphemeralSecret != rhs.localEphemeralSecret {
+            return false
+        }
+        if lhs.remoteEphemeralPublic != rhs.remoteEphemeralPublic {
+            return false
+        }
+        if lhs.nowMs != rhs.nowMs {
+            return false
+        }
+        if lhs.fromOwnPunch != rhs.fromOwnPunch {
+            return false
+        }
+        if lhs.chunkBytes != rhs.chunkBytes {
+            return false
+        }
+        if lhs.keepaliveMs != rhs.keepaliveMs {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(role)
+        hasher.combine(connectionId)
+        hasher.combine(localEndpointId)
+        hasher.combine(remoteEndpointId)
+        hasher.combine(localEphemeralSecret)
+        hasher.combine(remoteEphemeralPublic)
+        hasher.combine(nowMs)
+        hasher.combine(fromOwnPunch)
+        hasher.combine(chunkBytes)
+        hasher.combine(keepaliveMs)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePunchSessionOpenInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PunchSessionOpenInfo {
+        return
+            try PunchSessionOpenInfo(
+                role: FfiConverterTypePunchRoleInfo.read(from: &buf), 
+                connectionId: FfiConverterUInt64.read(from: &buf), 
+                localEndpointId: FfiConverterString.read(from: &buf), 
+                remoteEndpointId: FfiConverterString.read(from: &buf), 
+                localEphemeralSecret: FfiConverterData.read(from: &buf), 
+                remoteEphemeralPublic: FfiConverterData.read(from: &buf), 
+                nowMs: FfiConverterUInt64.read(from: &buf), 
+                fromOwnPunch: FfiConverterBool.read(from: &buf), 
+                chunkBytes: FfiConverterUInt32.read(from: &buf), 
+                keepaliveMs: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PunchSessionOpenInfo, into buf: inout [UInt8]) {
+        FfiConverterTypePunchRoleInfo.write(value.role, into: &buf)
+        FfiConverterUInt64.write(value.connectionId, into: &buf)
+        FfiConverterString.write(value.localEndpointId, into: &buf)
+        FfiConverterString.write(value.remoteEndpointId, into: &buf)
+        FfiConverterData.write(value.localEphemeralSecret, into: &buf)
+        FfiConverterData.write(value.remoteEphemeralPublic, into: &buf)
+        FfiConverterUInt64.write(value.nowMs, into: &buf)
+        FfiConverterBool.write(value.fromOwnPunch, into: &buf)
+        FfiConverterUInt32.write(value.chunkBytes, into: &buf)
+        FfiConverterUInt64.write(value.keepaliveMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePunchSessionOpenInfo_lift(_ buf: RustBuffer) throws -> PunchSessionOpenInfo {
+    return try FfiConverterTypePunchSessionOpenInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePunchSessionOpenInfo_lower(_ value: PunchSessionOpenInfo) -> RustBuffer {
+    return FfiConverterTypePunchSessionOpenInfo.lower(value)
 }
 
 
@@ -7428,6 +9737,95 @@ extension CallState: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
+ * Where a candidate address came from.
+ */
+
+public enum CandidateKindInfo {
+    
+    /**
+     * An address on a local interface.
+     */
+    case host
+    /**
+     * The public side of a NAT, as a STUN server observed it.
+     */
+    case serverReflexive
+    /**
+     * An allocation on a relay.
+     */
+    case relay
+}
+
+
+#if compiler(>=6)
+extension CandidateKindInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCandidateKindInfo: FfiConverterRustBuffer {
+    typealias SwiftType = CandidateKindInfo
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CandidateKindInfo {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .host
+        
+        case 2: return .serverReflexive
+        
+        case 3: return .relay
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: CandidateKindInfo, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .host:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .serverReflexive:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .relay:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCandidateKindInfo_lift(_ buf: RustBuffer) throws -> CandidateKindInfo {
+    return try FfiConverterTypeCandidateKindInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCandidateKindInfo_lower(_ value: CandidateKindInfo) -> RustBuffer {
+    return FfiConverterTypeCandidateKindInfo.lower(value)
+}
+
+
+extension CandidateKindInfo: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
  * A coarse command from the shell.
  */
 
@@ -7779,6 +10177,97 @@ public func FfiConverterTypeCommand_lower(_ value: Command) -> RustBuffer {
 
 
 extension Command: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Why a dial ended without a session.
+ */
+
+public enum DialOutcomeInfo {
+    
+    /**
+     * The dial committed to a session.
+     */
+    case connected(
+        /**
+         * Adopted connection id.
+         */connectionId: UInt64
+    )
+    /**
+     * The dial failed.
+     */
+    case failed(
+        /**
+         * Human-readable reason.
+         */message: String
+    )
+}
+
+
+#if compiler(>=6)
+extension DialOutcomeInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDialOutcomeInfo: FfiConverterRustBuffer {
+    typealias SwiftType = DialOutcomeInfo
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DialOutcomeInfo {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .connected(connectionId: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 2: return .failed(message: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: DialOutcomeInfo, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .connected(connectionId):
+            writeInt(&buf, Int32(1))
+            FfiConverterUInt64.write(connectionId, into: &buf)
+            
+        
+        case let .failed(message):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(message, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDialOutcomeInfo_lift(_ buf: RustBuffer) throws -> DialOutcomeInfo {
+    return try FfiConverterTypeDialOutcomeInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDialOutcomeInfo_lower(_ value: DialOutcomeInfo) -> RustBuffer {
+    return FfiConverterTypeDialOutcomeInfo.lower(value)
+}
+
+
+extension DialOutcomeInfo: Equatable, Hashable {}
 
 
 
@@ -8346,6 +10835,269 @@ extension PollDecision: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
+ * Session health.
+ */
+
+public enum PunchHealthInfo {
+    
+    /**
+     * No round-trip sample yet.
+     */
+    case unknown
+    /**
+     * Acks are arriving and the idle timer is quiet.
+     */
+    case healthy(
+        /**
+         * Smoothed round-trip time, in milliseconds.
+         */rttMs: Int64
+    )
+    /**
+     * Idle, stalled, closed, or too many packets are unacked.
+     */
+    case degraded(
+        /**
+         * Smoothed round-trip time, in milliseconds.
+         */rttMs: Int64, 
+        /**
+         * Loss estimate, `0` to `100`.
+         */lossPercent: UInt8
+    )
+}
+
+
+#if compiler(>=6)
+extension PunchHealthInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePunchHealthInfo: FfiConverterRustBuffer {
+    typealias SwiftType = PunchHealthInfo
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PunchHealthInfo {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .unknown
+        
+        case 2: return .healthy(rttMs: try FfiConverterInt64.read(from: &buf)
+        )
+        
+        case 3: return .degraded(rttMs: try FfiConverterInt64.read(from: &buf), lossPercent: try FfiConverterUInt8.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PunchHealthInfo, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .unknown:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .healthy(rttMs):
+            writeInt(&buf, Int32(2))
+            FfiConverterInt64.write(rttMs, into: &buf)
+            
+        
+        case let .degraded(rttMs,lossPercent):
+            writeInt(&buf, Int32(3))
+            FfiConverterInt64.write(rttMs, into: &buf)
+            FfiConverterUInt8.write(lossPercent, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePunchHealthInfo_lift(_ buf: RustBuffer) throws -> PunchHealthInfo {
+    return try FfiConverterTypePunchHealthInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePunchHealthInfo_lower(_ value: PunchHealthInfo) -> RustBuffer {
+    return FfiConverterTypePunchHealthInfo.lower(value)
+}
+
+
+extension PunchHealthInfo: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * What the connection told the engine it is doing.
+ */
+
+public enum PunchIntentInfo {
+    
+    /**
+     * This side dials. Offered candidates do not start a punch-back.
+     */
+    case dial
+    /**
+     * This side waits. Offered candidates start one acceptor punch.
+     */
+    case accept
+}
+
+
+#if compiler(>=6)
+extension PunchIntentInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePunchIntentInfo: FfiConverterRustBuffer {
+    typealias SwiftType = PunchIntentInfo
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PunchIntentInfo {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .dial
+        
+        case 2: return .accept
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PunchIntentInfo, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .dial:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .accept:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePunchIntentInfo_lift(_ buf: RustBuffer) throws -> PunchIntentInfo {
+    return try FfiConverterTypePunchIntentInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePunchIntentInfo_lower(_ value: PunchIntentInfo) -> RustBuffer {
+    return FfiConverterTypePunchIntentInfo.lower(value)
+}
+
+
+extension PunchIntentInfo: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Which side of a punched session this is.
+ */
+
+public enum PunchRoleInfo {
+    
+    /**
+     * This side sent the client hello.
+     */
+    case dialer
+    /**
+     * This side answered with the server hello.
+     */
+    case acceptor
+}
+
+
+#if compiler(>=6)
+extension PunchRoleInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePunchRoleInfo: FfiConverterRustBuffer {
+    typealias SwiftType = PunchRoleInfo
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PunchRoleInfo {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .dialer
+        
+        case 2: return .acceptor
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PunchRoleInfo, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .dialer:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .acceptor:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePunchRoleInfo_lift(_ buf: RustBuffer) throws -> PunchRoleInfo {
+    return try FfiConverterTypePunchRoleInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePunchRoleInfo_lower(_ value: PunchRoleInfo) -> RustBuffer {
+    return FfiConverterTypePunchRoleInfo.lower(value)
+}
+
+
+extension PunchRoleInfo: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
  * One way to reach a paired computer.
  */
 
@@ -8901,6 +11653,30 @@ fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionUInt64: FfiConverterRustBuffer {
+    typealias SwiftType = UInt64?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt64.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt64.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionInt64: FfiConverterRustBuffer {
     typealias SwiftType = Int64?
 
@@ -9093,6 +11869,30 @@ fileprivate struct FfiConverterOptionTypeDataPacketInfo: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeDirectorySnapshotInfo: FfiConverterRustBuffer {
+    typealias SwiftType = DirectorySnapshotInfo?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDirectorySnapshotInfo.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDirectorySnapshotInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeNarrativeTurnRef: FfiConverterRustBuffer {
     typealias SwiftType = NarrativeTurnRef?
 
@@ -9189,6 +11989,30 @@ fileprivate struct FfiConverterOptionTypeParsedHello: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypePunchPolicyInfo: FfiConverterRustBuffer {
+    typealias SwiftType = PunchPolicyInfo?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePunchPolicyInfo.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePunchPolicyInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeStunMappedAddress: FfiConverterRustBuffer {
     typealias SwiftType = StunMappedAddress?
 
@@ -9205,6 +12029,30 @@ fileprivate struct FfiConverterOptionTypeStunMappedAddress: FfiConverterRustBuff
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeStunMappedAddress.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDialOutcomeInfo: FfiConverterRustBuffer {
+    typealias SwiftType = DialOutcomeInfo?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDialOutcomeInfo.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDialOutcomeInfo.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -9387,6 +12235,56 @@ fileprivate struct FfiConverterSequenceData: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeCandidateInfo: FfiConverterRustBuffer {
+    typealias SwiftType = [CandidateInfo]
+
+    public static func write(_ value: [CandidateInfo], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeCandidateInfo.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [CandidateInfo] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [CandidateInfo]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeCandidateInfo.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeDatagramInfo: FfiConverterRustBuffer {
+    typealias SwiftType = [DatagramInfo]
+
+    public static func write(_ value: [DatagramInfo], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDatagramInfo.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DatagramInfo] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DatagramInfo]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDatagramInfo.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeHeaderPair: FfiConverterRustBuffer {
     typealias SwiftType = [HeaderPair]
 
@@ -9404,6 +12302,31 @@ fileprivate struct FfiConverterSequenceTypeHeaderPair: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeHeaderPair.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeHostPortInfo: FfiConverterRustBuffer {
+    typealias SwiftType = [HostPortInfo]
+
+    public static func write(_ value: [HostPortInfo], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeHostPortInfo.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [HostPortInfo] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [HostPortInfo]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeHostPortInfo.read(from: &buf))
         }
         return seq
     }
@@ -10052,6 +12975,132 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_previewhistorycore_session_ids() != 22172) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_begin_dial() != 59220) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_close_session() != 33624) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_drain_outbound() != 35340) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_endpoint_id() != 2910) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_gathering() != 4342) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_health() != 52035) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_local_address() != 8992) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_local_candidates() != 17483) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_mapping_renew_due() != 29837) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_network_changed() != 13018) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_note_intent() != 32350) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_note_mapping_failed() != 1677) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_note_mapping_renewed() != 37331) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_note_port_mapping() != 59108) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_offer_candidates() != 42498) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_poll() != 51702) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_pop_message() != 57328) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_push_connection_id() != 17715) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_push_ephemeral_secret() != 10969) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_push_inbound() != 52611) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_push_stun_transaction() != 16445) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_send() != 22773) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_set_local_address() != 53112) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_set_stun_servers() != 24074) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_shutdown() != 57256) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_start() != 11456) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_take_incoming() != 5714) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchenginecore_take_outcome() != 46637) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchsessioncore_close() != 44124) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchsessioncore_connection_id() != 59554) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchsessioncore_drain_outbound() != 14022) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchsessioncore_from_own_punch() != 27071) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchsessioncore_health() != 53750) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchsessioncore_is_closed() != 48379) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchsessioncore_local_ephemeral_public() != 9896) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchsessioncore_pending_count() != 44484) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchsessioncore_pop_message() != 7774) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchsessioncore_receive_datagram() != 12215) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchsessioncore_remote_endpoint_id() != 33666) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchsessioncore_role() != 51024) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchsessioncore_send() != 16697) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_punchsessioncore_tick() != 58478) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_relaytiercore_base_url() != 4090) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10130,6 +13179,72 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_sentmediaindex_save() != 53850) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_adopt_index() != 38424) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_begin_request() != 24439) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_clear_all() != 6674) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_commit_prepared() != 31660) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_current_index_json() != 61513) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_is_legacy_scope() != 61899) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_merge_titles() != 4989) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_note_legacy_scope() != 54847) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_note_written() != 58924) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_prepare_catalog() != 64091) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_prepare_legacy_list() != 16074) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_reject_prepared() != 27866) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_set_has_stored_index() != 50765) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_set_host_id() != 30026) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_set_host_rows() != 4773) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_set_overlay() != 13990) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_set_running() != 52272) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_set_scope() != 12833) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_set_sessions_known() != 22653) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_set_title() != 46852) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_set_workspaces() != 17558) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sessiondirectorycore_snapshot() != 16616) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_statechannelcore_apply() != 50690) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10169,6 +13284,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_constructor_previewhistorycore_new() != 40922) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_constructor_punchenginecore_new() != 52676) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_constructor_punchsessioncore_open() != 25359) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_constructor_relaytiercore_new() != 6526) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10176,6 +13297,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_sentmediaindex_load() != 617) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_constructor_sessiondirectorycore_new() != 36492) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_statechannelcore_new() != 10308) {
