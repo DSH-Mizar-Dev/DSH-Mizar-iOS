@@ -1219,10 +1219,17 @@ struct ComposerView: View {
     }
 
     /// Whether the session this composer belongs to has a turn in flight.
+    ///
+    /// The open page can keep a turn that has already ended until it is read
+    /// again. Once the session list has heard the host stop that session, the
+    /// stop control would cancel a turn that is already over, so the list wins.
     private var running: Bool {
-        if let liveTurnRunning { return liveTurnRunning }
-        return model.sessions.first { $0.sessionId == sessionId }
-            .map(model.sessionIsRunning) ?? false
+        let row = model.sessions.first { $0.sessionId == sessionId }
+        if let liveTurnRunning {
+            if liveTurnRunning, row?.running == false { return false }
+            return liveTurnRunning
+        }
+        return row.map(model.sessionIsRunning) ?? false
     }
 
     /// Whether the one button is a stop button right now.

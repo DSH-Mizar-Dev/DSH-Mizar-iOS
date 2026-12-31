@@ -523,12 +523,22 @@ final class AppFlowLaunchTests: AppFlowTestBase {
             app.staticTexts["firstload.eta"].waitForExistence(timeout: Self.patience),
             "the full-screen download showed no estimate",
         )
-        // And it gets out of the way when it is done, handing over to the naming
-        // prompt rather than sitting under it.
+        // And it gets out of the way when it is done. A cold home keeps the
+        // sidebar closed, so the new-session control is not in front until the
+        // sidebar is opened. The download title leaving is the finish signal.
+        let title = app.staticTexts["firstload.title"]
+        let deadline = Date().addingTimeInterval(Self.patience * 3)
+        while Date() < deadline, title.exists {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertFalse(title.exists, "the download never finished")
         dismissNamingIfPresented(app)
+        if !UIHit.sidebarIsInFront(app), let toggle = UIHit.button("shell.sidebarToggle", in: app) {
+            toggle.tap()
+        }
         XCTAssertTrue(
-            app.buttons["sessions.new"].waitForExistence(timeout: Self.patience * 3),
-            "the download never finished",
+            UIHit.waitForSidebar(app, timeout: Self.patience),
+            "the download never handed over to the session list",
         )
     }
 

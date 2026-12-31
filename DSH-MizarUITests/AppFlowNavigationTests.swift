@@ -699,11 +699,23 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         XCTAssertTrue(allow.isHittable, "the docked approval is not on screen")
 
         field.tap()
-        let tucked = app.buttons["interactions.tucked"]
-        expect(tucked, "typing did not tuck the requests away")
+        field.typeText("a")
+        // The tucked requests are one top-row button, labeled "N requests waiting".
+        // The orb's own identifier is not a separate element once the row combines.
+        let top = app.buttons["session.topRow"]
+        let deadline = Date().addingTimeInterval(Self.patience)
+        var putAway = false
+        while Date() < deadline {
+            if top.exists, top.label.localizedCaseInsensitiveContains("request") {
+                putAway = true
+                break
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertTrue(putAway, "typing did not tuck the requests away: \(top.exists ? top.label : "no top row")")
         XCTAssertFalse(allow.exists && allow.isHittable, "the full card stayed up while typing")
 
-        tucked.tap()
+        top.tap()
         expect(app.buttons["approval.allowOnce"], "the pill did not bring the requests back")
     }
 
