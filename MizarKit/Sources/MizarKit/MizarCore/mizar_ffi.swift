@@ -832,6 +832,41 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func openEvents()  -> UInt64
     
     /**
+     * Build a `mizar://pair?…` URI.
+     */
+    func pairingBuild(authority: String, code: String, hostName: String, protocolVersion: Int64, baseUrl: String?)  -> String?
+    
+    /**
+     * Whether a relay base URL can be dialled.
+     */
+    func pairingIsUsableBaseUrl(value: String)  -> Bool
+    
+    /**
+     * Parse a `mizar://pair?…` URI.
+     */
+    func pairingParse(input: String)  -> PairingTargetInfo?
+    
+    /**
+     * Relay HTTP URL with an explicit path.
+     */
+    func pairingRelayHttpUrl(baseUrl: String, path: String)  -> String?
+    
+    /**
+     * Relay WebSocket URL with an explicit path.
+     */
+    func pairingRelayWebSocketUrl(baseUrl: String, path: String)  -> String?
+    
+    /**
+     * Build a pairing target for a discovered self-hosted computer.
+     */
+    func pairingSelfHosted(origin: String, room: String, code: String, name: String?)  -> PairingTargetInfo?
+    
+    /**
+     * Build a direct URL for one authority.
+     */
+    func pairingUrl(authority: String, path: String, scheme: String)  -> String?
+    
+    /**
      * Advance the clock and return every event that is ready.
      */
     func poll(nowMs: UInt64)  -> [ShellEvent]
@@ -1755,6 +1790,94 @@ open func noticeNormalizedEffort(raw: String) -> String  {
 open func openEvents() -> UInt64  {
     return try!  FfiConverterUInt64.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_open_events(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Build a `mizar://pair?…` URI.
+     */
+open func pairingBuild(authority: String, code: String, hostName: String, protocolVersion: Int64, baseUrl: String?) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_build(self.uniffiClonePointer(),
+        FfiConverterString.lower(authority),
+        FfiConverterString.lower(code),
+        FfiConverterString.lower(hostName),
+        FfiConverterInt64.lower(protocolVersion),
+        FfiConverterOptionString.lower(baseUrl),$0
+    )
+})
+}
+    
+    /**
+     * Whether a relay base URL can be dialled.
+     */
+open func pairingIsUsableBaseUrl(value: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_is_usable_base_url(self.uniffiClonePointer(),
+        FfiConverterString.lower(value),$0
+    )
+})
+}
+    
+    /**
+     * Parse a `mizar://pair?…` URI.
+     */
+open func pairingParse(input: String) -> PairingTargetInfo?  {
+    return try!  FfiConverterOptionTypePairingTargetInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_parse(self.uniffiClonePointer(),
+        FfiConverterString.lower(input),$0
+    )
+})
+}
+    
+    /**
+     * Relay HTTP URL with an explicit path.
+     */
+open func pairingRelayHttpUrl(baseUrl: String, path: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_relay_http_url(self.uniffiClonePointer(),
+        FfiConverterString.lower(baseUrl),
+        FfiConverterString.lower(path),$0
+    )
+})
+}
+    
+    /**
+     * Relay WebSocket URL with an explicit path.
+     */
+open func pairingRelayWebSocketUrl(baseUrl: String, path: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_relay_web_socket_url(self.uniffiClonePointer(),
+        FfiConverterString.lower(baseUrl),
+        FfiConverterString.lower(path),$0
+    )
+})
+}
+    
+    /**
+     * Build a pairing target for a discovered self-hosted computer.
+     */
+open func pairingSelfHosted(origin: String, room: String, code: String, name: String?) -> PairingTargetInfo?  {
+    return try!  FfiConverterOptionTypePairingTargetInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_self_hosted(self.uniffiClonePointer(),
+        FfiConverterString.lower(origin),
+        FfiConverterString.lower(room),
+        FfiConverterString.lower(code),
+        FfiConverterOptionString.lower(name),$0
+    )
+})
+}
+    
+    /**
+     * Build a direct URL for one authority.
+     */
+open func pairingUrl(authority: String, path: String, scheme: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_pairing_url(self.uniffiClonePointer(),
+        FfiConverterString.lower(authority),
+        FfiConverterString.lower(path),
+        FfiConverterString.lower(scheme),$0
     )
 })
 }
@@ -4214,6 +4337,100 @@ public func FfiConverterTypeNarrativeTurnRef_lift(_ buf: RustBuffer) throws -> N
 #endif
 public func FfiConverterTypeNarrativeTurnRef_lower(_ value: NarrativeTurnRef) -> RustBuffer {
     return FfiConverterTypeNarrativeTurnRef.lower(value)
+}
+
+
+public struct PairingTargetInfo {
+    public var authority: String?
+    public var code: String
+    public var hostName: String?
+    public var protocolVersion: Int64?
+    public var baseUrl: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(authority: String?, code: String, hostName: String?, protocolVersion: Int64?, baseUrl: String?) {
+        self.authority = authority
+        self.code = code
+        self.hostName = hostName
+        self.protocolVersion = protocolVersion
+        self.baseUrl = baseUrl
+    }
+}
+
+#if compiler(>=6)
+extension PairingTargetInfo: Sendable {}
+#endif
+
+
+extension PairingTargetInfo: Equatable, Hashable {
+    public static func ==(lhs: PairingTargetInfo, rhs: PairingTargetInfo) -> Bool {
+        if lhs.authority != rhs.authority {
+            return false
+        }
+        if lhs.code != rhs.code {
+            return false
+        }
+        if lhs.hostName != rhs.hostName {
+            return false
+        }
+        if lhs.protocolVersion != rhs.protocolVersion {
+            return false
+        }
+        if lhs.baseUrl != rhs.baseUrl {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(authority)
+        hasher.combine(code)
+        hasher.combine(hostName)
+        hasher.combine(protocolVersion)
+        hasher.combine(baseUrl)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePairingTargetInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PairingTargetInfo {
+        return
+            try PairingTargetInfo(
+                authority: FfiConverterOptionString.read(from: &buf), 
+                code: FfiConverterString.read(from: &buf), 
+                hostName: FfiConverterOptionString.read(from: &buf), 
+                protocolVersion: FfiConverterOptionInt64.read(from: &buf), 
+                baseUrl: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PairingTargetInfo, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.authority, into: &buf)
+        FfiConverterString.write(value.code, into: &buf)
+        FfiConverterOptionString.write(value.hostName, into: &buf)
+        FfiConverterOptionInt64.write(value.protocolVersion, into: &buf)
+        FfiConverterOptionString.write(value.baseUrl, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePairingTargetInfo_lift(_ buf: RustBuffer) throws -> PairingTargetInfo {
+    return try FfiConverterTypePairingTargetInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePairingTargetInfo_lower(_ value: PairingTargetInfo) -> RustBuffer {
+    return FfiConverterTypePairingTargetInfo.lower(value)
 }
 
 
@@ -6729,6 +6946,30 @@ fileprivate struct FfiConverterOptionTypeNarrativeTurnRef: FfiConverterRustBuffe
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypePairingTargetInfo: FfiConverterRustBuffer {
+    typealias SwiftType = PairingTargetInfo?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePairingTargetInfo.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePairingTargetInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeRouteEndpoint: FfiConverterRustBuffer {
     typealias SwiftType = RouteEndpoint?
 
@@ -7157,6 +7398,27 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_open_events() != 55475) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_build() != 19018) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_is_usable_base_url() != 61720) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_parse() != 44252) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_relay_http_url() != 24354) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_relay_web_socket_url() != 47041) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_self_hosted() != 51240) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_pairing_url() != 54219) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_poll() != 147) {
