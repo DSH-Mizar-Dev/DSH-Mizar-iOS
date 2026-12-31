@@ -58,21 +58,13 @@ public struct StashCredentials: Sendable, Equatable {
     ///   - room: the relay room this pairing lives in.
     /// - Returns: the credentials, or `nil` when either input is empty.
     public init?(deviceToken: String, room: String) {
-        guard !deviceToken.isEmpty, !room.isEmpty else { return nil }
-        self.room = room
-        let digest = StashCredentials.sha256Hex(deviceToken)
-        tokenHash = digest
-        // HKDF over the *hex digest*, not the token: the desktop only ever holds
-        // the digest, and deriving from the digest is what lets an existing
-        // pairing work without a new handshake or a re-pair.
-        let derived = HKDF<SHA256>.deriveKey(
-            inputKeyMaterial: SymmetricKey(data: Data(digest.utf8)),
-            salt: Data(room.utf8),
-            info: Data(StashCredentials.keyInfo.utf8),
-            outputByteCount: 32,
-        )
-        keyBytes = derived.withUnsafeBytes { Data($0) }
-        cred = StashCredentials.sha256Hex("\(StashCredentials.credPrefix)\(digest)\(room)")
+        guard let info = CoreHandle().stashCredentials(deviceToken: deviceToken, room: room) else {
+            return nil
+        }
+        self.room = info.room
+        tokenHash = info.tokenHash
+        keyBytes = info.key
+        cred = info.cred
     }
 
     /// Derive from a pairing's relay base URL, parsing the room out of it.
@@ -82,8 +74,14 @@ public struct StashCredentials: Sendable, Equatable {
     ///   - deviceToken: the plaintext pairing token.
     /// - Returns: the credentials, or `nil` when the URL names no room.
     public init?(relayBaseURL: String, deviceToken: String) {
-        guard let room = StashCredentials.room(inRelayBaseURL: relayBaseURL) else { return nil }
-        self.init(deviceToken: deviceToken, room: room)
+        guard let info = CoreHandle().stashCredentialsFromRelayBaseUrl(
+            relayBaseUrl: relayBaseURL,
+            deviceToken: deviceToken,
+        ) else { return nil }
+        self.room = info.room
+        tokenHash = info.tokenHash
+        keyBytes = info.key
+        cred = info.cred
     }
 
     /// SHA-256 as lowercase hex.
@@ -96,7 +94,7 @@ public struct StashCredentials: Sendable, Equatable {
     /// - Parameter text: the UTF-8 input.
     /// - Returns: 64 lowercase hex characters.
     public static func sha256Hex(_ text: String) -> String {
-        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        CoreHandle().stashSha256Hex(text: text)
     }
 
     /// The room at the end of a relay base URL.
@@ -108,10 +106,7 @@ public struct StashCredentials: Sendable, Equatable {
     /// - Parameter relayBaseURL: the base URL.
     /// - Returns: the room, or `nil` when there is no last component.
     public static func room(inRelayBaseURL relayBaseURL: String) -> String? {
-        guard let url = URL(string: relayBaseURL) else { return nil }
-        let parts = url.path.split(separator: "/", omittingEmptySubsequences: true)
-        guard let last = parts.last, !last.isEmpty else { return nil }
-        return String(last)
+        CoreHandle().stashRoomFromRelayBaseUrl(relayBaseUrl: relayBaseURL)
     }
 }
 
@@ -150,7 +145,27 @@ public enum StashEnvelope {
         bundleId: String,
         createdAt: Int64,
     ) -> String {
-        "v1|\(room)|\(hostId)|\(deviceId)|\(bundleId)|\(createdAt)"
+        CoreHandle().stashEnvelopeAad(
+            room: room,
+            hostId: hostId,
+            deviceId: deviceId,
+            bundleId: bundleId,
+            createdAt: createdAt,
+        )
+    }
+
+    private static func keyData(_ key: SymmetricKey) -> Data {
+        key.withUnsafeBytes { Data($0) }
+    }
+
+    private static func mapError(_ error: any Error, fallback: StashError) -> StashError {
+        guard let ffi = error as? FfiError else { return fallback }
+        switch ffi {
+        case .StashMalformedEnvelope: return .malformedEnvelope
+        case .StashUnsupportedVersion: return .unsupportedVersion
+        case .StashAuthenticationFailed: return .authenticationFailed
+        default: return fallback
+        }
     }
 
     /// Seal one plaintext into an envelope.
@@ -169,13 +184,16 @@ public enum StashEnvelope {
         aad: String,
     ) throws -> Data {
         guard nonce.count == nonceByteCount else { throw StashError.malformedEnvelope }
-        let box = try ChaChaPoly.seal(
-            plaintext,
-            using: key,
-            nonce: try ChaChaPoly.Nonce(data: nonce),
-            authenticating: Data(aad.utf8),
-        )
-        return Data([version, 0]) + nonce + box.ciphertext + box.tag
+        do {
+            return try CoreHandle().stashEnvelopeSeal(
+                plaintext: plaintext,
+                key: keyData(key),
+                nonce: nonce,
+                aad: aad,
+            )
+        } catch {
+            throw mapError(error, fallback: .malformedEnvelope)
+        }
     }
 
     /// Open one envelope.
@@ -189,28 +207,14 @@ public enum StashEnvelope {
     ///   ``version``; ``StashError/malformedEnvelope`` when the frame is short;
     ///   ``StashError/authenticationFailed`` when the seal does not verify.
     public static func open(_ envelope: Data, key: SymmetricKey, aad: String) throws -> Data {
-        // A copy, so the indices below are the frame's own even when the caller
-        // handed over a slice.
-        let envelope = Data(envelope)
-        let header = 2 + nonceByteCount
-        let tagByteCount = 16
-        guard envelope.count >= header + tagByteCount else { throw StashError.malformedEnvelope }
-        // Only the version byte; the reserved byte is deliberately not read, so
-        // a future writer may use it without breaking a phone that does not.
-        guard envelope[envelope.startIndex] == version else { throw StashError.unsupportedVersion }
-        let nonceStart = envelope.startIndex + 2
-        let nonce = envelope[nonceStart..<nonceStart + nonceByteCount]
-        let sealed = envelope[(nonceStart + nonceByteCount)...]
         do {
-            // `SealedBox(combined:)` is nonce || ciphertext || tag, which is the
-            // framing this envelope uses once the two header bytes are off.
-            return try ChaChaPoly.open(
-                try ChaChaPoly.SealedBox(combined: Data(nonce) + Data(sealed)),
-                using: key,
-                authenticating: Data(aad.utf8),
+            return try CoreHandle().stashEnvelopeOpen(
+                envelope: Data(envelope),
+                key: keyData(key),
+                aad: aad,
             )
         } catch {
-            throw StashError.authenticationFailed
+            throw mapError(error, fallback: .authenticationFailed)
         }
     }
 }
@@ -523,10 +527,20 @@ public struct StashClient: Sendable {
         guard (200..<300).contains(response.statusCode) else {
             throw StashError.httpStatus(response.statusCode)
         }
-        guard let body = try? JSONDecoder().decode(PullResponse.self, from: data) else {
+        guard let entries = try? CoreHandle().stashParsePullResponse(
+            json: String(decoding: data, as: UTF8.self),
+        ) else {
             throw StashError.malformedResponse
         }
-        return .bundles(body.bundles.compactMap(\.pulled))
+        return .bundles(entries.map { entry in
+            StashPulledEnvelope(
+                bundleId: entry.bundleId,
+                sessionId: entry.sessionId,
+                createdAt: entry.createdAt,
+                bytes: Int(entry.bytes),
+                envelope: entry.envelope,
+            )
+        })
     }
 
     /// Decrypt and decode one pulled envelope.
@@ -571,41 +585,10 @@ public struct StashClient: Sendable {
         request.setValue(credentials.cred, forHTTPHeaderField: "x-stash-cred")
         for (name, value) in sessionHeaders { request.setValue(value, forHTTPHeaderField: name) }
         request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.httpBody = try JSONEncoder().encode(AckBody(bundleIds: bundleIds))
+        request.httpBody = Data(CoreHandle().stashAckBodyJson(bundleIds: bundleIds).utf8)
         let (_, response) = try await transport.data(for: request)
         guard (200..<300).contains(response.statusCode) else {
             throw StashError.httpStatus(response.statusCode)
         }
-    }
-
-    /// The pull response, decoded.
-    private struct PullResponse: Decodable {
-        let bundles: [Entry]
-
-        struct Entry: Decodable {
-            let bundleId: String
-            let sessionId: String?
-            let createdAt: Int64?
-            let bytes: Int?
-            /// Base64 in the wire JSON; `Data`'s own decoding does that here.
-            let envelope: Data?
-
-            /// The entry as the public shape, or `nil` when it names no bundle.
-            var pulled: StashPulledEnvelope? {
-                guard let envelope else { return nil }
-                return StashPulledEnvelope(
-                    bundleId: bundleId,
-                    sessionId: sessionId ?? "",
-                    createdAt: createdAt ?? 0,
-                    bytes: bytes ?? envelope.count,
-                    envelope: envelope,
-                )
-            }
-        }
-    }
-
-    /// The ACK body.
-    private struct AckBody: Encodable {
-        let bundleIds: [String]
     }
 }

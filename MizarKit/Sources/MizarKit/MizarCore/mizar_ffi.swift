@@ -1348,6 +1348,42 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func skillCatalogJson(known: [SkillKnown])  -> String
     
     /**
+     * The relay ACK JSON body for bundle ids.
+     */
+    func stashAckBodyJson(bundleIds: [String])  -> String
+    
+    /**
+     * Offline stash credentials derived from a pairing token and room.
+     *
+     * Empty token or room yields none. HKDF runs over `SHA-256(token)` hex.
+     */
+    func stashCredentials(deviceToken: String, room: String)  -> StashCredentialsInfo?
+    
+    /**
+     * Offline stash credentials derived from a relay base URL and token.
+     */
+    func stashCredentialsFromRelayBaseUrl(relayBaseUrl: String, deviceToken: String)  -> StashCredentialsInfo?
+    
+    /**
+     * The AAD binding one offline stash envelope.
+     */
+    func stashEnvelopeAad(room: String, hostId: String, deviceId: String, bundleId: String, createdAt: Int64)  -> String
+    
+    /**
+     * Open one stash envelope. Unknown versions and failed authentication are
+     * distinct errors.
+     */
+    func stashEnvelopeOpen(envelope: Data, key: Data, aad: String) throws  -> Data
+    
+    /**
+     * Seal one plaintext into a version-1 stash envelope.
+     *
+     * `key` must be 32 bytes and `nonce` must be 12 bytes. The header reserves
+     * a zero byte after the version.
+     */
+    func stashEnvelopeSeal(plaintext: Data, key: Data, nonce: Data, aad: String) throws  -> Data
+    
+    /**
      * `{directory}/{host}` folder for one computer's stash files.
      */
     func stashHostDirectory(directory: String, hostId: String)  -> String
@@ -1383,9 +1419,25 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func stashOverlayTitle(body: String)  -> String
     
     /**
+     * Decode a relay stash pull response. Entries without an envelope are
+     * skipped; any other contract break is `BadPayload`.
+     */
+    func stashParsePullResponse(json: String) throws  -> [StashPulledEnvelopeInfo]
+    
+    /**
      * `{directory}/{host}/{session}.json`.
      */
     func stashPath(directory: String, hostId: String, sessionId: String)  -> String
+    
+    /**
+     * The room at the end of a relay base URL.
+     */
+    func stashRoomFromRelayBaseUrl(relayBaseUrl: String)  -> String?
+    
+    /**
+     * SHA-256 as 64 lowercase hex characters.
+     */
+    func stashSha256Hex(text: String)  -> String
     
     /**
      * Whether an offline stash pull should run now.
@@ -3318,6 +3370,89 @@ open func skillCatalogJson(known: [SkillKnown]) -> String  {
 }
     
     /**
+     * The relay ACK JSON body for bundle ids.
+     */
+open func stashAckBodyJson(bundleIds: [String]) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_ack_body_json(self.uniffiClonePointer(),
+        FfiConverterSequenceString.lower(bundleIds),$0
+    )
+})
+}
+    
+    /**
+     * Offline stash credentials derived from a pairing token and room.
+     *
+     * Empty token or room yields none. HKDF runs over `SHA-256(token)` hex.
+     */
+open func stashCredentials(deviceToken: String, room: String) -> StashCredentialsInfo?  {
+    return try!  FfiConverterOptionTypeStashCredentialsInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_credentials(self.uniffiClonePointer(),
+        FfiConverterString.lower(deviceToken),
+        FfiConverterString.lower(room),$0
+    )
+})
+}
+    
+    /**
+     * Offline stash credentials derived from a relay base URL and token.
+     */
+open func stashCredentialsFromRelayBaseUrl(relayBaseUrl: String, deviceToken: String) -> StashCredentialsInfo?  {
+    return try!  FfiConverterOptionTypeStashCredentialsInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_credentials_from_relay_base_url(self.uniffiClonePointer(),
+        FfiConverterString.lower(relayBaseUrl),
+        FfiConverterString.lower(deviceToken),$0
+    )
+})
+}
+    
+    /**
+     * The AAD binding one offline stash envelope.
+     */
+open func stashEnvelopeAad(room: String, hostId: String, deviceId: String, bundleId: String, createdAt: Int64) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_envelope_aad(self.uniffiClonePointer(),
+        FfiConverterString.lower(room),
+        FfiConverterString.lower(hostId),
+        FfiConverterString.lower(deviceId),
+        FfiConverterString.lower(bundleId),
+        FfiConverterInt64.lower(createdAt),$0
+    )
+})
+}
+    
+    /**
+     * Open one stash envelope. Unknown versions and failed authentication are
+     * distinct errors.
+     */
+open func stashEnvelopeOpen(envelope: Data, key: Data, aad: String)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_envelope_open(self.uniffiClonePointer(),
+        FfiConverterData.lower(envelope),
+        FfiConverterData.lower(key),
+        FfiConverterString.lower(aad),$0
+    )
+})
+}
+    
+    /**
+     * Seal one plaintext into a version-1 stash envelope.
+     *
+     * `key` must be 32 bytes and `nonce` must be 12 bytes. The header reserves
+     * a zero byte after the version.
+     */
+open func stashEnvelopeSeal(plaintext: Data, key: Data, nonce: Data, aad: String)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_envelope_seal(self.uniffiClonePointer(),
+        FfiConverterData.lower(plaintext),
+        FfiConverterData.lower(key),
+        FfiConverterData.lower(nonce),
+        FfiConverterString.lower(aad),$0
+    )
+})
+}
+    
+    /**
      * `{directory}/{host}` folder for one computer's stash files.
      */
 open func stashHostDirectory(directory: String, hostId: String) -> String  {
@@ -3404,6 +3539,18 @@ open func stashOverlayTitle(body: String) -> String  {
 }
     
     /**
+     * Decode a relay stash pull response. Entries without an envelope are
+     * skipped; any other contract break is `BadPayload`.
+     */
+open func stashParsePullResponse(json: String)throws  -> [StashPulledEnvelopeInfo]  {
+    return try  FfiConverterSequenceTypeStashPulledEnvelopeInfo.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_parse_pull_response(self.uniffiClonePointer(),
+        FfiConverterString.lower(json),$0
+    )
+})
+}
+    
+    /**
      * `{directory}/{host}/{session}.json`.
      */
 open func stashPath(directory: String, hostId: String, sessionId: String) -> String  {
@@ -3412,6 +3559,28 @@ open func stashPath(directory: String, hostId: String, sessionId: String) -> Str
         FfiConverterString.lower(directory),
         FfiConverterString.lower(hostId),
         FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * The room at the end of a relay base URL.
+     */
+open func stashRoomFromRelayBaseUrl(relayBaseUrl: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_room_from_relay_base_url(self.uniffiClonePointer(),
+        FfiConverterString.lower(relayBaseUrl),$0
+    )
+})
+}
+    
+    /**
+     * SHA-256 as 64 lowercase hex characters.
+     */
+open func stashSha256Hex(text: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_sha256_hex(self.uniffiClonePointer(),
+        FfiConverterString.lower(text),$0
     )
 })
 }
@@ -9968,6 +10137,246 @@ public func FfiConverterTypeSplitPathResult_lower(_ value: SplitPathResult) -> R
 }
 
 
+/**
+ * Credentials and room derived from one pairing.
+ */
+public struct StashCredentialsInfo {
+    /**
+     * The relay room, taken from the pairing's relay base URL.
+     */
+    public var room: String
+    /**
+     * `SHA-256(token)`, lowercase hex.
+     */
+    public var tokenHash: String
+    /**
+     * The 32-byte content key.
+     */
+    public var key: Data
+    /**
+     * The pull credential the relay compares.
+     */
+    public var cred: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The relay room, taken from the pairing's relay base URL.
+         */room: String, 
+        /**
+         * `SHA-256(token)`, lowercase hex.
+         */tokenHash: String, 
+        /**
+         * The 32-byte content key.
+         */key: Data, 
+        /**
+         * The pull credential the relay compares.
+         */cred: String) {
+        self.room = room
+        self.tokenHash = tokenHash
+        self.key = key
+        self.cred = cred
+    }
+}
+
+#if compiler(>=6)
+extension StashCredentialsInfo: Sendable {}
+#endif
+
+
+extension StashCredentialsInfo: Equatable, Hashable {
+    public static func ==(lhs: StashCredentialsInfo, rhs: StashCredentialsInfo) -> Bool {
+        if lhs.room != rhs.room {
+            return false
+        }
+        if lhs.tokenHash != rhs.tokenHash {
+            return false
+        }
+        if lhs.key != rhs.key {
+            return false
+        }
+        if lhs.cred != rhs.cred {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(room)
+        hasher.combine(tokenHash)
+        hasher.combine(key)
+        hasher.combine(cred)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeStashCredentialsInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StashCredentialsInfo {
+        return
+            try StashCredentialsInfo(
+                room: FfiConverterString.read(from: &buf), 
+                tokenHash: FfiConverterString.read(from: &buf), 
+                key: FfiConverterData.read(from: &buf), 
+                cred: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: StashCredentialsInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.room, into: &buf)
+        FfiConverterString.write(value.tokenHash, into: &buf)
+        FfiConverterData.write(value.key, into: &buf)
+        FfiConverterString.write(value.cred, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStashCredentialsInfo_lift(_ buf: RustBuffer) throws -> StashCredentialsInfo {
+    return try FfiConverterTypeStashCredentialsInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStashCredentialsInfo_lower(_ value: StashCredentialsInfo) -> RustBuffer {
+    return FfiConverterTypeStashCredentialsInfo.lower(value)
+}
+
+
+/**
+ * One envelope as the relay hands it to a pull.
+ */
+public struct StashPulledEnvelopeInfo {
+    /**
+     * The relay's id for the bundle; what an ACK names.
+     */
+    public var bundleId: String
+    /**
+     * The session the bundle is about.
+     */
+    public var sessionId: String
+    /**
+     * Epoch milliseconds.
+     */
+    public var createdAt: Int64
+    /**
+     * The envelope's size, defaulting to the decoded envelope length.
+     */
+    public var bytes: Int64
+    /**
+     * The envelope itself.
+     */
+    public var envelope: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The relay's id for the bundle; what an ACK names.
+         */bundleId: String, 
+        /**
+         * The session the bundle is about.
+         */sessionId: String, 
+        /**
+         * Epoch milliseconds.
+         */createdAt: Int64, 
+        /**
+         * The envelope's size, defaulting to the decoded envelope length.
+         */bytes: Int64, 
+        /**
+         * The envelope itself.
+         */envelope: Data) {
+        self.bundleId = bundleId
+        self.sessionId = sessionId
+        self.createdAt = createdAt
+        self.bytes = bytes
+        self.envelope = envelope
+    }
+}
+
+#if compiler(>=6)
+extension StashPulledEnvelopeInfo: Sendable {}
+#endif
+
+
+extension StashPulledEnvelopeInfo: Equatable, Hashable {
+    public static func ==(lhs: StashPulledEnvelopeInfo, rhs: StashPulledEnvelopeInfo) -> Bool {
+        if lhs.bundleId != rhs.bundleId {
+            return false
+        }
+        if lhs.sessionId != rhs.sessionId {
+            return false
+        }
+        if lhs.createdAt != rhs.createdAt {
+            return false
+        }
+        if lhs.bytes != rhs.bytes {
+            return false
+        }
+        if lhs.envelope != rhs.envelope {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(bundleId)
+        hasher.combine(sessionId)
+        hasher.combine(createdAt)
+        hasher.combine(bytes)
+        hasher.combine(envelope)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeStashPulledEnvelopeInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StashPulledEnvelopeInfo {
+        return
+            try StashPulledEnvelopeInfo(
+                bundleId: FfiConverterString.read(from: &buf), 
+                sessionId: FfiConverterString.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf), 
+                bytes: FfiConverterInt64.read(from: &buf), 
+                envelope: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: StashPulledEnvelopeInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.bundleId, into: &buf)
+        FfiConverterString.write(value.sessionId, into: &buf)
+        FfiConverterInt64.write(value.createdAt, into: &buf)
+        FfiConverterInt64.write(value.bytes, into: &buf)
+        FfiConverterData.write(value.envelope, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStashPulledEnvelopeInfo_lift(_ buf: RustBuffer) throws -> StashPulledEnvelopeInfo {
+    return try FfiConverterTypeStashPulledEnvelopeInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStashPulledEnvelopeInfo_lower(_ value: StashPulledEnvelopeInfo) -> RustBuffer {
+    return FfiConverterTypeStashPulledEnvelopeInfo.lower(value)
+}
+
+
 public struct StunMappedAddress {
     public var ip: String
     public var port: UInt16
@@ -10870,6 +11279,19 @@ public enum FfiError: Swift.Error {
      * `begin_call` was given payload text that is not JSON.
      */
     case BadPayload
+    /**
+     * A stash envelope is shorter than its header and tag, or its seal nonce
+     * is not twelve bytes.
+     */
+    case StashMalformedEnvelope
+    /**
+     * A stash envelope carries a version byte this build does not understand.
+     */
+    case StashUnsupportedVersion
+    /**
+     * A stash envelope failed ChaCha20-Poly1305 authentication.
+     */
+    case StashAuthenticationFailed
 }
 
 
@@ -10889,6 +11311,9 @@ public struct FfiConverterTypeFfiError: FfiConverterRustBuffer {
         case 1: return .EmptyText
         case 2: return .NotOpen
         case 3: return .BadPayload
+        case 4: return .StashMalformedEnvelope
+        case 5: return .StashUnsupportedVersion
+        case 6: return .StashAuthenticationFailed
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -10911,6 +11336,18 @@ public struct FfiConverterTypeFfiError: FfiConverterRustBuffer {
         
         case .BadPayload:
             writeInt(&buf, Int32(3))
+        
+        
+        case .StashMalformedEnvelope:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .StashUnsupportedVersion:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .StashAuthenticationFailed:
+            writeInt(&buf, Int32(6))
         
         }
     }
@@ -12686,6 +13123,30 @@ fileprivate struct FfiConverterOptionTypePunchPolicyInfo: FfiConverterRustBuffer
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeStashCredentialsInfo: FfiConverterRustBuffer {
+    typealias SwiftType = StashCredentialsInfo?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeStashCredentialsInfo.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeStashCredentialsInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeStunMappedAddress: FfiConverterRustBuffer {
     typealias SwiftType = StunMappedAddress?
 
@@ -13074,6 +13535,31 @@ fileprivate struct FfiConverterSequenceTypeSkillKnown: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeSkillKnown.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeStashPulledEnvelopeInfo: FfiConverterRustBuffer {
+    typealias SwiftType = [StashPulledEnvelopeInfo]
+
+    public static func write(_ value: [StashPulledEnvelopeInfo], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeStashPulledEnvelopeInfo.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [StashPulledEnvelopeInfo] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [StashPulledEnvelopeInfo]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeStashPulledEnvelopeInfo.read(from: &buf))
         }
         return seq
     }
@@ -13579,6 +14065,24 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_skill_catalog_json() != 39239) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_ack_body_json() != 43316) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_credentials() != 17104) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_credentials_from_relay_base_url() != 60905) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_envelope_aad() != 9317) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_envelope_open() != 5249) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_envelope_seal() != 666) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_stash_host_directory() != 43253) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -13600,7 +14104,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_stash_overlay_title() != 20716) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_parse_pull_response() != 12804) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_stash_path() != 63574) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_room_from_relay_base_url() != 26267) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_sha256_hex() != 7020) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_stash_should_pull() != 35067) {
