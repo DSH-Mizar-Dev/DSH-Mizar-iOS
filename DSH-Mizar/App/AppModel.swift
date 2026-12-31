@@ -10706,6 +10706,7 @@ final class AppModel {
                 .min(),
             stats: statsFrame(carrying: page.context, over: known.stats),
             deliveredSeq: known.deliveredSeq,
+            syncedUpdatedAt: known.syncedUpdatedAt,
             contentRevision: known.contentRevision,
             narratives: NarrativeCore.union(known.narratives, page.narratives),
             provenance: page.provenance ?? known.provenance,
@@ -11633,6 +11634,9 @@ final class AppModel {
                     deliveredSeq: repairing
                         ? result.newestDeliveredSeq
                         : [cached?.deliveredSeq, result.newestDeliveredSeq].compactMap { $0 }.max(),
+                    // Carried, not cleared: an ordinary page refresh must not
+                    // make the row look unsynced to the next launch's history pass.
+                    syncedUpdatedAt: cached?.syncedUpdatedAt,
                     // Carried, never written from this page: an ordinary or
                     // stale delta cannot prove a revision. Only the staged
                     // verified commit may advance it.
@@ -11951,8 +11955,10 @@ final class AppModel {
                 hasMore: known?.hasMore ?? false,
                 turns: settlingStaleRuns(in: known?.turns ?? []),
                 oldestSeq: known?.oldestSeq,
+                historyCursor: known?.historyCursor,
                 stats: known?.stats,
                 deliveredSeq: known?.deliveredSeq,
+                syncedUpdatedAt: known?.syncedUpdatedAt,
                 contentRevision: known?.contentRevision,
                 narratives: known?.narratives,
                 provenance: known?.provenance,
@@ -12103,8 +12109,10 @@ final class AppModel {
                 hasMore: existing?.hasMore ?? false,
                 turns: existing?.turns,
                 oldestSeq: existing?.oldestSeq,
+                historyCursor: existing?.historyCursor,
                 stats: frame,
                 deliveredSeq: existing?.deliveredSeq,
+                syncedUpdatedAt: existing?.syncedUpdatedAt,
                 contentRevision: existing?.contentRevision,
                 narratives: existing?.narratives,
                 provenance: existing?.provenance,

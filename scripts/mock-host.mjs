@@ -313,7 +313,7 @@ const SHOWCASE_DELIVERABLE = {
 
 function showcaseSessionMessages() {
   const now = Date.now()
-  let counter = -1
+  let counter = 0
   const record = (type, data, offsetSec = 0) => {
     counter += 1
     return {
@@ -2914,7 +2914,7 @@ function answer(frame, context = {}) {
       // The client orders a conversation by `seq` where two records share a
       // millisecond, and hand-written numbers that drifted from the array would
       // be a fixture that tests something the host never sends.
-      let counter = -1
+      let counter = 0
       const record = (type, data) => {
         counter += 1
         return {

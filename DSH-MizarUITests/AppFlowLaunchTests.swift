@@ -256,10 +256,12 @@ final class AppFlowLaunchTests: AppFlowTestBase {
         // count once every page has been read again: this is the part that
         // stays on the page instead of a modal that has to be dismissed.
         let status = app.descendants(matching: .any).matching(identifier: "settings.sessions.done").firstMatch
-        XCTAssertTrue(
-            status.waitForExistence(timeout: 120),
-            "the rebuild never said what it read",
-        )
+        if !status.waitForExistence(timeout: 120) {
+            let failed = app.descendants(matching: .any)["settings.sessions.failed"]
+            let progress = app.descendants(matching: .any)["settings.sessions.progress"]
+            let phase = app.descendants(matching: .any)["settings.sessions.phase"]
+            XCTFail("the rebuild never said what it read (failed=\(failed.exists ? failed.label : "none"), progress=\(progress.exists ? progress.label : "none"), phase=\(phase.exists ? phase.label : "none"))")
+        }
         XCTAssertFalse(
             status.label.contains("did not answer"),
             "the mock host never answered the rebuild: \(status.label)",
@@ -564,13 +566,16 @@ final class AppFlowLaunchTests: AppFlowTestBase {
         Self.stallMockHost(1200)
         defer { Self.stallMockHost(0) }
 
-        let refresh = app.buttons["sessions.refresh"]
-        waitForInteractiveButton(refresh, failureMessage: "there is no enabled refresh control in the sidebar")
-        refresh.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        guard let refresh = UIHit.waitForButton("sessions.refresh", in: app, timeout: Self.patience) else {
+            XCTFail("there is no enabled refresh control in the sidebar")
+            return
+        }
+        refresh.tap()
 
+        let panel = app.descendants(matching: .any)["sync.panel"]
         XCTAssertTrue(
-            app.descendants(matching: .any)["sync.panel"].waitForExistence(timeout: Self.patience),
-            "tapping refresh did not show the progress window",
+            panel.waitForExistence(timeout: Self.patience),
+            "tapping refresh did not show the progress window (refresh hittable=\(refresh.isHittable), sync.done=\(app.buttons["sync.done"].exists), link=\(app.descendants(matching: .any)["sidebar.link"].label))",
         )
         // The window is the point: it says how far along, and how much longer.
         XCTAssertTrue(
@@ -756,10 +761,11 @@ final class AppFlowLaunchTests: AppFlowTestBase {
             catalogued.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).tap()
         }
 
+        openSidebar(catalogued)
         let cataloguedTarget = catalogued.buttons["session.live.\(targetId)"]
         XCTAssertTrue(
             expand(catalogued.buttons[targetGroup], revealing: cataloguedTarget),
-            "the target session disappeared after the catalog delta",
+            "the target session disappeared after the catalog delta (sidebar=\(UIHit.sidebarIsInFront(catalogued)), groups=\(catalogued.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workspace.")).count))",
         )
         cataloguedTarget.tap()
         expect(
