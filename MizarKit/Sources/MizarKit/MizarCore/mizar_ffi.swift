@@ -730,6 +730,26 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func historyNeedsPrecisionRepair(deliveredSeq: Int64?, seqPrecisionFixed: Bool?)  -> Bool
     
     /**
+     * Host part of an authority, lowercased.
+     */
+    func localNetworkHostOf(authority: String)  -> String?
+    
+    /**
+     * Whether an authority is a local-network route.
+     */
+    func localNetworkIsLocal(authority: String)  -> Bool
+    
+    /**
+     * Whether an authority dials this device itself.
+     */
+    func localNetworkIsLoopback(authority: String)  -> Bool
+    
+    /**
+     * Why an authority is not local, when it is not.
+     */
+    func localNetworkReasonNotLocal(authority: String)  -> String?
+    
+    /**
      * One Markdown image reference and its character length, or `null`.
      */
     func markdownImageReferenceJson(source: String)  -> String
@@ -1575,6 +1595,50 @@ open func historyNeedsPrecisionRepair(deliveredSeq: Int64?, seqPrecisionFixed: B
     uniffi_mizar_ffi_fn_method_corehandle_history_needs_precision_repair(self.uniffiClonePointer(),
         FfiConverterOptionInt64.lower(deliveredSeq),
         FfiConverterOptionBool.lower(seqPrecisionFixed),$0
+    )
+})
+}
+    
+    /**
+     * Host part of an authority, lowercased.
+     */
+open func localNetworkHostOf(authority: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_local_network_host_of(self.uniffiClonePointer(),
+        FfiConverterString.lower(authority),$0
+    )
+})
+}
+    
+    /**
+     * Whether an authority is a local-network route.
+     */
+open func localNetworkIsLocal(authority: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_local_network_is_local(self.uniffiClonePointer(),
+        FfiConverterString.lower(authority),$0
+    )
+})
+}
+    
+    /**
+     * Whether an authority dials this device itself.
+     */
+open func localNetworkIsLoopback(authority: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_local_network_is_loopback(self.uniffiClonePointer(),
+        FfiConverterString.lower(authority),$0
+    )
+})
+}
+    
+    /**
+     * Why an authority is not local, when it is not.
+     */
+open func localNetworkReasonNotLocal(authority: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_local_network_reason_not_local(self.uniffiClonePointer(),
+        FfiConverterString.lower(authority),$0
     )
 })
 }
@@ -7424,6 +7488,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_history_needs_precision_repair() != 35875) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_local_network_host_of() != 1050) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_local_network_is_local() != 55582) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_local_network_is_loopback() != 37449) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_local_network_reason_not_local() != 24501) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_markdown_image_reference_json() != 58579) {
