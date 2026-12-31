@@ -620,10 +620,10 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         // A draft can survive a relaunch, and a focused empty field reports an
         // empty value instead of its placeholder, so blank it and put the
         // keyboard away first.
-        let chineseField = blankComposer(chinese, placeholder: "点击输入框开始键入或长按进行语音输入")
+        let chineseField = blankComposer(chinese, placeholder: "键入或长按语音输入")
         XCTAssertEqual(
             chineseField.value as? String,
-            "点击输入框开始键入或长按进行语音输入",
+            "键入或长按语音输入",
             "the interface did not follow Chinese",
         )
         // Message content is data from the session, not interface copy.

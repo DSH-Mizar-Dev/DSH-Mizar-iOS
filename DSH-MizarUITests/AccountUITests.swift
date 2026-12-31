@@ -402,9 +402,8 @@ final class AccountUITests: XCTestCase {
     /// Open the sidebar, if it is not out already.
     /// - Parameter app: the running app.
     private func openSidebar(_ app: XCUIApplication) {
-        let marker = app.buttons["sessions.new"]
-        if marker.exists, marker.isHittable { return }
-        let toggle = app.buttons["shell.sidebarToggle"]
+        if sidebarIsInFront(app) { return }
+        let toggle = app.buttons["shell.sidebarToggle"].firstMatch
         if !toggle.waitForExistence(timeout: Self.patience) {
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "no-sidebar"
@@ -416,25 +415,70 @@ final class AccountUITests: XCTestCase {
                 return
             }
         }
+        if sidebarIsInFront(app) { return }
         toggle.tap()
-        let shown = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND hittable == true"),
-            object: marker,
-        )
-        XCTAssertEqual(XCTWaiter().wait(for: [shown], timeout: Self.patience), .completed, "the sidebar did not open")
+        let deadline = Date().addingTimeInterval(Self.patience)
+        while Date() < deadline {
+            if sidebarIsInFront(app) { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "sidebar-did-not-open"
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCTFail("the sidebar did not open")
+    }
+
+    /// The pinned + and the morph overlay both expose `sessions.new`. A single
+    /// subscript throws, and a predicate on that subscript never becomes true.
+    private func sidebarIsInFront(_ app: XCUIApplication) -> Bool {
+        let buttons = app.buttons.matching(identifier: "sessions.new")
+        for index in 0..<buttons.count {
+            let button = buttons.element(boundBy: index)
+            if button.exists, button.isHittable { return true }
+        }
+        for query in [app.textFields, app.searchFields] {
+            let fields = query.matching(identifier: "sidebar.search")
+            for index in 0..<fields.count {
+                let field = fields.element(boundBy: index)
+                if field.exists, field.isHittable { return true }
+            }
+        }
+        return false
     }
 
     /// Open the settings sheet.
     /// - Parameter app: the running app.
     private func openSettings(_ app: XCUIApplication) {
         openSidebar(app)
-        let gear = app.buttons["sidebar.settings"]
-        expect(gear, "there is no way to the settings")
+        guard let gear = waitForHittable("sidebar.settings", in: app, timeout: Self.patience) else {
+            XCTFail("there is no way to the settings")
+            return
+        }
         gear.tap()
-        if app.buttons["sidebar.settings.open"].waitForExistence(timeout: 2) {
-            app.buttons["sidebar.settings.open"].tap()
+        if let open = waitForHittable("sidebar.settings.open", in: app, timeout: Self.patience) {
+            open.tap()
         }
         expect(element("settings.account", in: app), "the settings screen has no account row")
+    }
+
+    /// The morph overlay and the layout placeholder share an identifier. The
+    /// subscript throws when both are in the tree, so pick the one that can be tapped.
+    private func waitForHittable(
+        _ identifier: String,
+        in app: XCUIApplication,
+        timeout: TimeInterval,
+    ) -> XCUIElement? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            let matches = app.buttons.matching(identifier: identifier)
+            for index in 0..<matches.count {
+                let button = matches.element(boundBy: index)
+                if button.exists, button.isHittable { return button }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        return nil
     }
 
     /// Close the settings sheet.
