@@ -30,6 +30,7 @@ final class RunningPollCoordinator {
 
     private let sleep: @MainActor (Duration) async throws -> Void
     private let now: @MainActor () -> ContinuousClock.Instant
+    private let origin: ContinuousClock.Instant
     private let date: @MainActor () -> Date
 
     private var poll: Task<Void, Never>?
@@ -53,6 +54,7 @@ final class RunningPollCoordinator {
     ) {
         self.sleep = sleep
         self.now = now
+        self.origin = now()
         self.date = date
     }
 
@@ -111,11 +113,12 @@ final class RunningPollCoordinator {
     private func tick(generation: UInt64, using operations: Operations) async {
         guard isCurrentPoll(generation), operations.isAppActive() else { return }
 
+        let nowMs = milliseconds(sinceOrigin: now())
         if recovery.reconnectIsDue(
             connectionMissing: operations.connectionMissing(),
-            now: now(),
+            nowMs: nowMs,
         ) {
-            recovery.noteAttempt(at: now())
+            recovery.noteAttempt(nowMs: nowMs)
             let reconnected = await operations.reconnect()
             guard isCurrentPoll(generation) else { return }
             if reconnected {
@@ -136,6 +139,15 @@ final class RunningPollCoordinator {
 
         lastTickAt = date()
         ticks &+= 1
+    }
+
+    private func milliseconds(sinceOrigin instant: ContinuousClock.Instant) -> UInt64 {
+        let duration = origin.duration(to: instant)
+        let components = duration.components
+        let seconds = max(0, components.seconds)
+        let attoseconds = max(0, components.attoseconds)
+        return UInt64(seconds) * 1_000
+            + UInt64(attoseconds / 1_000_000_000_000_000)
     }
 
     private func isCurrentPoll(_ generation: UInt64) -> Bool {

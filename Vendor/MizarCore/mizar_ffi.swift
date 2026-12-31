@@ -416,6 +416,22 @@ fileprivate struct FfiConverterInt16: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
+    typealias FfiType = UInt32
+    typealias SwiftType = UInt32
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt32 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
     typealias FfiType = UInt64
     typealias SwiftType = UInt64
@@ -1590,6 +1606,483 @@ public func FfiConverterTypeCoreHandle_lift(_ pointer: UnsafeMutableRawPointer) 
 #endif
 public func FfiConverterTypeCoreHandle_lower(_ value: CoreHandle) -> UnsafeMutableRawPointer {
     return FfiConverterTypeCoreHandle.lower(value)
+}
+
+
+
+
+
+
+/**
+ * When a failing poll should rebuild the socket.
+ */
+public protocol PollRecoveryCoreProtocol: AnyObject, Sendable {
+    
+    /**
+     * Consecutive connection-shaped failures.
+     */
+    func failures()  -> UInt32
+    
+    /**
+     * Remember that an attempt started at `now_ms`.
+     */
+    func noteAttempt(nowMs: UInt64) 
+    
+    /**
+     * Whether the next tick should try to rebuild the socket.
+     */
+    func reconnectIsDue(connectionMissing: Bool, nowMs: UInt64)  -> Bool
+    
+    /**
+     * Record a failure a fresh socket could fix.
+     */
+    func recordFailure() 
+    
+    /**
+     * Record an answered tick.
+     */
+    func recordSuccess() 
+    
+    /**
+     * Forget the failure count and the rate-limit stamp.
+     */
+    func reset() 
+    
+}
+/**
+ * When a failing poll should rebuild the socket.
+ */
+open class PollRecoveryCore: PollRecoveryCoreProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mizar_ffi_fn_clone_pollrecoverycore(self.pointer, $0) }
+    }
+    /**
+     * No failures, no previous attempt.
+     */
+public convenience init() {
+    let pointer =
+        try! rustCall() {
+    uniffi_mizar_ffi_fn_constructor_pollrecoverycore_new($0
+    )
+}
+    self.init(unsafeFromRawPointer: pointer)
+}
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mizar_ffi_fn_free_pollrecoverycore(pointer, $0) }
+    }
+
+    
+
+    
+    /**
+     * Consecutive connection-shaped failures.
+     */
+open func failures() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_pollrecoverycore_failures(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Remember that an attempt started at `now_ms`.
+     */
+open func noteAttempt(nowMs: UInt64)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_pollrecoverycore_note_attempt(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(nowMs),$0
+    )
+}
+}
+    
+    /**
+     * Whether the next tick should try to rebuild the socket.
+     */
+open func reconnectIsDue(connectionMissing: Bool, nowMs: UInt64) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_pollrecoverycore_reconnect_is_due(self.uniffiClonePointer(),
+        FfiConverterBool.lower(connectionMissing),
+        FfiConverterUInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * Record a failure a fresh socket could fix.
+     */
+open func recordFailure()  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_pollrecoverycore_record_failure(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * Record an answered tick.
+     */
+open func recordSuccess()  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_pollrecoverycore_record_success(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * Forget the failure count and the rate-limit stamp.
+     */
+open func reset()  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_pollrecoverycore_reset(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePollRecoveryCore: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = PollRecoveryCore
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> PollRecoveryCore {
+        return PollRecoveryCore(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: PollRecoveryCore) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PollRecoveryCore {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: PollRecoveryCore, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePollRecoveryCore_lift(_ pointer: UnsafeMutableRawPointer) throws -> PollRecoveryCore {
+    return try FfiConverterTypePollRecoveryCore.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePollRecoveryCore_lower(_ value: PollRecoveryCore) -> UnsafeMutableRawPointer {
+    return FfiConverterTypePollRecoveryCore.lower(value)
+}
+
+
+
+
+
+
+/**
+ * The running-poll state machine.
+ */
+public protocol RunningPollCoreProtocol: AnyObject, Sendable {
+    
+    /**
+     * Whether any row says a turn is running.
+     */
+    func anyRunning(running: [Bool])  -> Bool
+    
+    /**
+     * How long between ticks while a prompt is held, in milliseconds.
+     */
+    func heldPromptIntervalMs()  -> UInt64
+    
+    /**
+     * How long between ticks on a relayed link, in milliseconds.
+     */
+    func intervalMs()  -> UInt64
+    
+    /**
+     * Whether a poll task is up.
+     */
+    func isPolling()  -> Bool
+    
+    /**
+     * How long between ticks on a local-network link, in milliseconds.
+     */
+    func localIntervalMs()  -> UInt64
+    
+    /**
+     * Index of the row a send marks running, or `-1` when none changes.
+     */
+    func markIndex(sessionIds: [String], running: [Bool], sessionId: String)  -> Int64
+    
+    /**
+     * Apply one observation and return the task transition.
+     */
+    func observe(anySessionRunning: Bool, conversationTurnIsRunning: Bool, appIsActive: Bool)  -> PollDecision
+    
+    /**
+     * Whether a poll is wanted at all.
+     */
+    func shouldPoll(anySessionRunning: Bool, conversationTurnIsRunning: Bool, appIsActive: Bool)  -> Bool
+    
+}
+/**
+ * The running-poll state machine.
+ */
+open class RunningPollCore: RunningPollCoreProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mizar_ffi_fn_clone_runningpollcore(self.pointer, $0) }
+    }
+    /**
+     * A poll that is not running.
+     */
+public convenience init() {
+    let pointer =
+        try! rustCall() {
+    uniffi_mizar_ffi_fn_constructor_runningpollcore_new($0
+    )
+}
+    self.init(unsafeFromRawPointer: pointer)
+}
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mizar_ffi_fn_free_runningpollcore(pointer, $0) }
+    }
+
+    
+
+    
+    /**
+     * Whether any row says a turn is running.
+     */
+open func anyRunning(running: [Bool]) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_runningpollcore_any_running(self.uniffiClonePointer(),
+        FfiConverterSequenceBool.lower(running),$0
+    )
+})
+}
+    
+    /**
+     * How long between ticks while a prompt is held, in milliseconds.
+     */
+open func heldPromptIntervalMs() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_runningpollcore_held_prompt_interval_ms(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * How long between ticks on a relayed link, in milliseconds.
+     */
+open func intervalMs() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_runningpollcore_interval_ms(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Whether a poll task is up.
+     */
+open func isPolling() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_runningpollcore_is_polling(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * How long between ticks on a local-network link, in milliseconds.
+     */
+open func localIntervalMs() -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_runningpollcore_local_interval_ms(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Index of the row a send marks running, or `-1` when none changes.
+     */
+open func markIndex(sessionIds: [String], running: [Bool], sessionId: String) -> Int64  {
+    return try!  FfiConverterInt64.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_runningpollcore_mark_index(self.uniffiClonePointer(),
+        FfiConverterSequenceString.lower(sessionIds),
+        FfiConverterSequenceBool.lower(running),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Apply one observation and return the task transition.
+     */
+open func observe(anySessionRunning: Bool, conversationTurnIsRunning: Bool, appIsActive: Bool) -> PollDecision  {
+    return try!  FfiConverterTypePollDecision_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_runningpollcore_observe(self.uniffiClonePointer(),
+        FfiConverterBool.lower(anySessionRunning),
+        FfiConverterBool.lower(conversationTurnIsRunning),
+        FfiConverterBool.lower(appIsActive),$0
+    )
+})
+}
+    
+    /**
+     * Whether a poll is wanted at all.
+     */
+open func shouldPoll(anySessionRunning: Bool, conversationTurnIsRunning: Bool, appIsActive: Bool) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_runningpollcore_should_poll(self.uniffiClonePointer(),
+        FfiConverterBool.lower(anySessionRunning),
+        FfiConverterBool.lower(conversationTurnIsRunning),
+        FfiConverterBool.lower(appIsActive),$0
+    )
+})
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRunningPollCore: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = RunningPollCore
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> RunningPollCore {
+        return RunningPollCore(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: RunningPollCore) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RunningPollCore {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: RunningPollCore, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRunningPollCore_lift(_ pointer: UnsafeMutableRawPointer) throws -> RunningPollCore {
+    return try FfiConverterTypeRunningPollCore.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRunningPollCore_lower(_ value: RunningPollCore) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeRunningPollCore.lower(value)
 }
 
 
@@ -3692,6 +4185,95 @@ extension FfiError: Foundation.LocalizedError {
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
+ * What the caller should do to its one poll task.
+ */
+
+public enum PollDecision {
+    
+    /**
+     * Start the task.
+     */
+    case start
+    /**
+     * Cancel the task.
+     */
+    case stop
+    /**
+     * Already in the right state.
+     */
+    case none
+}
+
+
+#if compiler(>=6)
+extension PollDecision: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePollDecision: FfiConverterRustBuffer {
+    typealias SwiftType = PollDecision
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PollDecision {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .start
+        
+        case 2: return .stop
+        
+        case 3: return .none
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PollDecision, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .start:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .stop:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .none:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePollDecision_lift(_ buf: RustBuffer) throws -> PollDecision {
+    return try FfiConverterTypePollDecision.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePollDecision_lower(_ value: PollDecision) -> RustBuffer {
+    return FfiConverterTypePollDecision.lower(value)
+}
+
+
+extension PollDecision: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
  * What the shell receives.
  */
 
@@ -4091,6 +4673,31 @@ fileprivate struct FfiConverterSequenceInt64: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceBool: FfiConverterRustBuffer {
+    typealias SwiftType = [Bool]
+
+    public static func write(_ value: [Bool], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterBool.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Bool] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Bool]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterBool.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
     typealias SwiftType = [String]
 
@@ -4415,6 +5022,48 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_workspace_create_json() != 63651) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_pollrecoverycore_failures() != 24816) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_pollrecoverycore_note_attempt() != 46881) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_pollrecoverycore_reconnect_is_due() != 24489) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_pollrecoverycore_record_failure() != 46438) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_pollrecoverycore_record_success() != 2109) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_pollrecoverycore_reset() != 38231) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_runningpollcore_any_running() != 21886) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_runningpollcore_held_prompt_interval_ms() != 28331) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_runningpollcore_interval_ms() != 16640) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_runningpollcore_is_polling() != 6020) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_runningpollcore_local_interval_ms() != 46222) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_runningpollcore_mark_index() != 58374) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_runningpollcore_observe() != 56212) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_runningpollcore_should_poll() != 10258) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_sentmediaindex_all_json() != 8653) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -4443,6 +5092,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_corehandle_new() != 21285) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_constructor_pollrecoverycore_new() != 48773) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_constructor_runningpollcore_new() != 23413) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_constructor_sentmediaindex_load() != 617) {

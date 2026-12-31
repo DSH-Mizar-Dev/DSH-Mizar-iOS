@@ -14,17 +14,18 @@
 import Foundation
 import Testing
 
-@testable import MizarKit
+import MizarKit
+@testable import DSH_Mizar
 
 struct PollRecoveryTests {
     /// A clock reading the test controls.
-    private let start = ContinuousClock.now
+    private let start: UInt64 = 1_000_000
 
     @Test("one failure is not enough to rebuild the socket")
     func oneFailureWaits() {
         var recovery = PollRecovery()
         recovery.recordFailure()
-        #expect(!recovery.reconnectIsDue(connectionMissing: false, now: start))
+        #expect(!recovery.reconnectIsDue(connectionMissing: false, nowMs: start))
     }
 
     @Test("two failures earn one attempt")
@@ -32,7 +33,7 @@ struct PollRecoveryTests {
         var recovery = PollRecovery()
         recovery.recordFailure()
         recovery.recordFailure()
-        #expect(recovery.reconnectIsDue(connectionMissing: false, now: start))
+        #expect(recovery.reconnectIsDue(connectionMissing: false, nowMs: start))
     }
 
     @Test("a missing socket is due at once, without waiting for failures")
@@ -40,7 +41,7 @@ struct PollRecoveryTests {
         // There is nothing to ask, so a tick that waits for two failures is a
         // tick that cannot possibly do anything.
         var recovery = PollRecovery()
-        #expect(recovery.reconnectIsDue(connectionMissing: true, now: start))
+        #expect(recovery.reconnectIsDue(connectionMissing: true, nowMs: start))
     }
 
     @Test("attempts wait thirty seconds apart")
@@ -48,9 +49,9 @@ struct PollRecoveryTests {
         var recovery = PollRecovery()
         recovery.recordFailure()
         recovery.recordFailure()
-        recovery.noteAttempt(at: start)
-        #expect(!recovery.reconnectIsDue(connectionMissing: false, now: start.advanced(by: .seconds(29))))
-        #expect(recovery.reconnectIsDue(connectionMissing: false, now: start.advanced(by: .seconds(30))))
+        recovery.noteAttempt(nowMs: start)
+        #expect(!recovery.reconnectIsDue(connectionMissing: false, nowMs: start + 29_000))
+        #expect(recovery.reconnectIsDue(connectionMissing: false, nowMs: start + 30_000))
     }
 
     @Test("a missing socket respects the same wait")
@@ -58,9 +59,9 @@ struct PollRecoveryTests {
         // A computer that has gone to sleep is the case the wait exists for: the poll
         // must not handshake every ten seconds at a machine that is not there.
         var recovery = PollRecovery()
-        recovery.noteAttempt(at: start)
-        #expect(!recovery.reconnectIsDue(connectionMissing: true, now: start.advanced(by: .seconds(10))))
-        #expect(recovery.reconnectIsDue(connectionMissing: true, now: start.advanced(by: .seconds(30))))
+        recovery.noteAttempt(nowMs: start)
+        #expect(!recovery.reconnectIsDue(connectionMissing: true, nowMs: start + 10_000))
+        #expect(recovery.reconnectIsDue(connectionMissing: true, nowMs: start + 30_000))
     }
 
     @Test("an answered tick clears the count")
@@ -70,7 +71,7 @@ struct PollRecoveryTests {
         recovery.recordFailure()
         recovery.recordSuccess()
         #expect(recovery.failures == 0)
-        #expect(!recovery.reconnectIsDue(connectionMissing: false, now: start))
+        #expect(!recovery.reconnectIsDue(connectionMissing: false, nowMs: start))
     }
 
     @Test("a poll that starts over keeps no history")
@@ -78,10 +79,10 @@ struct PollRecoveryTests {
         var recovery = PollRecovery()
         recovery.recordFailure()
         recovery.recordFailure()
-        recovery.noteAttempt(at: start)
+        recovery.noteAttempt(nowMs: start)
         recovery.reset()
         #expect(recovery.failures == 0)
         // No wait is inherited from the poll that has ended.
-        #expect(recovery.reconnectIsDue(connectionMissing: true, now: start))
+        #expect(recovery.reconnectIsDue(connectionMissing: true, nowMs: start))
     }
 }

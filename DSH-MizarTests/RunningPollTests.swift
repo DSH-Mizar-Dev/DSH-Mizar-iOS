@@ -16,7 +16,8 @@
 
 import Foundation
 import Testing
-@testable import MizarKit
+import MizarKit
+@testable import DSH_Mizar
 
 @Suite("The running poll")
 struct RunningPollTests {
