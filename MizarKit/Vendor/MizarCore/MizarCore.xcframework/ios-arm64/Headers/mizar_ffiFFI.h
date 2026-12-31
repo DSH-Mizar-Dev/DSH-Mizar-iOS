@@ -2244,9 +2244,9 @@ void uniffi_mizar_ffi_fn_free_punchsessioncore(void*_Nonnull ptr, RustCallStatus
 void*_Nonnull uniffi_mizar_ffi_fn_constructor_punchsessioncore_open(RustBuffer config, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_PUNCHSESSIONCORE_CLOSE
-#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_PUNCHSESSIONCORE_CLOSE
-void uniffi_mizar_ffi_fn_method_punchsessioncore_close(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_PUNCHSESSIONCORE_CLOSE_SESSION
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_PUNCHSESSIONCORE_CLOSE_SESSION
+void uniffi_mizar_ffi_fn_method_punchsessioncore_close_session(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_PUNCHSESSIONCORE_CONNECTION_ID
@@ -5165,9 +5165,9 @@ uint16_t uniffi_mizar_ffi_checksum_method_punchenginecore_take_outcome(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_PUNCHSESSIONCORE_CLOSE
-#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_PUNCHSESSIONCORE_CLOSE
-uint16_t uniffi_mizar_ffi_checksum_method_punchsessioncore_close(void
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_PUNCHSESSIONCORE_CLOSE_SESSION
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_PUNCHSESSIONCORE_CLOSE_SESSION
+uint16_t uniffi_mizar_ffi_checksum_method_punchsessioncore_close_session(void
     
 );
 #endif

@@ -7949,8 +7949,12 @@ public protocol PunchSessionCoreProtocol: AnyObject, Sendable {
     
     /**
      * Tell the peer and drop queued messages.
+     *
+     * Named `close_session` rather than `close` because UniFFI's Kotlin
+     * binding also emits an `AutoCloseable.close()` for every exported
+     * object, which otherwise produces two clashing JVM overloads.
      */
-    func close() 
+    func closeSession() 
     
     /**
      * Connection id copied onto every packet.
@@ -8086,9 +8090,13 @@ public static func `open`(config: PunchSessionOpenInfo)throws  -> PunchSessionCo
     
     /**
      * Tell the peer and drop queued messages.
+     *
+     * Named `close_session` rather than `close` because UniFFI's Kotlin
+     * binding also emits an `AutoCloseable.close()` for every exported
+     * object, which otherwise produces two clashing JVM overloads.
      */
-open func close()  {try! rustCall() {
-    uniffi_mizar_ffi_fn_method_punchsessioncore_close(self.uniffiClonePointer(),$0
+open func closeSession()  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_punchsessioncore_close_session(self.uniffiClonePointer(),$0
     )
 }
 }
@@ -18909,7 +18917,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_punchenginecore_take_outcome() != 46637) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mizar_ffi_checksum_method_punchsessioncore_close() != 44124) {
+    if (uniffi_mizar_ffi_checksum_method_punchsessioncore_close_session() != 9167) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_punchsessioncore_connection_id() != 59554) {
