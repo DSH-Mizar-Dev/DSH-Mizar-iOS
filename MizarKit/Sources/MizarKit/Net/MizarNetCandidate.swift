@@ -82,7 +82,49 @@ public struct MizarNetCandidate: Sendable, Equatable, Codable {
     /// - Parameter candidates: the gathered candidates, in any order.
     /// - Returns: the same candidates, best first.
     public static func sortedByPriority(_ candidates: [MizarNetCandidate]) -> [MizarNetCandidate] {
-        candidates.sorted { $0.priority > $1.priority }
+        let infos = candidates.map { candidate in
+            CandidateInfo(
+                kind: candidate.kind.ffiKind,
+                address: candidate.address,
+                port: candidate.port,
+                priority: Int64(candidate.priority),
+            )
+        }
+        return CoreHandle().mizarNetSortCandidates(candidates: infos).compactMap { info in
+            guard let kind = Kind(ffiKind: info.kind) else { return nil }
+            return MizarNetCandidate(
+                kind: kind,
+                address: info.address,
+                port: info.port,
+                wirePriority: Int(info.priority),
+            )
+        }
+    }
+
+    /// Rebuild a candidate from a wire priority without recomputing it.
+    init(kind: Kind, address: String, port: UInt16, wirePriority: Int) {
+        self.kind = kind
+        self.address = address
+        self.port = port
+        self.priority = wirePriority
+    }
+}
+
+extension MizarNetCandidate.Kind {
+    var ffiKind: CandidateKindInfo {
+        switch self {
+        case .host: return .host
+        case .serverReflexive: return .serverReflexive
+        case .relay: return .relay
+        }
+    }
+
+    init?(ffiKind: CandidateKindInfo) {
+        switch ffiKind {
+        case .host: self = .host
+        case .serverReflexive: self = .serverReflexive
+        case .relay: self = .relay
+        }
     }
 }
 

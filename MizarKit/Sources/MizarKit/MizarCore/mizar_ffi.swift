@@ -841,6 +841,16 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func mizarNetKeepalive(connectionId: UInt64)  -> Data
     
     /**
+     * Decode a NAT-PMP mapping response.
+     */
+    func mizarNetNatpmpDecode(data: Data)  -> NatpmpDecodeInfo
+    
+    /**
+     * Build a twelve-byte NAT-PMP UDP mapping request.
+     */
+    func mizarNetNatpmpRequest(internalPort: UInt16, suggested: UInt16, lifetime: UInt32)  -> Data
+    
+    /**
      * Open one MizarNet packet body; a bad tag returns null.
      */
     func mizarNetOpenData(key: Data, packetNumber: UInt32, authenticatedData: Data, sealed: Data)  -> Data?
@@ -891,6 +901,21 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func mizarNetSessionSalt(localEndpointId: String, remoteEndpointId: String)  -> Data
     
     /**
+     * Decode one signaling JSON frame.
+     */
+    func mizarNetSignalDecode(text: String) throws  -> SignalMessageInfo
+    
+    /**
+     * Encode one signaling message as sorted-key JSON.
+     */
+    func mizarNetSignalEncode(message: SignalMessageInfo)  -> String
+    
+    /**
+     * Sort candidates by ICE priority, best first.
+     */
+    func mizarNetSortCandidates(candidates: [CandidateInfo])  -> [CandidateInfo]
+    
+    /**
      * Parse a base64url ticket wire form.
      */
     func mizarNetTicketDecode(encoded: String) throws  -> MizarNetTicketInfo
@@ -899,6 +924,51 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Base64url ticket wire form.
      */
     func mizarNetTicketEncode(v: Int64, endpointId: String, relays: [String], direct: [String])  -> String
+    
+    /**
+     * The canonical AddPortMapping SOAP body.
+     */
+    func mizarNetUpnpAddPortMappingBody(serviceType: String, externalPort: UInt16, internalPort: UInt16, localAddress: String, lifetime: UInt32)  -> String
+    
+    /**
+     * Extract the UPnP error code from a fault document.
+     */
+    func mizarNetUpnpErrorCode(xml: String)  -> String
+    
+    /**
+     * Escape XML text for a SOAP argument.
+     */
+    func mizarNetUpnpEscape(value: String)  -> String
+    
+    /**
+     * Parse an IGD description document into its control endpoint.
+     */
+    func mizarNetUpnpParseDescription(xml: String, location: String)  -> UpnpDeviceInfo?
+    
+    /**
+     * Half-lease renewal interval in milliseconds.
+     */
+    func mizarNetUpnpRenewIntervalMs(lifetime: UInt32)  -> UInt64
+    
+    /**
+     * IGD service types in preference order.
+     */
+    func mizarNetUpnpServiceTypes()  -> [String]
+    
+    /**
+     * Build one SOAP envelope from parallel argument lists.
+     */
+    func mizarNetUpnpSoapEnvelope(action: String, serviceType: String, argumentNames: [String], argumentValues: [String]) throws  -> String
+    
+    /**
+     * The LOCATION header of an SSDP reply.
+     */
+    func mizarNetUpnpSsdpLocation(text: String)  -> String?
+    
+    /**
+     * The SSDP M-SEARCH request line.
+     */
+    func mizarNetUpnpSsdpSearch()  -> String
     
     /**
      * X25519 public key for a 32-byte local secret.
@@ -2044,6 +2114,30 @@ open func mizarNetKeepalive(connectionId: UInt64) -> Data  {
 }
     
     /**
+     * Decode a NAT-PMP mapping response.
+     */
+open func mizarNetNatpmpDecode(data: Data) -> NatpmpDecodeInfo  {
+    return try!  FfiConverterTypeNatpmpDecodeInfo_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_natpmp_decode(self.uniffiClonePointer(),
+        FfiConverterData.lower(data),$0
+    )
+})
+}
+    
+    /**
+     * Build a twelve-byte NAT-PMP UDP mapping request.
+     */
+open func mizarNetNatpmpRequest(internalPort: UInt16, suggested: UInt16, lifetime: UInt32) -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_natpmp_request(self.uniffiClonePointer(),
+        FfiConverterUInt16.lower(internalPort),
+        FfiConverterUInt16.lower(suggested),
+        FfiConverterUInt32.lower(lifetime),$0
+    )
+})
+}
+    
+    /**
      * Open one MizarNet packet body; a bad tag returns null.
      */
 open func mizarNetOpenData(key: Data, packetNumber: UInt32, authenticatedData: Data, sealed: Data) -> Data?  {
@@ -2165,6 +2259,39 @@ open func mizarNetSessionSalt(localEndpointId: String, remoteEndpointId: String)
 }
     
     /**
+     * Decode one signaling JSON frame.
+     */
+open func mizarNetSignalDecode(text: String)throws  -> SignalMessageInfo  {
+    return try  FfiConverterTypeSignalMessageInfo_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_signal_decode(self.uniffiClonePointer(),
+        FfiConverterString.lower(text),$0
+    )
+})
+}
+    
+    /**
+     * Encode one signaling message as sorted-key JSON.
+     */
+open func mizarNetSignalEncode(message: SignalMessageInfo) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_signal_encode(self.uniffiClonePointer(),
+        FfiConverterTypeSignalMessageInfo_lower(message),$0
+    )
+})
+}
+    
+    /**
+     * Sort candidates by ICE priority, best first.
+     */
+open func mizarNetSortCandidates(candidates: [CandidateInfo]) -> [CandidateInfo]  {
+    return try!  FfiConverterSequenceTypeCandidateInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_sort_candidates(self.uniffiClonePointer(),
+        FfiConverterSequenceTypeCandidateInfo.lower(candidates),$0
+    )
+})
+}
+    
+    /**
      * Parse a base64url ticket wire form.
      */
 open func mizarNetTicketDecode(encoded: String)throws  -> MizarNetTicketInfo  {
@@ -2185,6 +2312,111 @@ open func mizarNetTicketEncode(v: Int64, endpointId: String, relays: [String], d
         FfiConverterString.lower(endpointId),
         FfiConverterSequenceString.lower(relays),
         FfiConverterSequenceString.lower(direct),$0
+    )
+})
+}
+    
+    /**
+     * The canonical AddPortMapping SOAP body.
+     */
+open func mizarNetUpnpAddPortMappingBody(serviceType: String, externalPort: UInt16, internalPort: UInt16, localAddress: String, lifetime: UInt32) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_upnp_add_port_mapping_body(self.uniffiClonePointer(),
+        FfiConverterString.lower(serviceType),
+        FfiConverterUInt16.lower(externalPort),
+        FfiConverterUInt16.lower(internalPort),
+        FfiConverterString.lower(localAddress),
+        FfiConverterUInt32.lower(lifetime),$0
+    )
+})
+}
+    
+    /**
+     * Extract the UPnP error code from a fault document.
+     */
+open func mizarNetUpnpErrorCode(xml: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_upnp_error_code(self.uniffiClonePointer(),
+        FfiConverterString.lower(xml),$0
+    )
+})
+}
+    
+    /**
+     * Escape XML text for a SOAP argument.
+     */
+open func mizarNetUpnpEscape(value: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_upnp_escape(self.uniffiClonePointer(),
+        FfiConverterString.lower(value),$0
+    )
+})
+}
+    
+    /**
+     * Parse an IGD description document into its control endpoint.
+     */
+open func mizarNetUpnpParseDescription(xml: String, location: String) -> UpnpDeviceInfo?  {
+    return try!  FfiConverterOptionTypeUpnpDeviceInfo.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_upnp_parse_description(self.uniffiClonePointer(),
+        FfiConverterString.lower(xml),
+        FfiConverterString.lower(location),$0
+    )
+})
+}
+    
+    /**
+     * Half-lease renewal interval in milliseconds.
+     */
+open func mizarNetUpnpRenewIntervalMs(lifetime: UInt32) -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_upnp_renew_interval_ms(self.uniffiClonePointer(),
+        FfiConverterUInt32.lower(lifetime),$0
+    )
+})
+}
+    
+    /**
+     * IGD service types in preference order.
+     */
+open func mizarNetUpnpServiceTypes() -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_upnp_service_types(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Build one SOAP envelope from parallel argument lists.
+     */
+open func mizarNetUpnpSoapEnvelope(action: String, serviceType: String, argumentNames: [String], argumentValues: [String])throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_upnp_soap_envelope(self.uniffiClonePointer(),
+        FfiConverterString.lower(action),
+        FfiConverterString.lower(serviceType),
+        FfiConverterSequenceString.lower(argumentNames),
+        FfiConverterSequenceString.lower(argumentValues),$0
+    )
+})
+}
+    
+    /**
+     * The LOCATION header of an SSDP reply.
+     */
+open func mizarNetUpnpSsdpLocation(text: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_upnp_ssdp_location(self.uniffiClonePointer(),
+        FfiConverterString.lower(text),$0
+    )
+})
+}
+    
+    /**
+     * The SSDP M-SEARCH request line.
+     */
+open func mizarNetUpnpSsdpSearch() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_mizar_net_upnp_ssdp_search(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -9805,6 +10037,79 @@ public func FfiConverterTypeStunMappedAddress_lower(_ value: StunMappedAddress) 
     return FfiConverterTypeStunMappedAddress.lower(value)
 }
 
+
+/**
+ * A control endpoint taken from a UPnP description.
+ */
+public struct UpnpDeviceInfo {
+    public var controlUrl: String
+    public var serviceType: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(controlUrl: String, serviceType: String) {
+        self.controlUrl = controlUrl
+        self.serviceType = serviceType
+    }
+}
+
+#if compiler(>=6)
+extension UpnpDeviceInfo: Sendable {}
+#endif
+
+
+extension UpnpDeviceInfo: Equatable, Hashable {
+    public static func ==(lhs: UpnpDeviceInfo, rhs: UpnpDeviceInfo) -> Bool {
+        if lhs.controlUrl != rhs.controlUrl {
+            return false
+        }
+        if lhs.serviceType != rhs.serviceType {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(controlUrl)
+        hasher.combine(serviceType)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeUpnpDeviceInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UpnpDeviceInfo {
+        return
+            try UpnpDeviceInfo(
+                controlUrl: FfiConverterString.read(from: &buf), 
+                serviceType: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: UpnpDeviceInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.controlUrl, into: &buf)
+        FfiConverterString.write(value.serviceType, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUpnpDeviceInfo_lift(_ buf: RustBuffer) throws -> UpnpDeviceInfo {
+    return try FfiConverterTypeUpnpDeviceInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUpnpDeviceInfo_lower(_ value: UpnpDeviceInfo) -> RustBuffer {
+    return FfiConverterTypeUpnpDeviceInfo.lower(value)
+}
+
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
@@ -10806,6 +11111,107 @@ extension MessagesCursorKind: Equatable, Hashable {}
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Result of decoding one NAT-PMP response datagram.
+ */
+
+public enum NatpmpDecodeInfo {
+    
+    case ok(externalPort: UInt16, lifetimeSeconds: UInt32
+    )
+    case short
+    case notVersion0
+    case unexpectedOpcode
+    case refused(code: UInt16
+    )
+}
+
+
+#if compiler(>=6)
+extension NatpmpDecodeInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNatpmpDecodeInfo: FfiConverterRustBuffer {
+    typealias SwiftType = NatpmpDecodeInfo
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NatpmpDecodeInfo {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .ok(externalPort: try FfiConverterUInt16.read(from: &buf), lifetimeSeconds: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 2: return .short
+        
+        case 3: return .notVersion0
+        
+        case 4: return .unexpectedOpcode
+        
+        case 5: return .refused(code: try FfiConverterUInt16.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: NatpmpDecodeInfo, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .ok(externalPort,lifetimeSeconds):
+            writeInt(&buf, Int32(1))
+            FfiConverterUInt16.write(externalPort, into: &buf)
+            FfiConverterUInt32.write(lifetimeSeconds, into: &buf)
+            
+        
+        case .short:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .notVersion0:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .unexpectedOpcode:
+            writeInt(&buf, Int32(4))
+        
+        
+        case let .refused(code):
+            writeInt(&buf, Int32(5))
+            FfiConverterUInt16.write(code, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNatpmpDecodeInfo_lift(_ buf: RustBuffer) throws -> NatpmpDecodeInfo {
+    return try FfiConverterTypeNatpmpDecodeInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNatpmpDecodeInfo_lower(_ value: NatpmpDecodeInfo) -> RustBuffer {
+    return FfiConverterTypeNatpmpDecodeInfo.lower(value)
+}
+
+
+extension NatpmpDecodeInfo: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum NoticeKind {
     
@@ -11578,6 +11984,97 @@ extension ShellEvent: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
+ * One signaling message for the UniFFI bridge.
+ */
+
+public enum SignalMessageInfo {
+    
+    case hello(endpointId: String, candidates: [CandidateInfo], token: String?
+    )
+    case candidates(candidates: [CandidateInfo]
+    )
+    case bye(reason: String
+    )
+}
+
+
+#if compiler(>=6)
+extension SignalMessageInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSignalMessageInfo: FfiConverterRustBuffer {
+    typealias SwiftType = SignalMessageInfo
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SignalMessageInfo {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .hello(endpointId: try FfiConverterString.read(from: &buf), candidates: try FfiConverterSequenceTypeCandidateInfo.read(from: &buf), token: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 2: return .candidates(candidates: try FfiConverterSequenceTypeCandidateInfo.read(from: &buf)
+        )
+        
+        case 3: return .bye(reason: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SignalMessageInfo, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .hello(endpointId,candidates,token):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(endpointId, into: &buf)
+            FfiConverterSequenceTypeCandidateInfo.write(candidates, into: &buf)
+            FfiConverterOptionString.write(token, into: &buf)
+            
+        
+        case let .candidates(candidates):
+            writeInt(&buf, Int32(2))
+            FfiConverterSequenceTypeCandidateInfo.write(candidates, into: &buf)
+            
+        
+        case let .bye(reason):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(reason, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSignalMessageInfo_lift(_ buf: RustBuffer) throws -> SignalMessageInfo {
+    return try FfiConverterTypeSignalMessageInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSignalMessageInfo_lower(_ value: SignalMessageInfo) -> RustBuffer {
+    return FfiConverterTypeSignalMessageInfo.lower(value)
+}
+
+
+extension SignalMessageInfo: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
  * Which snapshot a frame carries.
  */
 
@@ -12213,6 +12710,30 @@ fileprivate struct FfiConverterOptionTypeStunMappedAddress: FfiConverterRustBuff
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeUpnpDeviceInfo: FfiConverterRustBuffer {
+    typealias SwiftType = UpnpDeviceInfo?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeUpnpDeviceInfo.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeUpnpDeviceInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeDialOutcomeInfo: FfiConverterRustBuffer {
     typealias SwiftType = DialOutcomeInfo?
 
@@ -12764,6 +13285,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_keepalive() != 11610) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_natpmp_decode() != 27145) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_natpmp_request() != 23189) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_open_data() != 62573) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12794,10 +13321,46 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_session_salt() != 28708) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_signal_decode() != 2221) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_signal_encode() != 13699) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_sort_candidates() != 55635) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_ticket_decode() != 46534) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_ticket_encode() != 48005) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_upnp_add_port_mapping_body() != 3485) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_upnp_error_code() != 44347) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_upnp_escape() != 3798) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_upnp_parse_description() != 44190) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_upnp_renew_interval_ms() != 24733) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_upnp_service_types() != 48684) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_upnp_soap_envelope() != 40880) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_upnp_ssdp_location() != 58179) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_upnp_ssdp_search() != 11012) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_mizar_net_x25519_public() != 24492) {
