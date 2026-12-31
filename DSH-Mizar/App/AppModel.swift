@@ -3872,7 +3872,13 @@ final class AppModel {
             // A pairing on a relay that is not a public one was made while a
             // self-hosted server was configured. It is not a legacy QR and it
             // is not on this account's roster: it is kept for the switch back.
-            if let baseURL = host.baseURL, !RelayTier.isPublicRelay(baseURL) {
+            // The developer relay is the same case while it is on: its room
+            // lives under the account relay's host, so `isPublicRelay` calls
+            // it public even though `hostsOnCurrentServer` deliberately keeps
+            // it. Reconciling it away deleted a pairing the next launch still
+            // needed.
+            if let baseURL = host.baseURL,
+               !RelayTier.isPublicRelay(baseURL) || DeveloperRelay.isDeveloperRelay(baseURL) {
                 kept.append(host)
                 continue
             }
