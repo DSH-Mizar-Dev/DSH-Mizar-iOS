@@ -730,6 +730,11 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func historyNeedsPrecisionRepair(deliveredSeq: Int64?, seqPrecisionFixed: Bool?)  -> Bool
     
     /**
+     * Index of the paired host a launch should open, or `-1`.
+     */
+    func hostPreferredIndex(hostIds: [String], pairedAtMs: [Int64], lastOpenedId: String?)  -> Int64
+    
+    /**
      * Host part of an authority, lowercased.
      */
     func localNetworkHostOf(authority: String)  -> String?
@@ -940,6 +945,21 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Commands accepted so far, in order. Empty sends are absent.
      */
     func recorded()  -> [String]
+    
+    /**
+     * The other public relay preserving the room path.
+     */
+    func relayAlternate(baseUrl: String)  -> String?
+    
+    /**
+     * Scheme-and-host origin of a relay URL, lowercased.
+     */
+    func relayCanonicalOrigin(value: String)  -> String?
+    
+    /**
+     * Rebase a room URL onto another relay origin.
+     */
+    func relayRebased(baseUrl: String, origin: String)  -> String?
     
     /**
      * The `relay.set` object.
@@ -1600,6 +1620,19 @@ open func historyNeedsPrecisionRepair(deliveredSeq: Int64?, seqPrecisionFixed: B
 }
     
     /**
+     * Index of the paired host a launch should open, or `-1`.
+     */
+open func hostPreferredIndex(hostIds: [String], pairedAtMs: [Int64], lastOpenedId: String?) -> Int64  {
+    return try!  FfiConverterInt64.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_host_preferred_index(self.uniffiClonePointer(),
+        FfiConverterSequenceString.lower(hostIds),
+        FfiConverterSequenceInt64.lower(pairedAtMs),
+        FfiConverterOptionString.lower(lastOpenedId),$0
+    )
+})
+}
+    
+    /**
      * Host part of an authority, lowercased.
      */
 open func localNetworkHostOf(authority: String) -> String?  {
@@ -2104,6 +2137,40 @@ open func reconnectRoutes(endpoints: [RouteEndpoint], active: RouteEndpoint?, tr
 open func recorded() -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
     uniffi_mizar_ffi_fn_method_corehandle_recorded(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * The other public relay preserving the room path.
+     */
+open func relayAlternate(baseUrl: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_relay_alternate(self.uniffiClonePointer(),
+        FfiConverterString.lower(baseUrl),$0
+    )
+})
+}
+    
+    /**
+     * Scheme-and-host origin of a relay URL, lowercased.
+     */
+open func relayCanonicalOrigin(value: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_relay_canonical_origin(self.uniffiClonePointer(),
+        FfiConverterString.lower(value),$0
+    )
+})
+}
+    
+    /**
+     * Rebase a room URL onto another relay origin.
+     */
+open func relayRebased(baseUrl: String, origin: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_relay_rebased(self.uniffiClonePointer(),
+        FfiConverterString.lower(baseUrl),
+        FfiConverterString.lower(origin),$0
     )
 })
 }
@@ -7490,6 +7557,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_history_needs_precision_repair() != 35875) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_host_preferred_index() != 29571) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_local_network_host_of() != 1050) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7614,6 +7684,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_recorded() != 47573) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_relay_alternate() != 48348) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_relay_canonical_origin() != 31322) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_relay_rebased() != 10755) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_relay_set_json() != 22798) {

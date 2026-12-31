@@ -32,13 +32,16 @@ public enum HostSelection {
     /// - Returns: the remembered machine when it is still paired; otherwise the
     ///   most recently paired one; `nil` when nothing is paired at all.
     public static func preferred(in hosts: [PairedHost], lastOpenedId: String?) -> PairedHost? {
-        if let lastOpenedId, let remembered = hosts.first(where: { $0.hostId == lastOpenedId }) {
-            return remembered
-        }
-        // Deliberately the same fallback the launch path always had: a phone
-        // with no memory (a fresh install, or one whose remembered computer was
-        // forgotten) opens the machine it was most recently given.
-        return hosts.max { $0.pairedAt < $1.pairedAt }
+        guard !hosts.isEmpty else { return nil }
+        let index = CoreHandle().hostPreferredIndex(
+            hostIds: hosts.map(\.hostId),
+            pairedAtMs: hosts.map {
+                Int64(($0.pairedAt.timeIntervalSince1970 * 1000).rounded())
+            },
+            lastOpenedId: lastOpenedId,
+        )
+        guard index >= 0, Int(index) < hosts.count else { return nil }
+        return hosts[Int(index)]
     }
 }
 

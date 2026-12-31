@@ -138,13 +138,7 @@ public enum RelayTier {
     /// - Parameter value: the URL.
     /// - Returns: the origin, or `nil` when it does not parse.
     public static func canonicalOrigin(_ value: String) -> String? {
-        guard let components = URLComponents(string: value),
-              let scheme = components.scheme?.lowercased(),
-              let host = components.host?.lowercased(),
-              scheme == "https" || scheme == "http"
-        else { return nil }
-        let port = components.port.map { ":\($0)" } ?? ""
-        return "\(scheme)://\(host)\(port)"
+        CoreHandle().relayCanonicalOrigin(value: value)
     }
 
     /// The other public relay, preserving the room path.
@@ -157,16 +151,7 @@ public enum RelayTier {
     /// - Parameter baseURL: the stored relay URL (origin, or origin plus `/r/<room>`).
     /// - Returns: the same path under the other public relay, or `nil`.
     public static func alternate(to baseURL: String) -> String? {
-        guard let origin = canonicalOrigin(baseURL) else { return nil }
-        let other: String
-        switch origin {
-        case freeBaseURL: other = paidBaseURL
-        case paidBaseURL: other = freeBaseURL
-        default: return nil
-        }
-        guard let components = URLComponents(string: baseURL) else { return nil }
-        let path = components.percentEncodedPath
-        return other + path
+        CoreHandle().relayAlternate(baseUrl: baseURL)
     }
 
     /// Rebase a room URL onto another relay origin, preserving its path.
@@ -176,13 +161,6 @@ public enum RelayTier {
     ///   - origin: the relay origin to move it to.
     /// - Returns: the room URL under `origin`, or `nil` when either does not parse.
     public static func rebased(_ baseURL: String, onto origin: String) -> String? {
-        guard let components = URLComponents(string: baseURL),
-              let originComponents = URLComponents(string: origin),
-              let scheme = originComponents.scheme,
-              let host = originComponents.host
-        else { return nil }
-        var port = ""
-        if let value = originComponents.port { port = ":\(value)" }
-        return "\(scheme)://\(host)\(port)\(components.percentEncodedPath)"
+        CoreHandle().relayRebased(baseUrl: baseURL, origin: origin)
     }
 }
