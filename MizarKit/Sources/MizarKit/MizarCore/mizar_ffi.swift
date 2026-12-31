@@ -1087,6 +1087,31 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func stashLoadJson(directory: String, hostId: String, sessionId: String)  -> String
     
     /**
+     * Overlay entries inferred from stash bundle turns.
+     */
+    func stashOverlayEntriesJson(turnsJson: String, excludedSessionIdsJson: String, storedAtMs: Int64) throws  -> String
+    
+    /**
+     * Legacy host-only overlay file path.
+     */
+    func stashOverlayLegacyPath(directory: String, hostId: String)  -> String
+    
+    /**
+     * Host rows plus overlay rows the host does not already show, newest first.
+     */
+    func stashOverlayMergedListJson(hostJson: String, overlayJson: String) throws  -> String
+    
+    /**
+     * Scoped overlay file path (SHA-256 of host and scope).
+     */
+    func stashOverlayPath(directory: String, hostId: String, scopeKey: String)  -> String
+    
+    /**
+     * First non-empty answer line truncated to 80 characters.
+     */
+    func stashOverlayTitle(body: String)  -> String
+    
+    /**
      * `{directory}/{host}/{session}.json`.
      */
     func stashPath(directory: String, hostId: String, sessionId: String)  -> String
@@ -2392,6 +2417,67 @@ open func stashLoadJson(directory: String, hostId: String, sessionId: String) ->
         FfiConverterString.lower(directory),
         FfiConverterString.lower(hostId),
         FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Overlay entries inferred from stash bundle turns.
+     */
+open func stashOverlayEntriesJson(turnsJson: String, excludedSessionIdsJson: String, storedAtMs: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_overlay_entries_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(turnsJson),
+        FfiConverterString.lower(excludedSessionIdsJson),
+        FfiConverterInt64.lower(storedAtMs),$0
+    )
+})
+}
+    
+    /**
+     * Legacy host-only overlay file path.
+     */
+open func stashOverlayLegacyPath(directory: String, hostId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_overlay_legacy_path(self.uniffiClonePointer(),
+        FfiConverterString.lower(directory),
+        FfiConverterString.lower(hostId),$0
+    )
+})
+}
+    
+    /**
+     * Host rows plus overlay rows the host does not already show, newest first.
+     */
+open func stashOverlayMergedListJson(hostJson: String, overlayJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_overlay_merged_list_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(hostJson),
+        FfiConverterString.lower(overlayJson),$0
+    )
+})
+}
+    
+    /**
+     * Scoped overlay file path (SHA-256 of host and scope).
+     */
+open func stashOverlayPath(directory: String, hostId: String, scopeKey: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_overlay_path(self.uniffiClonePointer(),
+        FfiConverterString.lower(directory),
+        FfiConverterString.lower(hostId),
+        FfiConverterString.lower(scopeKey),$0
+    )
+})
+}
+    
+    /**
+     * First non-empty answer line truncated to 80 characters.
+     */
+open func stashOverlayTitle(body: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_stash_overlay_title(self.uniffiClonePointer(),
+        FfiConverterString.lower(body),$0
     )
 })
 }
@@ -7542,6 +7628,21 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_stash_load_json() != 40110) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_overlay_entries_json() != 18832) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_overlay_legacy_path() != 16853) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_overlay_merged_list_json() != 58934) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_overlay_path() != 50443) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_stash_overlay_title() != 20716) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_stash_path() != 63574) {
