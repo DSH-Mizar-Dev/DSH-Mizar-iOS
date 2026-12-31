@@ -685,6 +685,51 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      */
     func sendPrompt(sessionId: String, text: String, requestId: String, mode: String) throws  -> String
     
+    /**
+     * One bundle counted from the newest match, or `null`.
+     */
+    func sentMediaBundleMatchingJson(bundlesJson: String, text: String, sessionId: String, occurrenceFromEnd: Int64) throws  -> String
+    
+    /**
+     * Bundles matching one session and prompt text, oldest first.
+     */
+    func sentMediaBundlesMatchingJson(bundlesJson: String, text: String, sessionId: String) throws  -> String
+    
+    /**
+     * Safe directory component for one session.
+     */
+    func sentMediaComponent(sessionId: String)  -> String
+    
+    /**
+     * Last path piece for a stored asset file.
+     */
+    func sentMediaFileName(fileName: String)  -> String
+    
+    /**
+     * True when the operator typed no words.
+     */
+    func sentMediaIsMediaOnly(rawUserText: String)  -> Bool
+    
+    /**
+     * `MizarSentMedia/index.json` contents, or `[]` when missing or unreadable.
+     */
+    func sentMediaLoadIndexJson(root: String)  -> String
+    
+    /**
+     * Index of the bundle LRU removes first, or `-1` when empty.
+     */
+    func sentMediaOldestIndex(bundlesJson: String) throws  -> Int64
+    
+    /**
+     * Trimmed prompt key shown in the conversation.
+     */
+    func sentMediaPromptKey(text: String)  -> String
+    
+    /**
+     * Validate and atomically write `MizarSentMedia/index.json`.
+     */
+    func sentMediaSaveIndex(root: String, bundlesJson: String) throws 
+    
     func sessionCall(method: String, sessionId: String) throws  -> String
     
     /**
@@ -1172,6 +1217,110 @@ open func sendPrompt(sessionId: String, text: String, requestId: String, mode: S
 })
 }
     
+    /**
+     * One bundle counted from the newest match, or `null`.
+     */
+open func sentMediaBundleMatchingJson(bundlesJson: String, text: String, sessionId: String, occurrenceFromEnd: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_sent_media_bundle_matching_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(bundlesJson),
+        FfiConverterString.lower(text),
+        FfiConverterString.lower(sessionId),
+        FfiConverterInt64.lower(occurrenceFromEnd),$0
+    )
+})
+}
+    
+    /**
+     * Bundles matching one session and prompt text, oldest first.
+     */
+open func sentMediaBundlesMatchingJson(bundlesJson: String, text: String, sessionId: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_sent_media_bundles_matching_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(bundlesJson),
+        FfiConverterString.lower(text),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Safe directory component for one session.
+     */
+open func sentMediaComponent(sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_sent_media_component(self.uniffiClonePointer(),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Last path piece for a stored asset file.
+     */
+open func sentMediaFileName(fileName: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_sent_media_file_name(self.uniffiClonePointer(),
+        FfiConverterString.lower(fileName),$0
+    )
+})
+}
+    
+    /**
+     * True when the operator typed no words.
+     */
+open func sentMediaIsMediaOnly(rawUserText: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_sent_media_is_media_only(self.uniffiClonePointer(),
+        FfiConverterString.lower(rawUserText),$0
+    )
+})
+}
+    
+    /**
+     * `MizarSentMedia/index.json` contents, or `[]` when missing or unreadable.
+     */
+open func sentMediaLoadIndexJson(root: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_sent_media_load_index_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(root),$0
+    )
+})
+}
+    
+    /**
+     * Index of the bundle LRU removes first, or `-1` when empty.
+     */
+open func sentMediaOldestIndex(bundlesJson: String)throws  -> Int64  {
+    return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_sent_media_oldest_index(self.uniffiClonePointer(),
+        FfiConverterString.lower(bundlesJson),$0
+    )
+})
+}
+    
+    /**
+     * Trimmed prompt key shown in the conversation.
+     */
+open func sentMediaPromptKey(text: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_sent_media_prompt_key(self.uniffiClonePointer(),
+        FfiConverterString.lower(text),$0
+    )
+})
+}
+    
+    /**
+     * Validate and atomically write `MizarSentMedia/index.json`.
+     */
+open func sentMediaSaveIndex(root: String, bundlesJson: String)throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_sent_media_save_index(self.uniffiClonePointer(),
+        FfiConverterString.lower(root),
+        FfiConverterString.lower(bundlesJson),$0
+    )
+}
+}
+    
 open func sessionCall(method: String, sessionId: String)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
     uniffi_mizar_ffi_fn_method_corehandle_session_call(self.uniffiClonePointer(),
@@ -1441,6 +1590,278 @@ public func FfiConverterTypeCoreHandle_lift(_ pointer: UnsafeMutableRawPointer) 
 #endif
 public func FfiConverterTypeCoreHandle_lower(_ value: CoreHandle) -> UnsafeMutableRawPointer {
     return FfiConverterTypeCoreHandle.lower(value)
+}
+
+
+
+
+
+
+/**
+ * One in-memory sent-media index. Parsing and encoding happen on mutation,
+ * never on each view lookup.
+ */
+public protocol SentMediaIndexProtocol: AnyObject, Sendable {
+    
+    /**
+     * Full index JSON for diagnostics and tests.
+     */
+    func allJson()  -> String
+    
+    /**
+     * Append one bundle JSON object.
+     */
+    func appendJson(bundleJson: String) throws 
+    
+    /**
+     * One bundle counted from the newest match, or `null`.
+     */
+    func bundleMatchingJson(text: String, sessionId: String, occurrenceFromEnd: Int64)  -> String
+    
+    /**
+     * Bundles matching one session and prompt text, oldest first.
+     */
+    func bundlesMatchingJson(text: String, sessionId: String)  -> String
+    
+    /**
+     * Drop every bundle from memory.
+     */
+    func clear() 
+    
+    /**
+     * Index of the bundle LRU removes first, or `-1` when empty.
+     */
+    func oldestIndex()  -> Int64
+    
+    /**
+     * Remove the bundle at an index and return its JSON.
+     */
+    func removeAtJson(position: Int64) throws  -> String
+    
+    /**
+     * Remove a bundle by id (case-insensitive UUID text).
+     */
+    func removeId(id: String) 
+    
+    /**
+     * Atomically write `index.json` with sorted keys.
+     */
+    func save(root: String) throws 
+    
+}
+/**
+ * One in-memory sent-media index. Parsing and encoding happen on mutation,
+ * never on each view lookup.
+ */
+open class SentMediaIndex: SentMediaIndexProtocol, @unchecked Sendable {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mizar_ffi_fn_clone_sentmediaindex(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mizar_ffi_fn_free_sentmediaindex(pointer, $0) }
+    }
+
+    
+    /**
+     * Load the on-disk index. A missing or unreadable file is empty.
+     */
+public static func load(root: String) -> SentMediaIndex  {
+    return try!  FfiConverterTypeSentMediaIndex_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_constructor_sentmediaindex_load(
+        FfiConverterString.lower(root),$0
+    )
+})
+}
+    
+
+    
+    /**
+     * Full index JSON for diagnostics and tests.
+     */
+open func allJson() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sentmediaindex_all_json(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Append one bundle JSON object.
+     */
+open func appendJson(bundleJson: String)throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_sentmediaindex_append_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(bundleJson),$0
+    )
+}
+}
+    
+    /**
+     * One bundle counted from the newest match, or `null`.
+     */
+open func bundleMatchingJson(text: String, sessionId: String, occurrenceFromEnd: Int64) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sentmediaindex_bundle_matching_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(text),
+        FfiConverterString.lower(sessionId),
+        FfiConverterInt64.lower(occurrenceFromEnd),$0
+    )
+})
+}
+    
+    /**
+     * Bundles matching one session and prompt text, oldest first.
+     */
+open func bundlesMatchingJson(text: String, sessionId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sentmediaindex_bundles_matching_json(self.uniffiClonePointer(),
+        FfiConverterString.lower(text),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Drop every bundle from memory.
+     */
+open func clear()  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sentmediaindex_clear(self.uniffiClonePointer(),$0
+    )
+}
+}
+    
+    /**
+     * Index of the bundle LRU removes first, or `-1` when empty.
+     */
+open func oldestIndex() -> Int64  {
+    return try!  FfiConverterInt64.lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sentmediaindex_oldest_index(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Remove the bundle at an index and return its JSON.
+     */
+open func removeAtJson(position: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_sentmediaindex_remove_at_json(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(position),$0
+    )
+})
+}
+    
+    /**
+     * Remove a bundle by id (case-insensitive UUID text).
+     */
+open func removeId(id: String)  {try! rustCall() {
+    uniffi_mizar_ffi_fn_method_sentmediaindex_remove_id(self.uniffiClonePointer(),
+        FfiConverterString.lower(id),$0
+    )
+}
+}
+    
+    /**
+     * Atomically write `index.json` with sorted keys.
+     */
+open func save(root: String)throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_sentmediaindex_save(self.uniffiClonePointer(),
+        FfiConverterString.lower(root),$0
+    )
+}
+}
+    
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSentMediaIndex: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = SentMediaIndex
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> SentMediaIndex {
+        return SentMediaIndex(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: SentMediaIndex) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SentMediaIndex {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: SentMediaIndex, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSentMediaIndex_lift(_ pointer: UnsafeMutableRawPointer) throws -> SentMediaIndex {
+    return try FfiConverterTypeSentMediaIndex.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSentMediaIndex_lower(_ value: SentMediaIndex) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeSentMediaIndex.lower(value)
 }
 
 
@@ -3913,6 +4334,33 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_send_prompt() != 25054) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_sent_media_bundle_matching_json() != 25989) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_sent_media_bundles_matching_json() != 58697) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_sent_media_component() != 57170) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_sent_media_file_name() != 5791) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_sent_media_is_media_only() != 24657) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_sent_media_load_index_json() != 3437) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_sent_media_oldest_index() != 11621) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_sent_media_prompt_key() != 9734) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_sent_media_save_index() != 46739) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_method_corehandle_session_call() != 10599) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3967,7 +4415,37 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_workspace_create_json() != 63651) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mizar_ffi_checksum_method_sentmediaindex_all_json() != 8653) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sentmediaindex_append_json() != 15980) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sentmediaindex_bundle_matching_json() != 50448) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sentmediaindex_bundles_matching_json() != 20423) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sentmediaindex_clear() != 29171) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sentmediaindex_oldest_index() != 23908) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sentmediaindex_remove_at_json() != 5574) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sentmediaindex_remove_id() != 7089) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_sentmediaindex_save() != 53850) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mizar_ffi_checksum_constructor_corehandle_new() != 21285) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_constructor_sentmediaindex_load() != 617) {
         return InitializationResult.apiChecksumMismatch
     }
 
