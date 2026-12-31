@@ -69,23 +69,6 @@ public struct HostEngineStatus: Decodable, Sendable, Equatable, Identifiable {
         sessions = try values.decodeIfPresent(Int.self, forKey: .sessions)
     }
 
-    /// Folds a live event over the matching `host.info` row.
-    ///
-    /// The event owns bridge fields. The snapshot still owns fields the event
-    /// has never carried, including its product label and read capabilities.
-    public func merged(into previous: HostEngine?) -> HostEngine {
-        HostEngine(
-            id: engine,
-            label: previous?.label,
-            connected: connected ?? previous?.connected,
-            engaged: engaged ?? previous?.engaged,
-            available: available ?? previous?.available,
-            configured: configured ?? previous?.configured,
-            detail: detail ?? previous?.detail,
-            attachments: capabilities?.attachments ?? previous?.attachments,
-            capabilities: previous?.capabilities,
-        )
-    }
 }
 
 /// The payload of `ApiEvent::EngineStatus`.
@@ -158,22 +141,5 @@ public final class HostEnginePresenceState: @unchecked Sendable, Equatable {
         guard let data = try? JSONEncoder().encode(engines),
               let json = String(data: data, encoding: .utf8) else { return }
         try? core.applySnapshot(enginesJson: json, startedAt: token)
-    }
-}
-
-private extension HostEngine {
-    /// Keep this row's bridge state while filling gaps from a snapshot.
-    func merging(snapshot: HostEngine) -> HostEngine {
-        HostEngine(
-            id: snapshot.id,
-            label: snapshot.label ?? label,
-            connected: connected ?? snapshot.connected,
-            engaged: engaged ?? snapshot.engaged,
-            available: available ?? snapshot.available,
-            configured: configured ?? snapshot.configured,
-            detail: detail ?? snapshot.detail,
-            attachments: attachments ?? snapshot.attachments,
-            capabilities: snapshot.capabilities ?? capabilities,
-        )
     }
 }
