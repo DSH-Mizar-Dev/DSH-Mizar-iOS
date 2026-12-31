@@ -55,52 +55,36 @@ public struct StateFrame: Equatable, Sendable {
 
     /// Encode to bytes. The result is what goes inside a MizarKit Data message.
     public func encoded() -> Data {
-        let payload = Data(text.utf8)
-        var out = Data(capacity: StateFrame.headerLength + payload.count)
-        out.append(StateFrame.magic)
-        out.append(state.code)
-        out.append(flags.rawValue)
-        out.append(contentsOf: withUnsafeBytes(of: interval.bigEndian, Array.init))
-        out.append(contentsOf: withUnsafeBytes(of: textSeq.bigEndian, Array.init))
-        let length = UInt16(clamping: payload.count)
-        out.append(contentsOf: withUnsafeBytes(of: length.bigEndian, Array.init))
-        out.append(payload)
-        return out
+        (try? CoreHandle().stateFrameEncode(
+            stateCode: state.code,
+            flags: flags.rawValue,
+            interval: interval,
+            textSeq: textSeq,
+            text: text,
+        )) ?? Data()
     }
 
     /// Decode, rejecting anything this build cannot honour.
     public init(decoding data: Data) throws {
-        guard data.count >= StateFrame.headerLength else { throw StateFrameError.truncated }
-        let bytes = [UInt8](data)
-        guard bytes[0] == StateFrame.magic else { throw StateFrameError.notAStateFrame }
-
-        let code = bytes[1]
-        guard SessionState(code: code) != .unknown else { throw StateFrameError.unknownState(code) }
-        let state = SessionState(code: code)
-        let flags = Flags(rawValue: bytes[2])
-        let interval = bytes[3...6].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-        let textSeq = bytes[7...10].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-        let length = Int(bytes[11]) << 8 | Int(bytes[12])
-        guard bytes.count == StateFrame.headerLength + length else {
-            throw StateFrameError.lengthMismatch
+        switch CoreHandle().stateFrameDecode(bytes: data) {
+        case .frame(let frame):
+            self.state = SessionState(code: frame.stateCode)
+            self.interval = frame.interval
+            self.textSeq = frame.textSeq
+            self.flags = Flags(rawValue: frame.flags)
+            self.text = frame.text
+        case .failure(let kind, let code):
+            switch kind {
+            case "truncated": throw StateFrameError.truncated
+            case "notAStateFrame": throw StateFrameError.notAStateFrame
+            case "lengthMismatch": throw StateFrameError.lengthMismatch
+            case "contradictoryFlags": throw StateFrameError.contradictoryFlags
+            case "unknownState": throw StateFrameError.unknownState(code)
+            case "textNotAllowed": throw StateFrameError.textNotAllowed(code)
+            case "notUTF8": throw StateFrameError.notUTF8
+            default: throw StateFrameError.notAStateFrame
+            }
         }
-
-        let hasText = flags.contains(.append)
-        if flags.contains(.heartbeat) && (hasText || length != 0) {
-            throw StateFrameError.contradictoryFlags
-        }
-        if !hasText && length != 0 { throw StateFrameError.contradictoryFlags }
-        if hasText && !state.carriesText { throw StateFrameError.textNotAllowed(code) }
-
-        guard let text = String(data: data[StateFrame.headerLength...], encoding: .utf8) else {
-            throw StateFrameError.notUTF8
-        }
-
-        self.state = state
-        self.interval = interval
-        self.textSeq = textSeq
-        self.flags = flags
-        self.text = text
     }
 
     public var isHeartbeat: Bool { flags.contains(.heartbeat) }

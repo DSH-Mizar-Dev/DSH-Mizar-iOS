@@ -697,6 +697,16 @@ RustBuffer uniffi_mizar_ffi_fn_method_corehandle_stash_path(void*_Nonnull ptr, R
 void uniffi_mizar_ffi_fn_method_corehandle_stash_store_json(void*_Nonnull ptr, RustBuffer directory, RustBuffer host_id, RustBuffer session_id, RustBuffer records_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_STATE_FRAME_DECODE
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_STATE_FRAME_DECODE
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_state_frame_decode(void*_Nonnull ptr, RustBuffer bytes, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_STATE_FRAME_ENCODE
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_STATE_FRAME_ENCODE
+RustBuffer uniffi_mizar_ffi_fn_method_corehandle_state_frame_encode(void*_Nonnull ptr, uint8_t state_code, uint8_t flags, uint32_t interval, uint32_t text_seq, RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_STATE_IS_STALE
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_FN_METHOD_COREHANDLE_STATE_IS_STALE
 int8_t uniffi_mizar_ffi_fn_method_corehandle_state_is_stale(void*_Nonnull ptr, RustBuffer session_id, uint64_t now_ms, RustCallStatus *_Nonnull out_status
@@ -1753,6 +1763,18 @@ uint16_t uniffi_mizar_ffi_checksum_method_corehandle_stash_path(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_STASH_STORE_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_STASH_STORE_JSON
 uint16_t uniffi_mizar_ffi_checksum_method_corehandle_stash_store_json(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_STATE_FRAME_DECODE
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_STATE_FRAME_DECODE
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_state_frame_decode(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_STATE_FRAME_ENCODE
+#define UNIFFI_FFIDEF_UNIFFI_MIZAR_FFI_CHECKSUM_METHOD_COREHANDLE_STATE_FRAME_ENCODE
+uint16_t uniffi_mizar_ffi_checksum_method_corehandle_state_frame_encode(void
     
 );
 #endif

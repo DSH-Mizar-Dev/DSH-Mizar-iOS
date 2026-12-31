@@ -400,6 +400,22 @@ fileprivate final class UniffiHandleMap<T>: @unchecked Sendable {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt8: FfiConverterPrimitive {
+    typealias FfiType = UInt8
+    typealias SwiftType = UInt8
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt8 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: UInt8, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterInt16: FfiConverterPrimitive {
     typealias FfiType = Int16
     typealias SwiftType = Int16
@@ -1019,6 +1035,16 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
      * Validate and atomically write one session's stash records.
      */
     func stashStoreJson(directory: String, hostId: String, sessionId: String, recordsJson: String) throws 
+    
+    /**
+     * Decode one state frame with a stable failure kind.
+     */
+    func stateFrameDecode(bytes: Data)  -> FrameDecodeResult
+    
+    /**
+     * Encode one 13-byte-header state frame.
+     */
+    func stateFrameEncode(stateCode: UInt8, flags: UInt8, interval: UInt32, textSeq: UInt32, text: String) throws  -> Data
     
     /**
      * Whether the host went quiet while promising heartbeats.
@@ -2184,6 +2210,32 @@ open func stashStoreJson(directory: String, hostId: String, sessionId: String, r
         FfiConverterString.lower(recordsJson),$0
     )
 }
+}
+    
+    /**
+     * Decode one state frame with a stable failure kind.
+     */
+open func stateFrameDecode(bytes: Data) -> FrameDecodeResult  {
+    return try!  FfiConverterTypeFrameDecodeResult_lift(try! rustCall() {
+    uniffi_mizar_ffi_fn_method_corehandle_state_frame_decode(self.uniffiClonePointer(),
+        FfiConverterData.lower(bytes),$0
+    )
+})
+}
+    
+    /**
+     * Encode one 13-byte-header state frame.
+     */
+open func stateFrameEncode(stateCode: UInt8, flags: UInt8, interval: UInt32, textSeq: UInt32, text: String)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+    uniffi_mizar_ffi_fn_method_corehandle_state_frame_encode(self.uniffiClonePointer(),
+        FfiConverterUInt8.lower(stateCode),
+        FfiConverterUInt8.lower(flags),
+        FfiConverterUInt32.lower(interval),
+        FfiConverterUInt32.lower(textSeq),
+        FfiConverterString.lower(text),$0
+    )
+})
 }
     
     /**
@@ -3435,6 +3487,103 @@ public func FfiConverterTypeBalanceClient_lift(_ buf: RustBuffer) throws -> Bala
 #endif
 public func FfiConverterTypeBalanceClient_lower(_ value: BalanceClient) -> RustBuffer {
     return FfiConverterTypeBalanceClient.lower(value)
+}
+
+
+/**
+ * One decoded state frame, without validating state tables in the shell.
+ */
+public struct DecodedStateFrame {
+    public var stateCode: UInt8
+    public var flags: UInt8
+    public var interval: UInt32
+    public var textSeq: UInt32
+    public var text: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(stateCode: UInt8, flags: UInt8, interval: UInt32, textSeq: UInt32, text: String) {
+        self.stateCode = stateCode
+        self.flags = flags
+        self.interval = interval
+        self.textSeq = textSeq
+        self.text = text
+    }
+}
+
+#if compiler(>=6)
+extension DecodedStateFrame: Sendable {}
+#endif
+
+
+extension DecodedStateFrame: Equatable, Hashable {
+    public static func ==(lhs: DecodedStateFrame, rhs: DecodedStateFrame) -> Bool {
+        if lhs.stateCode != rhs.stateCode {
+            return false
+        }
+        if lhs.flags != rhs.flags {
+            return false
+        }
+        if lhs.interval != rhs.interval {
+            return false
+        }
+        if lhs.textSeq != rhs.textSeq {
+            return false
+        }
+        if lhs.text != rhs.text {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(stateCode)
+        hasher.combine(flags)
+        hasher.combine(interval)
+        hasher.combine(textSeq)
+        hasher.combine(text)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDecodedStateFrame: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DecodedStateFrame {
+        return
+            try DecodedStateFrame(
+                stateCode: FfiConverterUInt8.read(from: &buf), 
+                flags: FfiConverterUInt8.read(from: &buf), 
+                interval: FfiConverterUInt32.read(from: &buf), 
+                textSeq: FfiConverterUInt32.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DecodedStateFrame, into buf: inout [UInt8]) {
+        FfiConverterUInt8.write(value.stateCode, into: &buf)
+        FfiConverterUInt8.write(value.flags, into: &buf)
+        FfiConverterUInt32.write(value.interval, into: &buf)
+        FfiConverterUInt32.write(value.textSeq, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDecodedStateFrame_lift(_ buf: RustBuffer) throws -> DecodedStateFrame {
+    return try FfiConverterTypeDecodedStateFrame.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDecodedStateFrame_lower(_ value: DecodedStateFrame) -> RustBuffer {
+    return FfiConverterTypeDecodedStateFrame.lower(value)
 }
 
 
@@ -5249,6 +5398,86 @@ extension FfiError: Foundation.LocalizedError {
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
+ * Decode result with a stable error kind for the Swift `StateFrameError`.
+ */
+
+public enum FrameDecodeResult {
+    
+    case frame(DecodedStateFrame
+    )
+    case failure(kind: String, code: UInt8
+    )
+}
+
+
+#if compiler(>=6)
+extension FrameDecodeResult: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFrameDecodeResult: FfiConverterRustBuffer {
+    typealias SwiftType = FrameDecodeResult
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FrameDecodeResult {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .frame(try FfiConverterTypeDecodedStateFrame.read(from: &buf)
+        )
+        
+        case 2: return .failure(kind: try FfiConverterString.read(from: &buf), code: try FfiConverterUInt8.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FrameDecodeResult, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .frame(v1):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeDecodedStateFrame.write(v1, into: &buf)
+            
+        
+        case let .failure(kind,code):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(kind, into: &buf)
+            FfiConverterUInt8.write(code, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFrameDecodeResult_lift(_ buf: RustBuffer) throws -> FrameDecodeResult {
+    return try FfiConverterTypeFrameDecodeResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFrameDecodeResult_lower(_ value: FrameDecodeResult) -> RustBuffer {
+    return FfiConverterTypeFrameDecodeResult.lower(value)
+}
+
+
+extension FrameDecodeResult: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
  * What the caller should do to its one poll task.
  */
 
@@ -6389,6 +6618,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_stash_store_json() != 36335) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_state_frame_decode() != 38096) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mizar_ffi_checksum_method_corehandle_state_frame_encode() != 3203) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_state_is_stale() != 30262) {
