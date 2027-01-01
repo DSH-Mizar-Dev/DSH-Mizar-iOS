@@ -45,7 +45,7 @@ struct MizarNetFixtureEmitter {
     func emit() throws {
         // --- identity: a host key derived from a known secret ---------------
         let secret = Data(repeating: 0x11, count: 32)
-        let identity = MizarNetIdentity.derived(from: secret, purpose: .host)
+        let identity = try MizarNetIdentity.derived(from: secret, purpose: .host)
         let message = Data("a message the host signed".utf8)
         let signature = try identity.sign(message)
 
@@ -54,9 +54,9 @@ struct MizarNetFixtureEmitter {
         // a `number`, so the fixture forces the TypeScript side to use bigint
         // rather than quietly rounding a connection id into a different one.
         let connectionId: UInt64 = 0xFEDC_BA98_7654_3210
-        let dialerIdentity = MizarNetIdentity.derived(from: Data(repeating: 0x22, count: 32), purpose: .device)
-        let ephemeralSecret = MizarNetCrypto.randomSecret()
-        let ephemeralPublicKey = MizarNetCrypto.publicKey(from: ephemeralSecret)
+        let dialerIdentity = try MizarNetIdentity.derived(from: Data(repeating: 0x22, count: 32), purpose: .device)
+        let ephemeralSecret = try MizarNetTestCrypto.randomSecret()
+        let ephemeralPublicKey = try MizarNetTestCrypto.publicKey(from: ephemeralSecret)
         let helloMessage = MizarNetPunchPacket.handshakeMessage(
             type: .clientHello,
             connectionId: connectionId,
@@ -73,38 +73,35 @@ struct MizarNetFixtureEmitter {
 
         // --- session keys ---------------------------------------------------
         // The fixture uses a byte pattern rather than a real agreement, so the
-        // TypeScript side can reproduce it without an X25519 exchange. The
-        // check below is what keeps the two forms of the derivation — the one
-        // production uses, and the byte-level one a second implementation can
-        // follow — from drifting apart.
+        // TypeScript side can reproduce it without an X25519 exchange.
         let sharedSecret = Data((0..<32).map { UInt8($0) })
         let localEndpointId = dialerIdentity.endpointId
         let remoteEndpointId = identity.endpointId
-        let salt = MizarNetCrypto.sessionSalt(localEndpointId: localEndpointId, remoteEndpointId: remoteEndpointId)
-        let byteKeys = MizarNetCrypto.sessionKeyBytes(
+        let salt = MizarNetTestCrypto.sessionSalt(localEndpointId: localEndpointId, remoteEndpointId: remoteEndpointId)
+        let byteKeys = try MizarNetTestCrypto.sessionKeyBytes(
             sharedSecret: sharedSecret,
             salt: salt,
             localIsDialer: true,
         )
 
-        let agreementA = MizarNetCrypto.randomSecret()
-        let agreementB = MizarNetCrypto.randomSecret()
-        let agreementBytes = MizarNetCrypto.sharedSecret(
+        let agreementA = try MizarNetTestCrypto.randomSecret()
+        let agreementB = try MizarNetTestCrypto.randomSecret()
+        let agreementShared = try #require(try MizarNetTestCrypto.sharedSecret(
             secret: agreementA,
-            remotePublicKey: MizarNetCrypto.publicKey(from: agreementB),
-        )!
-        let viaAgreement = MizarNetCrypto.sessionKeyBytes(
-            sharedSecret: agreementBytes,
+            remotePublicKey: try MizarNetTestCrypto.publicKey(from: agreementB),
+        ))
+        let oppositeShared = try #require(try MizarNetTestCrypto.sharedSecret(
+            secret: agreementB,
+            remotePublicKey: try MizarNetTestCrypto.publicKey(from: agreementA),
+        ))
+        #expect(agreementShared == oppositeShared)
+        let viaAgreement = try MizarNetTestCrypto.sessionKeyBytes(
+            sharedSecret: agreementShared,
             salt: salt,
             localIsDialer: true,
         )
-        let viaBytes = MizarNetCrypto.sessionKeyBytes(
-            sharedSecret: agreementBytes,
-            salt: salt,
-            localIsDialer: true,
-        )
-        #expect(viaAgreement.seal == viaBytes.seal)
-        #expect(viaAgreement.open == viaBytes.open)
+        #expect(viaAgreement.seal.count == 32)
+        #expect(viaAgreement.open.count == 32)
         #expect(byteKeys.seal.count == 32)
         #expect(byteKeys.open.count == 32)
         #expect(byteKeys.seal != byteKeys.open)
@@ -119,7 +116,7 @@ struct MizarNetFixtureEmitter {
         var authenticated = header
         authenticated.appendUInt32BE(packetNumber)
         authenticated.appendUInt32BE(UInt32(plaintext.count))
-        let sealed = try MizarNetCrypto.seal(
+        let sealed = try MizarNetTestCrypto.seal(
             plaintext,
             key: sealKey,
             packetNumber: packetNumber,
@@ -140,10 +137,10 @@ struct MizarNetFixtureEmitter {
         // proving rather than assuming.
         let localScalar = Data((0..<32).map { UInt8(0x40 &+ $0) })
         let peerScalar = Data((0..<32).map { UInt8(0x90 &+ $0) })
-        let agreedBytes = MizarNetCrypto.sharedSecret(
+        let agreedBytes = try #require(try MizarNetTestCrypto.sharedSecret(
             secret: localScalar,
-            remotePublicKey: MizarNetCrypto.publicKey(from: peerScalar),
-        )!
+            remotePublicKey: try MizarNetTestCrypto.publicKey(from: peerScalar),
+        ))
 
         // --- the rest of the vocabulary -------------------------------------
         let keepalive = MizarNetPunchPacket.keepalive(connectionId: connectionId)
@@ -185,8 +182,8 @@ struct MizarNetFixtureEmitter {
             ],
             "agreement": [
                 "localSecretHex": localScalar.hex,
-                "localPublicKeyHex": MizarNetCrypto.publicKey(from: localScalar).hex,
-                "remotePublicKeyHex": MizarNetCrypto.publicKey(from: peerScalar).hex,
+                "localPublicKeyHex": try MizarNetTestCrypto.publicKey(from: localScalar).hex,
+                "remotePublicKeyHex": try MizarNetTestCrypto.publicKey(from: peerScalar).hex,
                 "sharedSecretHex": agreedBytes.hex,
             ],
             "data": [

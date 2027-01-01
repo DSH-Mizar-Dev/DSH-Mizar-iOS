@@ -1,86 +1,80 @@
 import Foundation
 import MizarKit
 
+/// A request object could not be produced by the Rust core.
+///
+/// There is deliberately no Swift-built fallback: a second encoder would let
+/// a binding or version mismatch go out on the wire as subtly different JSON.
+enum SessionWirePayloadError: Error, LocalizedError, Equatable {
+    case invalidKernelJSON(source: String)
+    case invalidUpdatedAt(Double)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidKernelJSON(let source):
+            "The Rust core returned invalid JSON for \(source)."
+        case .invalidUpdatedAt(let value):
+            "The coverage instant \(value) is not a finite whole millisecond."
+        }
+    }
+}
+
 /// Session-scoped request objects built in the Rust core.
 ///
 /// Each helper decodes the kernel JSON back into ``JSONValue`` so the existing
-/// call path still encodes the frame. A decode failure keeps the previous
-/// object, so a binding mismatch does not drop the request.
+/// call path still encodes the frame. A decode failure throws a diagnostic
+/// instead of rebuilding the object in Swift.
 enum SessionWirePayload {
-    static func sessionId(_ sessionId: String) -> JSONValue {
-        decode(CoreHandle().sessionIdJson(sessionId: sessionId))
-            ?? .object(["sessionId": .string(sessionId)])
+    private static let core = CoreHandle()
+
+    static func sessionId(_ sessionId: String) throws -> JSONValue {
+        try decode(core.sessionIdJson(sessionId: sessionId), source: "sessionId")
     }
 
-    static func sessionCatalog(cursor: String?) -> JSONValue {
-        decode(CoreHandle().sessionCatalogJson(cursor: cursor ?? "", includeCursor: cursor != nil))
-            ?? {
-                if let cursor {
-                    return .object(["cursor": .string(cursor)])
-                }
-                return .object([:])
-            }()
+    static func sessionCatalog(cursor: String?) throws -> JSONValue {
+        try decode(
+            core.sessionCatalogJson(cursor: cursor ?? "", includeCursor: cursor != nil),
+            source: "sessionCatalog",
+        )
     }
 
-    static func skillCatalog(_ known: [(id: String, fingerprint: String)]) -> JSONValue {
-        let json = CoreHandle().skillCatalogJson(known: known.map {
+    static func skillCatalog(_ known: [(id: String, fingerprint: String)]) throws -> JSONValue {
+        let json = core.skillCatalogJson(known: known.map {
             SkillKnown(id: $0.id, fingerprint: $0.fingerprint)
         })
-        if let value = decode(json) {
-            return value
-        }
-        return .object([
-            "known": .array(known.map {
-                .object([
-                    "id": .string($0.id),
-                    "fingerprint": .string($0.fingerprint),
-                ])
-            }),
-        ])
+        return try decode(json, source: "skillCatalog")
     }
 
-    static func relaySet(url: String) -> JSONValue {
-        decode(CoreHandle().relaySetJson(url: url))
-            ?? .object(["url": .string(url)])
+    static func relaySet(url: String) throws -> JSONValue {
+        try decode(core.relaySetJson(url: url), source: "relaySet")
     }
 
     static func accountBalance(
         version: String,
         locale: String,
         timezoneOffsetSeconds: Int,
-    ) -> JSONValue {
-        let json = CoreHandle().accountBalanceJson(client: BalanceClient(
+    ) throws -> JSONValue {
+        let json = core.accountBalanceJson(client: BalanceClient(
             version: version,
             locale: locale,
             timezoneOffsetSeconds: Int64(timezoneOffsetSeconds),
         ))
-        if let value = decode(json) {
-            return value
-        }
-        return .object([
-            "client": .object([
-                "version": .string(version),
-                "locale": .string(locale),
-                "timezoneOffsetSeconds": .number(Double(timezoneOffsetSeconds)),
-            ]),
-        ])
+        return try decode(json, source: "accountBalance")
     }
 
-    static func durableCreate(cwd: String, operationId: String, engineId: String) -> JSONValue {
-        decode(CoreHandle().durableSessionCreateJson(fields: DurableCreate(
-            cwd: cwd,
-            operationId: operationId,
-            engineId: engineId,
-        ))) ?? .object([
-            "cwd": .string(cwd),
-            "operationId": .string(operationId),
-            "engineId": .string(engineId),
-        ])
+    static func durableCreate(cwd: String, operationId: String, engineId: String) throws -> JSONValue {
+        try decode(
+            core.durableSessionCreateJson(fields: DurableCreate(
+                cwd: cwd,
+                operationId: operationId,
+                engineId: engineId,
+            )),
+            source: "durableCreate",
+        )
     }
 
-    static func workspaceCreate(name: String) -> JSONValue {
-        decode(CoreHandle().workspaceCreateJson(name: name))
-            ?? .object(["name": .string(name)])
+    static func workspaceCreate(name: String) throws -> JSONValue {
+        try decode(core.workspaceCreateJson(name: name), source: "workspaceCreate")
     }
 
     /// One `session.messages` object, also one item inside `session.sync`.
@@ -96,35 +90,42 @@ enum SessionWirePayload {
     /// The `session.messages` object.
     ///
     /// `.unstated` omits `afterSeq`, `.empty` sends null, and `.after` sends the
-    /// integer. A coverage instant that is not a finite whole millisecond keeps
-    /// the previous object, because the kernel stores `updatedAt` as an integer.
-    static func messages(_ page: Page) -> JSONValue {
-        guard let query = query(page) else { return legacyMessages(page) }
-        return decode(CoreHandle().sessionMessagesJson(query: query)) ?? legacyMessages(page)
+    /// integer. A coverage instant that is not a finite whole millisecond is
+    /// refused rather than rounded or sent through a Swift fallback, because
+    /// the kernel stores `updatedAt` as an integer.
+    static func messages(_ page: Page) throws -> JSONValue {
+        let query = try query(page)
+        return try decode(core.sessionMessagesJson(query: query), source: "messages")
+    }
+
+    /// The `session.messages` payload as a field map for the existing
+    /// `JSONValue` call path.
+    static func messageFields(_ page: Page) throws -> [String: JSONValue] {
+        let value = try messages(page)
+        guard let fields = value.objectValue else {
+            throw SessionWirePayloadError.invalidKernelJSON(source: "messages object")
+        }
+        return fields
     }
 
     /// The `session.sync` object. `maxBytes` and `maxItems` are integers.
-    static func sync(items: [Page], maxBytes: Int, maxItems: Int) -> JSONValue {
-        let legacy = legacySync(items: items, maxBytes: maxBytes, maxItems: maxItems)
-        var queries: [SessionMessagesQuery] = []
-        queries.reserveCapacity(items.count)
-        for item in items {
-            guard let built = query(item) else { return legacy }
-            queries.append(built)
-        }
-        let json = CoreHandle().sessionSyncJson(
+    static func sync(items: [Page], maxBytes: Int, maxItems: Int) throws -> JSONValue {
+        let queries = try items.map { try query($0) }
+        let json = core.sessionSyncJson(
             items: queries,
             maxBytes: Int64(maxBytes),
             maxItems: Int64(maxItems),
         )
-        return decode(json) ?? legacy
+        return try decode(json, source: "sync")
     }
 
-    private static func query(_ page: Page) -> SessionMessagesQuery? {
+    private static func query(_ page: Page) throws -> SessionMessagesQuery {
         let updatedMs: Int64
         let includeUpdated: Bool
         if let updatedAt = page.updatedAt {
-            guard updatedAt.isFinite, let exact = Int64(exactly: updatedAt) else { return nil }
+            guard updatedAt.isFinite, let exact = Int64(exactly: updatedAt) else {
+                throw SessionWirePayloadError.invalidUpdatedAt(updatedAt)
+            }
             updatedMs = exact
             includeUpdated = true
         } else {
@@ -163,35 +164,11 @@ enum SessionWirePayload {
         )
     }
 
-    private static func legacyMessages(_ page: Page) -> JSONValue {
-        var fields: [String: JSONValue] = [
-            "sessionId": .string(page.sessionId),
-            "maxMessages": .number(Double(page.maxMessages)),
-        ]
-        if let parent = page.parentSessionId {
-            fields["parentSessionId"] = .string(parent)
+    private static func decode(_ json: String, source: String) throws -> JSONValue {
+        do {
+            return try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        } catch {
+            throw SessionWirePayloadError.invalidKernelJSON(source: source)
         }
-        if let before = page.beforeSeq {
-            fields["beforeSeq"] = .integer(Int64(before))
-        }
-        if let cursor = page.afterSeq.fieldValue {
-            fields["afterSeq"] = cursor
-        }
-        if let updatedAt = page.updatedAt {
-            fields["updatedAt"] = .number(updatedAt)
-        }
-        return .object(fields)
-    }
-
-    private static func legacySync(items: [Page], maxBytes: Int, maxItems: Int) -> JSONValue {
-        .object([
-            "items": .array(items.map { legacyMessages($0) }),
-            "maxBytes": .number(Double(maxBytes)),
-            "maxItems": .number(Double(maxItems)),
-        ])
-    }
-
-    private static func decode(_ json: String) -> JSONValue? {
-        try? JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
     }
 }

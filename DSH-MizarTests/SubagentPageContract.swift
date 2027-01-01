@@ -23,6 +23,8 @@
 //  a subagent's.
 //
 
+import Foundation
+import MizarKit
 import Testing
 @testable import DSH_Mizar
 
@@ -39,15 +41,39 @@ struct SubagentPageContract {
             in: "DSH-Mizar/App/AppModel.swift",
             describing: "subagent page addressing",
         )
-        // The key the plugin turns back into a subagent address. The kernel
-        // inserts it when a parent was supplied; the fallback object does too.
+        // The key the plugin turns back into a subagent address is supplied to
+        // the kernel only when the row is a delegated child.
         try AppSourceContract.expectFragments(
             [
                 "includeParent: page.parentSessionId != nil",
-                #"fields["parentSessionId"] = .string(parent)"#,
             ],
             in: "DSH-Mizar/App/SessionWirePayload.swift",
             describing: "subagent page addressing",
         )
+    }
+
+    @Test
+    func theKernelPayloadCarriesTheParentOnlyForAChild() throws {
+        let child = try SessionWirePayload.messages(SessionWirePayload.Page(
+            sessionId: "child-1",
+            parentSessionId: "parent-1",
+            beforeSeq: nil,
+            afterSeq: .empty,
+            maxMessages: 50,
+            updatedAt: nil,
+        ))
+        #expect(child["sessionId"]?.stringValue == "child-1")
+        #expect(child["parentSessionId"]?.stringValue == "parent-1")
+        #expect(child["maxMessages"]?.intValue == 50)
+
+        let fork = try SessionWirePayload.messages(SessionWirePayload.Page(
+            sessionId: "fork-1",
+            parentSessionId: nil,
+            beforeSeq: nil,
+            afterSeq: .unstated,
+            maxMessages: 50,
+            updatedAt: nil,
+        ))
+        #expect(fork["parentSessionId"] == nil)
     }
 }

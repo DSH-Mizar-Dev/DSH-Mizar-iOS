@@ -2765,6 +2765,19 @@ function answer(frame, context = {}) {
         },
       }
     }
+    case 'session.narrative':
+      return {
+        v: 1,
+        type: 'ok',
+        id,
+        result: stateStream === ''
+          ? {}
+          : narrativeSnapshot(
+              typeof frame.payload?.sessionId === 'string'
+                ? frame.payload.sessionId
+                : SESSION.sessionId,
+            ),
+      }
     case 'session.stream':
       return {
         v: 1,
@@ -4516,17 +4529,108 @@ function stateEnvelope(sessionId, frame) {
   return Buffer.concat([Buffer.from([id.length]), id, frame])
 }
 
-/** Play one turn: thinking, narration, tool, narration, final, completed. */
-function playStateStream(socket) {
-  const id = SESSION.sessionId
-  const long = stateStream === 'long'
-  const finalText = long
+/** The final answer the `?states=1` fixtures settle on. */
+function stateStreamFinalText() {
+  return stateStream === 'long'
     ? ('这是一段用于滚动与打字压力的长回答。\n\n' +
        '- **第一项**：保留现有的路由选择；\n' +
        '- **第二项**：把会话流的块按 interval 排序；\n' +
        '- **第三项**：在没有 journal 时退回历史渲染。\n\n' +
        '然后是一段较长的说明，用来让 Markdown 解析、打字机和滚动锚点同时工作。').repeat(8)
     : '三处都改完了，测试全绿。'
+}
+
+/**
+ * The narrative.v1 snapshot for the `?states=1` fixture.
+ *
+ * The live UI renders NarrativeProcessView / StreamingAnswerView from
+ * narrative.update / narrative.answer and session.narrative. Keeping this
+ * fixture on that path gives the UI tests a process row with a foldable
+ * drawer and a settled answer, the same coverage the old state-channel stream
+ * had before narrative.v1 replaced it.
+ */
+function narrativeSnapshot(sessionId) {
+  if (stateStream === '' || sessionId !== SESSION.sessionId) {
+    return {
+      sessionId,
+      revision: 0,
+      segments: [],
+      activeAnswer: null,
+      provenance: null,
+    }
+  }
+  const now = Date.now() + clockSkewMs
+  const long = stateStream === 'long'
+  const items = long
+    ? Array.from({ length: 12 }, (_, index) => ({
+        id: `act-long-${index + 1}`,
+        kind: 'read',
+        status: 'done',
+        presentText: `第 ${index + 1} 段过程。`,
+        pastText: `第 ${index + 1} 段过程。` + '这是一段较长的过程正文，用于滚动压力测试。'.repeat(3),
+        target: `step-${index + 1}.swift`,
+        filePath: null,
+        fileExt: 'swift',
+        lineRange: null,
+        addedLines: null,
+        deletedLines: null,
+        startedAt: now - 30000 + index * 500,
+        endedAt: now - 29000 + index * 500,
+        longRunning: false,
+        delegation: null,
+        children: [],
+      }))
+    : [{
+        id: 'act-read-parser',
+        kind: 'read',
+        status: 'done',
+        presentText: '正在查阅源代码',
+        pastText: '我先看一下现有的实现。',
+        target: 'parser.swift',
+        filePath: null,
+        fileExt: 'swift',
+        lineRange: null,
+        addedLines: null,
+        deletedLines: null,
+        startedAt: now - 3000,
+        endedAt: now - 2500,
+        longRunning: false,
+        delegation: null,
+        children: [],
+      }]
+  const segment = {
+    segmentId: 'turn-4-seg-0',
+    turn: 4,
+    anchorSeq: 24,
+    phase: 'completed',
+    focus: long ? '已查看 12 处' : '已分析 parser.swift',
+    summary: long ? '已查看 12 处' : '已分析 parser.swift',
+    startedAt: now - 10000,
+    endedAt: now - 2000,
+    thinking: null,
+    items,
+  }
+  return {
+    sessionId,
+    revision: 1,
+    segments: [segment],
+    activeAnswer: {
+      sessionId,
+      segmentId: segment.segmentId,
+      turn: 4,
+      delta: stateStreamFinalText(),
+      full: true,
+      final: true,
+    },
+    provenance: null,
+  }
+}
+
+/** Play one turn: thinking, narration, tool, narration, final, completed. */
+function playStateStream(socket) {
+  const id = SESSION.sessionId
+  const long = stateStream === 'long'
+  const finalText = stateStreamFinalText()
   const steps = [
     [400, { interval: 1, state: 1, text: '', final: false }, stateFrame(1, 1, 4, 0, '')],
     [900, { interval: 2, state: 5, text: '我先看一下现有的实现。', final: false }, stateFrame(5, 2, 6, 0, '我先看一下现有的实现。')],

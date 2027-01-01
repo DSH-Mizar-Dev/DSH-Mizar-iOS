@@ -2,6 +2,17 @@
 # Confirm the vendored Apple framework matches Mizar-Core when that checkout
 # is present, and that a lone iOS checkout still has the committed artifacts.
 # Live Activity must not link the Rust runtime. The app target must.
+#
+# Live Activity isolation is a linker/dead-strip property, not only a project
+# setting: MizarKit links MizarCore and the extension links MizarKit. The
+# source/phase checks below catch an accidental framework reference, and the
+# nm pass at the bottom verifies the final built .appex (Debug and Release
+# outputs under the repo's canonical .devcache DerivedData folders) really
+# contains zero mizar_ffi / uniffi_mizar / CoreHandle symbols. The Release
+# configuration relies on SWIFT_COMPILATION_MODE=singlefile plus dead stripping
+# to remove the Rust-backed MizarKit code; Debug builds also ship a
+# *.debug.dylib, so every Mach-O in the appex is checked. If no appex has been
+# built yet the binary pass reports that it was skipped.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -56,5 +67,54 @@ printf '%s\n' "$kit_frameworks" | grep -E 'MizarCore\.xcframework' >/dev/null 2>
 grep -q 'binaryTarget(.*name: "MizarCore"' "$root/MizarKit/Package.swift" \
     || grep -q 'name: "MizarCore"' "$root/MizarKit/Package.swift" \
     || fail "MizarKit package does not declare the MizarCore binary target"
+
+checked_files=0
+check_appex() {
+    local appex="$1"
+    local file found=0
+    for file in \
+        "$appex/DSH-Mizar-LiveActivity" \
+        "$appex"/DSH-Mizar-LiveActivity.debug.dylib \
+        "$appex"/__preview.dylib; do
+        [ -f "$file" ] || continue
+        found=1
+        checked_files=$((checked_files + 1))
+        if nm -g "$file" 2>/dev/null | grep -E 'mizar_ffi|uniffi_mizar|CoreHandle' >/dev/null 2>&1; then
+            fail "Live Activity binary links the Rust runtime: $file"
+        fi
+    done
+    [ "$found" -gt 0 ] || fail "Live Activity appex has no Mach-O to inspect: $appex"
+}
+
+check_derived() {
+    local derived="$1"
+    [ -d "$derived/Build/Products" ] || return 0
+    while IFS= read -r appex; do
+        if [ -d "$appex" ]; then
+            check_appex "$appex"
+        fi
+    done < <(find "$derived/Build/Products" -type d -name 'DSH-Mizar-LiveActivity.appex' 2>/dev/null)
+}
+
+for derived in \
+    "$root/.devcache/DerivedData" \
+    "$root/.devcache/DerivedData-snap" \
+    "$root/.devcache/DerivedData-snapshots" \
+    "$root/.devcache/DerivedData-device" \
+    "$root/.devcache/DerivedData-device-debug"; do
+    check_derived "$derived"
+done
+
+if [ -n "${MIZAR_LIVE_ACTIVITY_APPEX:-}" ]; then
+    [ -d "$MIZAR_LIVE_ACTIVITY_APPEX" ] \
+        || fail "MIZAR_LIVE_ACTIVITY_APPEX is not a directory: $MIZAR_LIVE_ACTIVITY_APPEX"
+    check_appex "$MIZAR_LIVE_ACTIVITY_APPEX"
+fi
+
+if [ "$checked_files" -eq 0 ]; then
+    echo "check-mizar-core: no built Live Activity appex found; binary symbol check skipped (build to verify)"
+else
+    echo "check-mizar-core: verified $checked_files Live Activity binary file(s) contain no Rust runtime symbols"
+fi
 
 echo "check-mizar-core: ok"

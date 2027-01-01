@@ -168,6 +168,8 @@ public enum MizarNetError: Error, Sendable, Equatable {
     /// The handshake completed but could not be trusted: a signature did
     /// not verify, or a packet did not decrypt.
     case handshakeFailed(reason: String)
+    /// The platform cryptographic source or the kernel crypto boundary failed.
+    case cryptoFailed(reason: String)
 
     /// The error as a Mizar protocol error.
     ///
@@ -198,6 +200,8 @@ public enum MizarNetError: Error, Sendable, Equatable {
             return MizarError(code: "P2P_SOCKET", message: "the socket failed", retryable: true)
         case .handshakeFailed:
             return MizarError(code: "P2P_HANDSHAKE", message: "the handshake could not be trusted", retryable: true)
+        case .cryptoFailed:
+            return MizarError(code: "P2P_CRYPTO", message: "the cryptographic source failed", retryable: true)
         }
     }
 }

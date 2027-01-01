@@ -1864,7 +1864,8 @@ public protocol CoreHandleProtocol: AnyObject, Sendable {
     func reconnectRoutes(endpoints: [RouteEndpoint], active: RouteEndpoint?, tryingEveryRoute: Bool, preferringRelay: Bool, allowingLocalNetwork: Bool, allowingDirectPath: Bool)  -> [RouteEndpoint]
     
     /**
-     * Commands accepted so far, in order. Empty sends are absent.
+     * Commands accepted so far, in order, bounded to the newest 256.
+     * Empty sends are absent. Secret-bearing fields are redacted.
      */
     func recorded()  -> [String]
     
@@ -4372,7 +4373,8 @@ open func reconnectRoutes(endpoints: [RouteEndpoint], active: RouteEndpoint?, tr
 }
     
     /**
-     * Commands accepted so far, in order. Empty sends are absent.
+     * Commands accepted so far, in order, bounded to the newest 256.
+     * Empty sends are absent. Secret-bearing fields are redacted.
      */
 open func recorded() -> [String]  {
     return try!  FfiConverterSequenceString.lift(try! rustCall() {
@@ -18389,7 +18391,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mizar_ffi_checksum_method_corehandle_reconnect_routes() != 28120) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mizar_ffi_checksum_method_corehandle_recorded() != 47573) {
+    if (uniffi_mizar_ffi_checksum_method_corehandle_recorded() != 13188) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mizar_ffi_checksum_method_corehandle_relay_alternate() != 48348) {

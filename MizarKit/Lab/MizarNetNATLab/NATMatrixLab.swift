@@ -141,8 +141,14 @@ public struct NATMatrixLab {
     // MARK: - One cell
 
     private static func runCell(_ cell: NATCell, stunServer: String) async -> NATCellResult {
-        let dialerIdentity = MizarNetIdentity.generate()
-        let acceptorIdentity = MizarNetIdentity.generate()
+        let dialerIdentity: MizarNetIdentity
+        let acceptorIdentity: MizarNetIdentity
+        do {
+            dialerIdentity = try MizarNetIdentity.generate()
+            acceptorIdentity = try MizarNetIdentity.generate()
+        } catch {
+            return NATCellResult(cell: cell, outcome: .failed("\(error)"), milliseconds: 0)
+        }
         let stunServers = stunServer.isEmpty ? [] : [stunServer]
 
         // The NATs, outermost first when chained.
@@ -153,18 +159,28 @@ public struct NATMatrixLab {
         let dialerNAT = cell.dialer == .publicNetwork ? nil : SimulatedNAT(behavior: cell.dialer, upstream: dialerOuter)
         let acceptorNAT = cell.acceptor == .publicNetwork ? nil : SimulatedNAT(behavior: cell.acceptor, upstream: acceptorOuter)
 
-        let dialerEngine = MizarNetQUICEngine(
-            identity: dialerIdentity,
-            policy: labPolicy,
-            stunServers: stunServers,
-            socket: dialerNAT,
-        )
-        let acceptorEngine = MizarNetQUICEngine(
-            identity: acceptorIdentity,
-            policy: labPolicy,
-            stunServers: stunServers,
-            socket: acceptorNAT,
-        )
+        let dialerEngine: MizarNetQUICEngine
+        let acceptorEngine: MizarNetQUICEngine
+        do {
+            dialerEngine = try MizarNetQUICEngine(
+                identity: dialerIdentity,
+                policy: labPolicy,
+                stunServers: stunServers,
+                socket: dialerNAT,
+            )
+            acceptorEngine = try MizarNetQUICEngine(
+                identity: acceptorIdentity,
+                policy: labPolicy,
+                stunServers: stunServers,
+                socket: acceptorNAT,
+            )
+        } catch {
+            await dialerNAT?.close()
+            await acceptorNAT?.close()
+            await dialerOuter?.close()
+            await acceptorOuter?.close()
+            return NATCellResult(cell: cell, outcome: .failed("\(error)"), milliseconds: 0)
+        }
 
         let (dialerSide, acceptorSide) = await LabSignalingTransport.pair()
         // No ticket hints: the only route either side knows is what the

@@ -34,6 +34,9 @@ public actor MizarNetQUICEngine: MizarNetEngine {
 
     private var activeDial = false
     private var completedDial: Result<UInt64, MizarNetError>?
+    private var offeredCandidates: [MizarNetCandidate] = []
+    private var prefetchedClientHelloIds: Set<UInt64> = []
+    private var boundAddress: (ip: String, port: UInt16)?
     private var known: Set<UInt64> = []
     private var closedStreams: Set<UInt64> = []
     private var streamQueues: [UInt64: [Data]] = [:]
@@ -66,14 +69,14 @@ public actor MizarNetQUICEngine: MizarNetEngine {
         socket: (any MizarNetDatagramSocket)? = nil,
         portMapping: MizarNetPortMappingService.Options? = nil,
         portMapper: (any MizarNetPortMapper)? = nil,
-    ) {
+    ) throws {
         self.identity = identity
         self.policy = policy
         self.stunServers = stunServers
         self.injectedSocket = socket
         self.portMappingOptions = portMapping
         self.injectedMapper = portMapper
-        self.core = identity.makeEngineCore(policy: policy)
+        self.core = try identity.makeEngineCore(policy: policy)
         self.clockOrigin = ContinuousClock.now
         let made = AsyncStream<any MizarNetStream>.makeStream(of: (any MizarNetStream).self, bufferingPolicy: .unbounded)
         self.incoming = made.stream
@@ -87,15 +90,27 @@ public actor MizarNetQUICEngine: MizarNetEngine {
         let socket = injectedSocket ?? MizarNetUDPSocket()
         try await socket.bind(port: nil)
         self.socket = socket
-        started = true
-        if let local = await socket.localAddress {
-            core.setLocalAddress(ip: local.ip, port: local.port)
+        do {
+            if let local = await socket.localAddress {
+                boundAddress = (local.ip, local.port)
+                core.setLocalAddress(ip: local.ip, port: local.port)
+            }
+            resolvedSTUNServers = await resolveSTUNServers()
+            core.setStunServers(servers: resolvedSTUNServers)
+            let hosts = MizarNetUDPSocket.hostAddresses()
+            // The acceptor may answer a hello before any Swift call pushes a
+            // per-dial secret. Seed one here so the kernel never has to fall
+            // back to its deterministic counter.
+            try pushEphemeralSecret()
+            try pushRandomSTUNTransactions(count: resolvedSTUNServers.count)
+            try core.start(nowMs: nowMs(), hosts: hosts)
+        } catch {
+            await socket.close()
+            self.socket = nil
+            boundAddress = nil
+            throw Self.mapEngineError(error)
         }
-        resolvedSTUNServers = await resolveSTUNServers()
-        core.setStunServers(servers: resolvedSTUNServers)
-        let hosts = MizarNetUDPSocket.hostAddresses()
-        pushRandomSTUNTransactions(count: resolvedSTUNServers.count)
-        try? core.start(nowMs: nowMs(), hosts: hosts)
+        started = true
         startReceiveLoop()
         startPump()
         await waitForSTUNGathering()
@@ -117,6 +132,10 @@ public actor MizarNetQUICEngine: MizarNetEngine {
         pumpTask = nil
         activeDial = false
         completedDial = nil
+        offeredCandidates.removeAll()
+        prefetchedClientHelloIds.removeAll()
+        boundAddress = nil
+        intent = nil
         for connectionId in Array(known) {
             finishStream(connectionId)
         }
@@ -137,7 +156,15 @@ public actor MizarNetQUICEngine: MizarNetEngine {
         if activeDial { throw MizarNetError.dialInFlight }
         activeDial = true
         completedDial = nil
-        pushRandomEntropy()
+        defer {
+            activeDial = false
+            completedDial = nil
+        }
+        do {
+            try pushRandomEntropy()
+        } catch {
+            throw Self.mapEngineError(error)
+        }
         let hints = ticket.direct.compactMap(Self.parseHostPort)
         let timeoutMs = max(1, Self.milliseconds(timeout))
         do {
@@ -147,18 +174,15 @@ public actor MizarNetQUICEngine: MizarNetEngine {
                 hints: hints,
                 timeoutMs: timeoutMs,
             ) {
-                activeDial = false
                 return registerStream(existing)
             }
         } catch {
-            activeDial = false
             throw Self.mapEngineError(error)
         }
         let deadline = ContinuousClock.now.advanced(by: timeout + .milliseconds(500))
         while true {
             if let outcome = completedDial {
                 completedDial = nil
-                activeDial = false
                 switch outcome {
                 case .success(let connectionId):
                     return registerStream(connectionId)
@@ -167,11 +191,11 @@ public actor MizarNetQUICEngine: MizarNetEngine {
                 }
             }
             if Task.isCancelled {
-                activeDial = false
+                try releaseCoreDial()
                 throw MizarNetError.dialTimeout(path: .p2p)
             }
             if ContinuousClock.now >= deadline {
-                activeDial = false
+                try releaseCoreDial()
                 throw MizarNetError.dialTimeout(path: .p2p)
             }
             try? await Task.sleep(for: .milliseconds(5))
@@ -187,23 +211,28 @@ public actor MizarNetQUICEngine: MizarNetEngine {
     }
 
     public func offerCandidates(_ candidates: [MizarNetCandidate]) async {
-        pushRandomEntropy()
+        for candidate in candidates where !offeredCandidates.contains(candidate) {
+            if offeredCandidates.count >= 32 { break }
+            offeredCandidates.append(candidate)
+        }
+        do {
+            try pushRandomEntropy()
+        } catch {
+            // Do not let the kernel build a deterministic hello when the
+            // platform random source is unavailable.
+            return
+        }
         core.offerCandidates(
             nowMs: nowMs(),
-            candidates: candidates.map { candidate in
-                CandidateInfo(
-                    kind: candidate.kind.ffiKind,
-                    address: candidate.address,
-                    port: candidate.port,
-                    priority: Int64(candidate.priority),
-                )
-            },
+            candidates: Self.ffiCandidates(candidates),
         )
     }
 
     public func networkChanged() async {
         guard started else { return }
-        pushRandomSTUNTransactions(count: resolvedSTUNServers.count)
+        // STUN is best-effort here and the protocol method cannot throw; the
+        // kernel's fallback transaction counter still lets the gather run.
+        _ = try? pushRandomSTUNTransactions(count: resolvedSTUNServers.count)
         core.networkChanged(nowMs: nowMs(), hosts: MizarNetUDPSocket.hostAddresses())
     }
 
@@ -234,6 +263,21 @@ public actor MizarNetQUICEngine: MizarNetEngine {
     }
 
     private func handleDatagram(_ datagram: MizarNetDatagram) async {
+        if let header = MizarNetPunchPacket.parseHeader(datagram.data),
+           header.type == .clientHello,
+           !known.contains(header.connectionId),
+           prefetchedClientHelloIds.insert(header.connectionId).inserted {
+            if prefetchedClientHelloIds.count > 64 {
+                prefetchedClientHelloIds.removeAll()
+            }
+            do {
+                try pushEphemeralSecret()
+            } catch {
+                // Never answer a hello with a deterministic fallback secret;
+                // dropping this datagram lets the peer retry.
+                return
+            }
+        }
         core.pushInbound(
             nowMs: nowMs(),
             ip: datagram.from.ip,
@@ -261,15 +305,20 @@ public actor MizarNetQUICEngine: MizarNetEngine {
         core.poll(nowMs: nowMs())
         await drainOutbound()
         if let outcome = core.takeOutcome() {
-            activeDial = false
-            switch outcome {
-            case .connected(let connectionId):
-                completedDial = .success(connectionId)
-            case .failed(let message):
-                completedDial = .failure(Self.error(for: message))
+            // The dial owns the active slot until it consumes the result.
+            // Clearing `activeDial` here let a second dial start and wipe
+            // `completedDial` before the first one woke up.
+            if activeDial, completedDial == nil {
+                switch outcome {
+                case .connected(let connectionId):
+                    completedDial = .success(connectionId)
+                case .failed(let message):
+                    completedDial = .failure(Self.error(for: message))
+                }
             }
         }
         while let connectionId = core.takeIncoming() {
+            prefetchedClientHelloIds.remove(connectionId)
             known.insert(connectionId)
             closedStreams.remove(connectionId)
             incomingContinuation.yield(EngineStream(engine: self, connectionId: connectionId))
@@ -487,17 +536,36 @@ public actor MizarNetQUICEngine: MizarNetEngine {
         return HostPortInfo(ip: String(parts[0]), port: port)
     }
 
+    /// The kernel FFI reports dial failures as text. These are the exact
+    /// strings `map_engine_error`/`engine_error_message` in Mizar-Core emit;
+    /// keep the mapping on whole values rather than matching substrings.
+    private enum CoreMessage {
+        static let notStarted = "the punch engine is not started"
+        static let inFlight = "a dial is already in flight"
+        static let timedOut = "the dial timed out"
+        static let noCandidates = "no candidate addresses to dial"
+        static let badSignature = "the far signature did not verify"
+    }
+
     private static func error(for message: String) -> MizarNetError {
-        if message.contains("timed out") {
+        switch message {
+        case CoreMessage.timedOut:
             return .dialTimeout(path: .p2p)
-        }
-        if message.contains("signature") || message.contains("handshake") {
+        case CoreMessage.noCandidates:
+            return .punchFailed(reason: message)
+        case CoreMessage.badSignature:
             return .handshakeFailed(reason: message)
+        case CoreMessage.inFlight:
+            return .dialInFlight
+        case CoreMessage.notStarted:
+            return .engineNotStarted
+        default:
+            return .punchFailed(reason: message)
         }
-        return .punchFailed(reason: message)
     }
 
     private static func mapEngineError(_ error: any Error) -> MizarNetError {
+        if let net = error as? MizarNetError { return net }
         if let ffi = error as? FfiError {
             switch ffi {
             case .NotOpen: return .engineNotStarted
@@ -516,28 +584,105 @@ public actor MizarNetQUICEngine: MizarNetEngine {
         return resolved
     }
 
-    private func pushRandomEntropy() {
-        var bytes = Data(count: 8)
-        _ = bytes.withUnsafeMutableBytes { buffer in
-            SecRandomCopyBytes(kSecRandomDefault, 8, buffer.baseAddress!)
+    private func randomData(_ count: Int) throws -> Data {
+        var data = Data(count: count)
+        let status = data.withUnsafeMutableBytes { buffer in
+            SecRandomCopyBytes(kSecRandomDefault, count, buffer.baseAddress!)
         }
-        let id = bytes.withUnsafeBytes { $0.loadUnaligned(as: UInt64.self).bigEndian }
-        core.pushConnectionId(id: id)
-        var secret = Data(count: 32)
-        _ = secret.withUnsafeMutableBytes { buffer in
-            SecRandomCopyBytes(kSecRandomDefault, 32, buffer.baseAddress!)
+        guard status == errSecSuccess else {
+            throw MizarNetError.cryptoFailed(
+                reason: "the system random source failed (\(status))",
+            )
         }
-        try? core.pushEphemeralSecret(secret: secret)
+        return data
     }
 
-    private func pushRandomSTUNTransactions(count: Int) {
+    private func pushEphemeralSecret() throws {
+        let secret = try randomData(32)
+        do {
+            try core.pushEphemeralSecret(secret: secret)
+        } catch {
+            throw Self.mapEngineError(error)
+        }
+    }
+
+    private func pushRandomEntropy() throws {
+        let bytes = try randomData(8)
+        let id = bytes.withUnsafeBytes { $0.loadUnaligned(as: UInt64.self).bigEndian }
+        core.pushConnectionId(id: id)
+        try pushEphemeralSecret()
+    }
+
+    private func pushRandomSTUNTransactions(count: Int) throws {
         guard count > 0 else { return }
         for _ in 0..<count {
-            var transaction = Data(count: 12)
-            _ = transaction.withUnsafeMutableBytes { buffer in
-                SecRandomCopyBytes(kSecRandomDefault, 12, buffer.baseAddress!)
+            let transaction = try randomData(12)
+            do {
+                try core.pushStunTransaction(id: transaction)
+            } catch {
+                throw Self.mapEngineError(error)
             }
-            try? core.pushStunTransaction(id: transaction)
+        }
+    }
+
+    private static func ffiCandidates(_ candidates: [MizarNetCandidate]) -> [CandidateInfo] {
+        candidates.map { candidate in
+            CandidateInfo(
+                kind: candidate.kind.ffiKind,
+                address: candidate.address,
+                port: candidate.port,
+                priority: Int64(candidate.priority),
+            )
+        }
+    }
+
+    /// Consume a settled core outcome, or reset the kernel when a cancelled
+    /// dial is still in flight. `PunchEngineCore` has no cancel-dial call, and
+    /// its slot is otherwise held until the attempt's own deadline, making an
+    /// immediate retry fail with the kernel's in-flight error.
+    private func releaseCoreDial() throws {
+        core.poll(nowMs: nowMs())
+        if core.takeOutcome() != nil {
+            return
+        }
+        try resetCoreAfterAbortedDial()
+    }
+
+    private func resetCoreAfterAbortedDial() throws {
+        let activeSessions = Array(known)
+        core.shutdown()
+        for connectionId in activeSessions {
+            finishStream(connectionId)
+        }
+        known.removeAll()
+        prefetchedClientHelloIds.removeAll()
+        core.setLocalAddress(
+            ip: boundAddress?.ip ?? "",
+            port: boundAddress?.port ?? 0,
+        )
+        core.setStunServers(servers: resolvedSTUNServers)
+        try pushEphemeralSecret()
+        try pushRandomSTUNTransactions(count: resolvedSTUNServers.count)
+        if let intent {
+            core.noteIntent(intent: intent == .dial ? .dial : .accept)
+        }
+        do {
+            try core.start(nowMs: nowMs(), hosts: MizarNetUDPSocket.hostAddresses())
+        } catch {
+            throw Self.mapEngineError(error)
+        }
+        if !offeredCandidates.isEmpty {
+            do {
+                // Re-offering candidates may start an acceptor punch, which
+                // consumes a fresh connection id and ephemeral secret.
+                if intent != .dial { try pushRandomEntropy() }
+            } catch {
+                throw Self.mapEngineError(error)
+            }
+            core.offerCandidates(
+                nowMs: nowMs(),
+                candidates: Self.ffiCandidates(offeredCandidates),
+            )
         }
     }
 }

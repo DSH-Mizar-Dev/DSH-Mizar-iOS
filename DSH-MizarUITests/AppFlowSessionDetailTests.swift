@@ -91,51 +91,102 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
         )
     }
 
-    /// A turn opens on its newest prompt, inside the page, with the history
-    /// answer still on the screen.
-    ///
-    /// The conversation draws history and narrative. This fixture sends no
-    /// narrative, and the screen does not draw the state-channel sentence, so
-    /// the newest prompt is the edge the page has to keep in view.
+    /// A turn opens on its newest message, inside the page, with the narrative
+    /// process row and its answer still on the screen.
     func testALiveStreamOpensAtTheNewestMessage() {
         let app = launch(pending: false, running: true, states: true)
         let prompt = app.staticTexts["And run the whole suite."]
         expect(prompt, "the running prompt is missing")
         XCTAssertTrue(app.frame.contains(prompt.frame), "the conversation opened below the newest prompt")
-        expect(app.staticTexts["The parser is now two files."], "the history answer is missing")
-        XCTAssertFalse(
-            app.staticTexts["我先看一下现有的实现。"].exists,
-            "state-channel narration is drawn on the history page",
-        )
+
+        // The process row is the stream's stable edge; the answer sits under
+        // it and the narration is folded away behind the row.
+        let header = app.buttons["narrative.turn-4-seg-0"]
+        expect(header, "the process header is missing")
+        XCTAssertTrue(app.frame.contains(header.frame), "the conversation opened below the stream")
+        let answer = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "三处都改完了，测试全绿。"))
+            .firstMatch
+        expect(answer, "the narrative answer is missing")
+        let narration = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "我先看一下现有的实现。"))
+            .firstMatch
+        XCTAssertFalse(narration.exists, "the process is still on the page")
     }
 
-    /// A settled turn keeps its history answer on screen, and the usage line
-    /// that replaced the old duration sentence stays with it.
+    /// A settled turn keeps its narrative answer on screen, with the folded
+    /// process row and the usage line that replaced the old duration sentence.
     func testALiveStreamSettlesTheAnswer() {
         let app = launch(pending: false, running: true, states: true)
-        let answer = app.staticTexts["The parser is now two files."]
+        let answer = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "三处都改完了，测试全绿。"))
+            .firstMatch
         expect(answer, "the final answer is missing")
+        let header = app.buttons["narrative.turn-4-seg-0"]
+        expect(header, "the settled header is missing")
+        XCTAssertEqual(header.label, "Show the process", "the settled process is not folded")
         let usage = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "tokens")).firstMatch
         expect(usage, "the settled turn has no usage line")
         XCTAssertTrue(app.frame.contains(answer.frame), "the settled answer is below the fold")
     }
 
-    /// A settled history answer stays put. This fixture has no narrative, so
-    /// there is no process header to fold, and the state-channel narration
-    /// must not be painted over the answer.
+    /// A settled turn keeps its answer and folds the process away, and the
+    /// header brings the process back.
+    ///
+    /// The fold is the point: after a turn ends, the answer is what the reader
+    /// came for, and the status lines and the narration that came before it
+    /// are one tap away rather than in the way.
     func testASettledTurnFoldsTheProcessAndTheHeaderBringsItBack() {
         let app = launch(pending: false, running: true, states: true)
-        let answer = app.staticTexts["The parser is now two files."]
+        let header = app.buttons["narrative.turn-4-seg-0"]
+        expect(header, "the settled header is missing")
+
+        // The answer is on screen; the narration behind it folds away.
+        let answer = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "三处都改完了，测试全绿。"))
+            .firstMatch
         expect(answer, "the answer is missing")
-        XCTAssertFalse(
-            app.staticTexts["我先看一下现有的实现。"].exists,
+        let narration = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "我先看一下现有的实现。"))
+            .firstMatch
+        let foldedAway = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: narration,
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [foldedAway], timeout: 5),
+            .completed,
             "the process is still on the page",
         )
-        XCTAssertFalse(
-            app.buttons.matching(NSPredicate(format: "label == %@", "Show the process")).firstMatch.exists,
-            "a process header was drawn for a fixture with no narrative",
+        XCTAssertEqual(header.label, "Show the process", "the settled process is not folded")
+
+        // A tap on the header brings the process back.
+        header.tap()
+        let unfolded = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true"),
+            object: narration,
         )
-        XCTAssertTrue(answer.exists, "the answer went away")
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [unfolded], timeout: 5),
+            .completed,
+            "the process did not come back",
+        )
+        XCTAssertEqual(header.label, "Hide the process", "the header still offers to show the process")
+        XCTAssertTrue(answer.exists, "the answer went away with the fold")
+
+        // And a second tap folds it away again.
+        header.tap()
+        let folded = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: narration,
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [folded], timeout: 5),
+            .completed,
+            "the process did not fold away",
+        )
+        XCTAssertEqual(header.label, "Show the process", "the header did not return to folded")
+        XCTAssertTrue(answer.exists, "the answer went away with the fold")
     }
 
     /// A long streaming turn survives repeated fast scrolling.
@@ -143,17 +194,19 @@ final class AppFlowSessionDetailTests: AppFlowTestBase {
     /// The reported freeze happened while scrolling a conversation whose stream
     /// was being typed: the answer is large, every body was a Markdown parse,
     /// and the scroll geometry makes the screen re-evaluate. This test drives
-    /// the same shape -- a dozen narration blocks, a long final answer, and the
-    /// typewriter still running -- through eight up/down pairs. A hang fails the
-    /// next query rather than passing silently.
+    /// the same shape -- a dozen narration blocks and a long final answer --
+    /// through eight up/down pairs. A hang fails the next query rather than
+    /// passing silently.
     func testALongLiveStreamSurvivesRepeatedScrolling() {
         let app = launch(pending: false, running: true, states: true, longStates: true)
 
-        // The history page is what this screen draws. The state-channel long
-        // answer is not an element here; the prompt is the anchor that must
-        // survive the scroll.
-        let answer = app.staticTexts["And run the whole suite."]
+        // The long final answer is the stable anchor; the prompt may already be
+        // above the viewport while scrolling.
+        let answer = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "这是一段用于滚动与打字压力的长回答"))
+            .firstMatch
         expect(answer, "the long answer is missing")
+        expect(app.buttons["narrative.turn-4-seg-0"], "the long process row is missing")
 
         for _ in 0..<8 {
             app.swipeUp(velocity: .fast)

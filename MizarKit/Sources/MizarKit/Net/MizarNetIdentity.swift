@@ -29,6 +29,12 @@
 import Foundation
 import Security
 
+/// What can go wrong while creating a MizarNet identity.
+public enum MizarNetIdentityError: Error, Sendable, Equatable {
+    /// The platform random source could not produce a seed.
+    case randomGenerationFailed(Int32)
+}
+
 /// A MizarNet endpoint's key pair.
 public struct MizarNetIdentity: Sendable, Equatable {
     /// The endpoint id: the raw 32-byte Ed25519 public key, base64url encoded.
@@ -50,12 +56,15 @@ public struct MizarNetIdentity: Sendable, Equatable {
     }
 
     /// A fresh random identity, for a first run.
-    public static func generate() -> MizarNetIdentity {
+    public static func generate() throws -> MizarNetIdentity {
         var seed = Data(count: 32)
-        _ = seed.withUnsafeMutableBytes { buffer in
+        let status = seed.withUnsafeMutableBytes { buffer in
             SecRandomCopyBytes(kSecRandomDefault, 32, buffer.baseAddress!)
         }
-        return MizarNetIdentity(core: try! MizarNetIdentityCore.fromSeed(seed: seed))
+        guard status == errSecSuccess else {
+            throw MizarNetIdentityError.randomGenerationFailed(status)
+        }
+        return MizarNetIdentity(core: try MizarNetIdentityCore.fromSeed(seed: seed))
     }
 
     /// The purpose a derived key serves.
@@ -65,9 +74,9 @@ public struct MizarNetIdentity: Sendable, Equatable {
     }
 
     /// Derive an identity deterministically from an existing secret.
-    public static func derived(from secret: Data, purpose: Purpose) -> MizarNetIdentity {
+    public static func derived(from secret: Data, purpose: Purpose) throws -> MizarNetIdentity {
         let name = purpose == .host ? "host" : "device"
-        return MizarNetIdentity(core: try! MizarNetIdentityCore.derived(
+        return MizarNetIdentity(core: try MizarNetIdentityCore.derived(
             secret: secret,
             purpose: name,
         ))
@@ -89,7 +98,7 @@ public struct MizarNetIdentity: Sendable, Equatable {
     }
 
     /// Build a punch engine bound to this identity without exposing its seed.
-    func makeEngineCore(policy: MizarNetPathPolicy) -> PunchEngineCore {
+    func makeEngineCore(policy: MizarNetPathPolicy) throws -> PunchEngineCore {
         let info = PunchPolicyInfo(
             punchRounds: UInt32(clamping: policy.punchRounds),
             punchIntervalMs: Self.milliseconds(policy.punchInterval),
@@ -100,7 +109,11 @@ public struct MizarNetIdentity: Sendable, Equatable {
             punchAnswerGraceMs: Self.milliseconds(policy.punchAnswerGrace),
             candidateGraceMs: Self.milliseconds(policy.candidateGrace),
         )
-        return try! core.makeEngine(policy: info)
+        do {
+            return try core.makeEngine(policy: info)
+        } catch {
+            throw MizarNetError.punchFailed(reason: "the punch engine could not be created")
+        }
     }
 
     private static func milliseconds(_ duration: Duration) -> UInt64 {

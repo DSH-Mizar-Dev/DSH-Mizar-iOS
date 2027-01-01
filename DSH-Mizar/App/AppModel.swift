@@ -2262,7 +2262,7 @@ final class AppModel {
                 readBalance: {
                     try await connection.call(
                         "account.balance",
-                        payload: SessionWirePayload.accountBalance(
+                        payload: try SessionWirePayload.accountBalance(
                             version: Self.appVersion,
                             locale: Locale.current.identifier,
                             timezoneOffsetSeconds: TimeZone.current.secondsFromGMT(),
@@ -2310,7 +2310,7 @@ final class AppModel {
         do {
             return try await connection.call(
                 "session.stream",
-                payload: SessionWirePayload.sessionId(sessionId),
+                payload: try SessionWirePayload.sessionId(sessionId),
                 as: StreamReplay.self,
             )
         } catch {
@@ -5240,7 +5240,7 @@ final class AppModel {
 
         if !directoryCore.isLegacyScope(scopeKey: scopeKey) {
             do {
-                let payload = SessionWirePayload.sessionCatalog(cursor: request.baselineCursor)
+                let payload = try SessionWirePayload.sessionCatalog(cursor: request.baselineCursor)
                 let response = try await loggedCall(
                     "session.catalog",
                     payload: payload,
@@ -6144,7 +6144,7 @@ final class AppModel {
         do {
             let delta = try await loggedCall(
                 "skill.catalog",
-                payload: SessionWirePayload.skillCatalog(known),
+                payload: try SessionWirePayload.skillCatalog(known),
                 on: connection,
                 as: AgentSkillDelta.self,
             )
@@ -6724,7 +6724,7 @@ final class AppModel {
         do {
             let result = try await connection.call(
                 "relay.set",
-                payload: SessionWirePayload.relaySet(url: desired),
+                payload: try SessionWirePayload.relaySet(url: desired),
                 as: RelaySetResult.self,
             )
             guard relayTierIsCurrent(tag, validity: validity) else { return }
@@ -7766,7 +7766,7 @@ final class AppModel {
             )
             let value = try await loggedCall(
                 "session.create",
-                payload: SessionWirePayload.durableCreate(
+                payload: try SessionWirePayload.durableCreate(
                     cwd: cwd,
                     operationId: createID.rawValue,
                     engineId: agent.agentId,
@@ -7879,7 +7879,7 @@ final class AppModel {
         if workspaceChoices.contains(where: { $0.title == trimmed }) {
             throw LocalWorkspaceFailure.duplicateName
         }
-        let payload = SessionWirePayload.workspaceCreate(name: trimmed)
+        let payload = try SessionWirePayload.workspaceCreate(name: trimmed)
         let result = try await loggedCall(
             "workspace.create",
             payload: payload,
@@ -11084,18 +11084,29 @@ final class AppModel {
         historyValidity: (@MainActor () -> Bool)? = nil,
     ) async -> [String: SessionMessagesResult] {
         guard historyValidity?() ?? true else { return [:] }
-        let requests = entries.map { entry in
-            (
-                id: entry.session.sessionId,
-                method: "session.messages",
-                payload: JSONValue.object(
-                    messagesFields(
-                        sessionId: entry.session.sessionId,
-                        afterSeq: entry.cursor,
-                        maxMessages: 200,
-                    ),
-                ),
-            )
+        var requests: [(id: String, method: String, payload: JSONValue?)] = []
+        requests.reserveCapacity(entries.count)
+        for entry in entries {
+            guard historyValidity?() ?? true else { return [:] }
+            do {
+                let fields = try messagesFields(
+                    sessionId: entry.session.sessionId,
+                    afterSeq: entry.cursor,
+                    maxMessages: 200,
+                )
+                requests.append((
+                    id: entry.session.sessionId,
+                    method: "session.messages",
+                    payload: .object(fields),
+                ))
+            } catch {
+                // Absent from the outcome map: the serial fold retries this
+                // page through the path that reports a diagnostic.
+                log.add(
+                    .sync,
+                    "history sync: \(entry.session.sessionId) payload failed: \(error)",
+                )
+            }
         }
         let outcomes = await connection.requestAll(
             requests,
@@ -11149,7 +11160,7 @@ final class AppModel {
             // so a client that asks for more does not get a frame the phone drops.
             let result = try await call(
                 "session.sync",
-                payload: SessionWirePayload.sync(
+                payload: try SessionWirePayload.sync(
                     items: items,
                     maxBytes: ConversationSyncCoordinator.maxBytes,
                     maxItems: ConversationSyncCoordinator.windowSize,
@@ -12002,7 +12013,7 @@ final class AppModel {
         var ask = maxMessages
         while true {
             guard historyValidity?() ?? true else { throw CancellationError() }
-            let fields = messagesFields(
+            let fields = try messagesFields(
                 sessionId: sessionId,
                 beforeSeq: beforeSeq,
                 afterSeq: afterSeq,
@@ -12052,7 +12063,7 @@ final class AppModel {
         beforeSeq: Int? = nil,
         afterSeq: SessionMessagesCursor,
         maxMessages: Int,
-    ) -> [String: JSONValue] {
+    ) throws -> [String: JSONValue] {
         let page = SessionWirePayload.Page(
             sessionId: sessionId,
             parentSessionId: subagentParentId(for: sessionId),
@@ -12061,7 +12072,7 @@ final class AppModel {
             maxMessages: maxMessages,
             updatedAt: nil,
         )
-        return SessionWirePayload.messages(page).objectValue ?? [:]
+        return try SessionWirePayload.messageFields(page)
     }
 
     /// Sessions whose context compaction is still in flight.
@@ -12096,7 +12107,7 @@ final class AppModel {
         defer { compactingSessions.remove(sessionId) }
         _ = try await call(
             "session.compact",
-            payload: SessionWirePayload.sessionId(sessionId),
+            payload: try SessionWirePayload.sessionId(sessionId),
             as: CompactSessionResult.self,
         )
     }
@@ -12183,7 +12194,7 @@ final class AppModel {
             return nil
         }
         do {
-            let payload = SessionWirePayload.sessionId(sessionId)
+            let payload = try SessionWirePayload.sessionId(sessionId)
             let result = try await call(
                 "session.stats",
                 payload: payload,
@@ -12261,7 +12272,7 @@ final class AppModel {
             // asks again.
             let frame = try await loggedCall(
                 "session.goalPlan",
-                payload: SessionWirePayload.sessionId(sessionId),
+                payload: try SessionWirePayload.sessionId(sessionId),
                 on: connection,
                 as: SessionGoalPlanFrame.self,
             )
@@ -12292,7 +12303,7 @@ final class AppModel {
         do {
             let frame = try await loggedCall(
                 "session.backgroundTasks",
-                payload: SessionWirePayload.sessionId(sessionId),
+                payload: try SessionWirePayload.sessionId(sessionId),
                 on: connection,
                 as: SessionBackgroundTasksFrame.self,
             )
@@ -13502,7 +13513,7 @@ final class AppModel {
             // on the signal channel this transport opens.
             let punch = P2PWebSocketTransport(
                 makeEngine: {
-                    MizarNetQUICEngine(identity: .device(forDeviceToken: host.deviceToken))
+                    try MizarNetQUICEngine(identity: .device(forDeviceToken: host.deviceToken))
                 },
                 makeSignaling: {
                     guard let url = PairingURI.relaySignalWebSocketURL(baseURL: relayBaseURL) else {

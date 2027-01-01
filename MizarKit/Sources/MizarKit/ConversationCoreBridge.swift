@@ -6,6 +6,8 @@ import Foundation
 /// Dates travel as JSON's default seconds-since-reference-date numbers, the
 /// same shape the on-disk conversation cache already uses.
 enum ConversationCoreBridge {
+    private static let core = CoreHandle()
+
     private static func encode<T: Encodable>(_ value: T) -> String? {
         guard let data = try? JSONEncoder().encode(value) else { return nil }
         return String(decoding: data, as: UTF8.self)
@@ -19,7 +21,7 @@ enum ConversationCoreBridge {
     static func items(from records: [SessionRecord]) -> [ConversationItem] {
         let payloads = records.map(\.payload)
         guard let input = encode(JSONValue.array(payloads)),
-              let output = try? CoreHandle().conversationItemsJson(recordsJson: input),
+              let output = try? core.conversationItemsJson(recordsJson: input),
               let items = decode([ConversationItem].self, from: output)
         else { return [] }
         return items
@@ -30,7 +32,7 @@ enum ConversationCoreBridge {
             "records": .array(result.records.map(\.payload)),
         ])
         guard let input = encode(object),
-              let output = try? CoreHandle().conversationTurnsJson(resultJson: input),
+              let output = try? core.conversationTurnsJson(resultJson: input),
               let turns = decode([ConversationTurn].self, from: output)
         else { return [] }
         return turns
@@ -42,7 +44,7 @@ enum ConversationCoreBridge {
     ) -> [ConversationItem] {
         guard let cachedJSON = encode(cached),
               let freshJSON = encode(fresh),
-              let output = try? CoreHandle().mergeConversationsJson(
+              let output = try? core.mergeConversationsJson(
                   cachedItemsJson: cachedJSON,
                   freshItemsJson: freshJSON,
               ),
@@ -58,7 +60,7 @@ enum ConversationCoreBridge {
     ) -> [ConversationTurn] {
         guard let cachedJSON = encode(cached),
               let freshJSON = encode(fresh),
-              let output = try? CoreHandle().mergeTurnsJson(
+              let output = try? core.mergeTurnsJson(
                   cachedTurnsJson: cachedJSON,
                   freshTurnsJson: freshJSON,
                   preservingKnownItems: preservingKnownItems,
@@ -74,7 +76,7 @@ enum ConversationCoreBridge {
     ) -> [ConversationItem] {
         guard let cachedJSON = encode(cached),
               let freshJSON = encode(fresh),
-              let output = try? CoreHandle().mergeUnknownEchoJson(
+              let output = try? core.mergeUnknownEchoJson(
                   cachedItemsJson: cachedJSON,
                   freshItemsJson: freshJSON,
               ),
@@ -90,7 +92,7 @@ enum ConversationCoreBridge {
 
     static func staleRunningTurn(in turns: [ConversationTurn]) -> StaleRunningTurn? {
         guard let input = encode(turns),
-              let output = try? CoreHandle().staleRunningTurnJson(turnsJson: input),
+              let output = try? core.staleRunningTurnJson(turnsJson: input),
               let result = decode(StaleResult.self, from: output),
               let turn = result.turn
         else { return nil }
@@ -99,7 +101,7 @@ enum ConversationCoreBridge {
 
     static func settlingStaleRuns(in turns: [ConversationTurn]) -> [ConversationTurn] {
         guard let input = encode(turns),
-              let output = try? CoreHandle().settlingStaleRunsJson(turnsJson: input),
+              let output = try? core.settlingStaleRunsJson(turnsJson: input),
               let settled = decode([ConversationTurn].self, from: output)
         else { return turns }
         return settled
@@ -110,7 +112,7 @@ enum ConversationCoreBridge {
         at end: Date,
     ) -> [ConversationTurn] {
         guard let input = encode(turns),
-              let output = try? CoreHandle().settlingConfirmedRunsJson(
+              let output = try? core.settlingConfirmedRunsJson(
                   turnsJson: input,
                   endReferenceSeconds: end.timeIntervalSinceReferenceDate,
               ),
@@ -121,7 +123,7 @@ enum ConversationCoreBridge {
 
     static func reclaimStrandedPrompts(in turns: [ConversationTurn]) -> [ConversationTurn] {
         guard let input = encode(turns),
-              let output = try? CoreHandle().reclaimStrandedPromptsJson(turnsJson: input),
+              let output = try? core.reclaimStrandedPromptsJson(turnsJson: input),
               let reclaimed = decode([ConversationTurn].self, from: output)
         else { return turns }
         return reclaimed
@@ -129,7 +131,7 @@ enum ConversationCoreBridge {
 
     static func collapseContinuations(in turns: [ConversationTurn]) -> [ConversationTurn] {
         guard let input = encode(turns),
-              let output = try? CoreHandle().collapseContinuationsJson(turnsJson: input),
+              let output = try? core.collapseContinuationsJson(turnsJson: input),
               let collapsed = decode([ConversationTurn].self, from: output)
         else { return turns }
         return collapsed
@@ -137,7 +139,7 @@ enum ConversationCoreBridge {
 
     static func repairingOverfoldedChains(in turns: [ConversationTurn]) -> [ConversationTurn] {
         guard let input = encode(turns),
-              let output = try? CoreHandle().repairingOverfoldedChainsJson(turnsJson: input),
+              let output = try? core.repairingOverfoldedChainsJson(turnsJson: input),
               let repaired = decode([ConversationTurn].self, from: output)
         else { return turns }
         return repaired

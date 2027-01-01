@@ -214,11 +214,11 @@ struct DirectPathPlanTests {
 @Suite("Dialing a punched route")
 struct P2PDialTests {
     @Test("hands the transport a mizar-net URL, not a WebSocket one")
-    func dialsTheTicketScheme() async {
+    func dialsTheTicketScheme() async throws {
         // A real key: the ticket format refuses anything that is not 32 bytes of
         // base64url, so a placeholder would fail at the transport rather than at
         // the thing under test.
-        let endpointId = MizarNetIdentity.generate().endpointId
+        let endpointId = try MizarNetIdentity.generate().endpointId
         let socket = StubTransport()
         let connection = MizarConnection(
             configuration: .init(
@@ -271,7 +271,7 @@ struct P2PDialTests {
 @Suite("The phone's own identity")
 struct DeviceIdentityTests {
     @Test("is stable for one pairing and distinct per purpose")
-    func derivation() {
+    func derivation() throws {
         let first = MizarNetIdentity.device(forDeviceToken: "token-1")
         let second = MizarNetIdentity.device(forDeviceToken: "token-1")
         #expect(first.endpointId == second.endpointId)
@@ -281,13 +281,14 @@ struct DeviceIdentityTests {
 
         // A digest is used, not the token itself: the seed must not be the
         // bytes of a credential that can control a host.
-        let raw = MizarNetIdentity.derived(from: Data("token-1".utf8), purpose: .device)
+        let raw = try MizarNetIdentity.derived(from: Data("token-1".utf8), purpose: .device)
         #expect(raw.endpointId != first.endpointId)
 
         // And the purpose is part of the derivation, so a phone key can never
         // collide with a host key derived from the same secret.
-        #expect(MizarNetIdentity.derived(from: Data(repeating: 7, count: 32), purpose: .host).endpointId
-            != MizarNetIdentity.derived(from: Data(repeating: 7, count: 32), purpose: .device).endpointId)
+        let host = try MizarNetIdentity.derived(from: Data(repeating: 7, count: 32), purpose: .host)
+        let device = try MizarNetIdentity.derived(from: Data(repeating: 7, count: 32), purpose: .device)
+        #expect(host.endpointId != device.endpointId)
     }
 }
 

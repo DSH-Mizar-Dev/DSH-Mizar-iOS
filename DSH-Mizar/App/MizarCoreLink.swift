@@ -241,26 +241,18 @@ actor MizarCoreLink: HostLink {
         requestId: String,
         mode: String,
     ) async throws -> PromptResult {
-        let id: String
-        do {
-            id = try core.sendPrompt(
-                sessionId: sessionId,
-                text: text,
-                requestId: requestId,
-                mode: mode,
-            )
-        } catch let error as FfiError {
-            throw map(error)
-        }
-        let json = try await waitForCall(id)
-        guard json != "null" else {
-            throw MizarError(
-                code: "EMPTY_RESULT",
-                message: "session.prompt answered without a result",
-            )
-        }
-        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
-        return try value.decoded(as: PromptResult.self)
+        try await coreCall(
+            method: "session.prompt",
+            start: {
+                try core.sendPrompt(
+                    sessionId: sessionId,
+                    text: text,
+                    requestId: requestId,
+                    mode: mode,
+                )
+            },
+            as: PromptResult.self,
+        )
     }
 
     func sendSessionAttachments(
@@ -270,131 +262,83 @@ actor MizarCoreLink: HostLink {
         mode: String,
         attachmentIds: [String],
     ) async throws -> PromptResult {
-        let id: String
-        do {
-            id = try core.sendAttachments(
-                sessionId: sessionId,
-                text: text,
-                requestId: requestId,
-                mode: mode,
-                attachmentIds: attachmentIds,
-            )
-        } catch let error as FfiError {
-            throw map(error)
-        }
-        let json = try await waitForCall(id)
-        guard json != "null" else {
-            throw MizarError(
-                code: "EMPTY_RESULT",
-                message: "session.prompt answered without a result",
-            )
-        }
-        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
-        return try value.decoded(as: PromptResult.self)
+        try await coreCall(
+            method: "session.prompt",
+            start: {
+                try core.sendAttachments(
+                    sessionId: sessionId,
+                    text: text,
+                    requestId: requestId,
+                    mode: mode,
+                    attachmentIds: attachmentIds,
+                )
+            },
+            as: PromptResult.self,
+        )
     }
 
     func cancelSession(_ sessionId: String) async throws {
-        try await sessionCall(coreCall: { try core.cancelTurn(sessionId: sessionId) }, method: "session.cancel", as: AcceptanceResult.self)
+        _ = try await coreCall(
+            method: "session.cancel",
+            start: { try core.cancelTurn(sessionId: sessionId) },
+            as: AcceptanceResult.self,
+        )
     }
 
     func archiveSession(_ sessionId: String) async throws {
-        try await sessionCall(coreCall: { try core.archiveSession(sessionId: sessionId) }, method: "session.archive", as: HostArchiveAck.self)
+        _ = try await coreCall(
+            method: "session.archive",
+            start: { try core.archiveSession(sessionId: sessionId) },
+            as: HostArchiveAck.self,
+        )
     }
 
     func answerApproval(requestId: String, outcome: String) async throws -> AcceptanceResult {
-        let id: String
-        do {
-            id = try core.answerApproval(requestId: requestId, outcome: outcome)
-        } catch let error as FfiError {
-            throw map(error)
-        }
-        let json = try await waitForCall(id)
-        guard json != "null" else {
-            throw MizarError(
-                code: "EMPTY_RESULT",
-                message: "approval.answer answered without a result",
-            )
-        }
-        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
-        return try value.decoded(as: AcceptanceResult.self)
+        try await coreCall(
+            method: "approval.answer",
+            start: { try core.answerApproval(requestId: requestId, outcome: outcome) },
+            as: AcceptanceResult.self,
+        )
     }
 
     func answerQuestion(callId: String, answersJson: String) async throws -> AcceptanceResult {
-        let id: String
-        do {
-            id = try core.answerQuestion(callId: callId, answersJson: answersJson)
-        } catch let error as FfiError {
-            throw map(error)
-        }
-        let json = try await waitForCall(id)
-        guard json != "null" else {
-            throw MizarError(
-                code: "EMPTY_RESULT",
-                message: "question.answer answered without a result",
-            )
-        }
-        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
-        return try value.decoded(as: AcceptanceResult.self)
+        try await coreCall(
+            method: "question.answer",
+            start: { try core.answerQuestion(callId: callId, answersJson: answersJson) },
+            as: AcceptanceResult.self,
+        )
     }
 
     func createSession(cwd: String) async throws -> CreateSessionResult {
-        let id: String
-        do {
-            id = try core.createSession(cwd: cwd)
-        } catch let error as FfiError {
-            throw map(error)
-        }
-        let json = try await waitForCall(id)
-        guard json != "null" else {
-            throw MizarError(code: "EMPTY_RESULT", message: "session.create answered without a result")
-        }
-        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
-        return try value.decoded(as: CreateSessionResult.self)
+        try await coreCall(
+            method: "session.create",
+            start: { try core.createSession(cwd: cwd) },
+            as: CreateSessionResult.self,
+        )
     }
 
     func forkSession(sessionId: String, atSeq: Int64) async throws -> HostForkResult {
-        let id: String
-        do {
-            id = try core.forkSession(sessionId: sessionId, atSeq: atSeq)
-        } catch let error as FfiError {
-            throw map(error)
-        }
-        let json = try await waitForCall(id)
-        guard json != "null" else {
-            throw MizarError(code: "EMPTY_RESULT", message: "session.fork answered without a result")
-        }
-        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
-        return try value.decoded(as: HostForkResult.self)
+        try await coreCall(
+            method: "session.fork",
+            start: { try core.forkSession(sessionId: sessionId, atSeq: atSeq) },
+            as: HostForkResult.self,
+        )
     }
 
     func reportPresence(foreground: Bool) async throws -> AcceptanceResult {
-        let id: String
-        do {
-            id = try core.reportPresence(foreground: foreground)
-        } catch let error as FfiError {
-            throw map(error)
-        }
-        let json = try await waitForCall(id)
-        guard json != "null" else {
-            throw MizarError(code: "EMPTY_RESULT", message: "push.presence answered without a result")
-        }
-        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
-        return try value.decoded(as: AcceptanceResult.self)
+        try await coreCall(
+            method: "push.presence",
+            start: { try core.reportPresence(foreground: foreground) },
+            as: AcceptanceResult.self,
+        )
     }
 
     func unregisterPush() async throws -> PushUnregisterResult {
-        let id: String
-        do {
-            id = try core.unregisterPush()
-        } catch let error as FfiError {
-            throw map(error)
-        }
-        let json = try await waitForCall(id)
-        guard json != "null" else {
-            throw MizarError(code: "EMPTY_RESULT", message: "push.unregister answered without a result")
-        }
-        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
-        return try value.decoded(as: PushUnregisterResult.self)
+        try await coreCall(
+            method: "push.unregister",
+            start: { try core.unregisterPush() },
+            as: PushUnregisterResult.self,
+        )
     }
 
     func setSessionModel(
@@ -404,74 +348,55 @@ actor MizarCoreLink: HostLink {
         effort: String,
         includeEffort: Bool,
     ) async throws -> SelectModelResult {
-        let id: String
-        do {
-            id = try core.setModel(
-                sessionId: sessionId,
-                provider: provider,
-                model: model,
-                effort: effort,
-                includeEffort: includeEffort,
-            )
-        } catch let error as FfiError {
-            throw map(error)
-        }
-        let json = try await waitForCall(id)
-        guard json != "null" else {
-            throw MizarError(code: "EMPTY_RESULT", message: "session.model.set answered without a result")
-        }
-        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
-        return try value.decoded(as: SelectModelResult.self)
+        try await coreCall(
+            method: "session.model.set",
+            start: {
+                try core.setModel(
+                    sessionId: sessionId,
+                    provider: provider,
+                    model: model,
+                    effort: effort,
+                    includeEffort: includeEffort,
+                )
+            },
+            as: SelectModelResult.self,
+        )
     }
 
     func setSessionPermission(sessionId: String, preset: String) async throws -> SetPermissionResult {
-        let id: String
-        do {
-            id = try core.setPermission(sessionId: sessionId, preset: preset)
-        } catch let error as FfiError {
-            throw map(error)
-        }
-        let json = try await waitForCall(id)
-        guard json != "null" else {
-            throw MizarError(code: "EMPTY_RESULT", message: "session.permission.set answered without a result")
-        }
-        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
-        return try value.decoded(as: SetPermissionResult.self)
+        try await coreCall(
+            method: "session.permission.set",
+            start: { try core.setPermission(sessionId: sessionId, preset: preset) },
+            as: SetPermissionResult.self,
+        )
     }
 
-    private func sessionCall<Result: Decodable & Sendable>(
-        coreCall: () throws -> String,
+    /// Queue one kernel call, wait for its answer, and decode it.
+    private func coreCall<Result: Decodable & Sendable>(
         method: String,
+        start: () throws -> String,
         as type: Result.Type,
-    ) async throws {
+    ) async throws -> Result {
         let id: String
         do {
-            id = try coreCall()
+            id = try start()
         } catch let error as FfiError {
             throw map(error)
         }
         let json = try await waitForCall(id)
         guard json != "null" else {
-            throw MizarError(code: "EMPTY_RESULT", message: "\(method) answered without a result")
+            throw MizarError(
+                code: "EMPTY_RESULT",
+                message: "\(method) answered without a result",
+            )
         }
         let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
-        _ = try value.decoded(as: Result.self)
+        return try value.decoded(as: Result.self)
     }
 
     private func callJSON(method: String, payload: JSONValue?) async throws -> String {
         let id = try begin(method, payload: payload)
-        try await applyPending()
-        while true {
-            switch core.takeCall(id: id) {
-            case .pending:
-                let seen = frameGeneration
-                try await waitForFrame(after: seen)
-            case .ready(let json):
-                return json
-            case .failed(let code, let message):
-                throw MizarError(code: code, message: message, retryable: false)
-            }
-        }
+        return try await waitForCall(id)
     }
 
     private func begin(_ method: String, payload: JSONValue?) throws -> String {
@@ -573,29 +498,44 @@ actor MizarCoreLink: HostLink {
     }
 
     private func waitForFrame(after seen: UInt64) async throws {
-        if stopped {
-            throw MizarError(
-                code: "CONNECTION_CLOSED",
-                message: core.closeReason().isEmpty ? "the socket is closed" : core.closeReason(),
-                retryable: true,
-            )
-        }
+        if stopped { throw closedError() }
         if frameGeneration != seen { return }
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            if stopped {
-                continuation.resume(throwing: MizarError(
-                    code: "CONNECTION_CLOSED",
-                    message: "the socket is closed",
-                    retryable: true,
-                ))
-                return
-            }
-            if frameGeneration != seen {
-                continuation.resume()
-                return
-            }
-            waiters[UUID()] = continuation
-        }
+        let waiterID = UUID()
+        try await withTaskCancellationHandler(
+            operation: {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                    if stopped {
+                        continuation.resume(throwing: closedError())
+                        return
+                    }
+                    if frameGeneration != seen {
+                        continuation.resume()
+                        return
+                    }
+                    if Task.isCancelled {
+                        continuation.resume(throwing: CancellationError())
+                        return
+                    }
+                    waiters[waiterID] = continuation
+                }
+            },
+            onCancel: {
+                Task { await self.cancelWaiter(waiterID) }
+            },
+        )
+    }
+
+    private func cancelWaiter(_ id: UUID) {
+        guard let waiter = waiters.removeValue(forKey: id) else { return }
+        waiter.resume(throwing: CancellationError())
+    }
+
+    private func closedError() -> MizarError {
+        MizarError(
+            code: "CONNECTION_CLOSED",
+            message: core.closeReason().isEmpty ? "the socket is closed" : core.closeReason(),
+            retryable: true,
+        )
     }
 
     private func resumeWaiters() {

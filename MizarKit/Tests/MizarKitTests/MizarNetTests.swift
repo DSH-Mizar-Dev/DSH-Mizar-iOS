@@ -32,23 +32,23 @@ struct MizarNetTests {
     // MARK: - Identity
 
     @Test("a derived identity is stable, and the purpose separates keys")
-    func derivedIdentityIsStable() {
+    func derivedIdentityIsStable() throws {
         let secret = Data(repeating: 7, count: 32)
-        let first = MizarNetIdentity.derived(from: secret, purpose: .device)
-        let second = MizarNetIdentity.derived(from: secret, purpose: .device)
+        let first = try MizarNetIdentity.derived(from: secret, purpose: .device)
+        let second = try MizarNetIdentity.derived(from: secret, purpose: .device)
         #expect(first == second)
         #expect(first.endpointId.count == 43)
         #expect(MizarNetCodec.base64URLDecode(first.endpointId)?.count == 32)
 
         // The host key and a device key share the secret but not the key:
         // one secret, two identities, which is what the pairing needs.
-        let host = MizarNetIdentity.derived(from: secret, purpose: .host)
+        let host = try MizarNetIdentity.derived(from: secret, purpose: .host)
         #expect(host != first)
     }
 
     @Test("the short id is eight Crockford characters")
-    func shortIdIsCrockford() {
-        let identity = MizarNetIdentity.generate()
+    func shortIdIsCrockford() throws {
+        let identity = try MizarNetIdentity.generate()
         #expect(identity.shortId.count == 8)
         let alphabet = Set("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
         #expect(Set(identity.shortId).isSubset(of: alphabet))
@@ -56,13 +56,13 @@ struct MizarNetTests {
 
     @Test("a signature verifies for the right message and key only")
     func signatureRoundTrip() throws {
-        let identity = MizarNetIdentity.generate()
+        let identity = try MizarNetIdentity.generate()
         let message = Data("mizar-net".utf8)
         let signature = try identity.sign(message)
         #expect(MizarNetIdentity.verify(signature: signature, message: message, endpointId: identity.endpointId))
         #expect(!MizarNetIdentity.verify(signature: signature, message: Data("mizar-net!".utf8), endpointId: identity.endpointId))
 
-        let other = MizarNetIdentity.generate()
+        let other = try MizarNetIdentity.generate()
         #expect(!MizarNetIdentity.verify(signature: signature, message: message, endpointId: other.endpointId))
     }
 
@@ -70,7 +70,7 @@ struct MizarNetTests {
 
     @Test("a ticket survives the wire form")
     func ticketRoundTrip() throws {
-        let identity = MizarNetIdentity.generate()
+        let identity = try MizarNetIdentity.generate()
         let ticket = MizarNetTicket(
             endpointId: identity.endpointId,
             relays: ["https://relay.example.com"],
@@ -102,7 +102,7 @@ struct MizarNetTests {
 
     @Test("the dial URL carries the ticket, and rejects foreign URLs")
     func dialURL() throws {
-        let identity = MizarNetIdentity.generate()
+        let identity = try MizarNetIdentity.generate()
         let ticket = MizarNetTicket(endpointId: identity.endpointId, direct: ["10.0.0.2:19390"])
         let url = try MizarNetDialURL.make(ticket: ticket)
         #expect(url.scheme == "mizar-net")
@@ -159,7 +159,7 @@ struct MizarNetTests {
 
     @Test("a signal survives the JSON form")
     func signalRoundTrip() throws {
-        let identity = MizarNetIdentity.generate()
+        let identity = try MizarNetIdentity.generate()
         let hello = MizarNetSignal.hello(MizarNetHello(endpointId: identity.endpointId, candidates: [candidate]))
         #expect(try MizarNetSignalingJSON.decode(MizarNetSignalingJSON.encode(hello)) == hello)
 
@@ -204,7 +204,7 @@ struct MizarNetTests {
         let signaling = WebSocketSignalingTransport(socket: stub)
         try await signaling.open(url: URL(string: "wss://relay.example.com/r/ROOM/signal")!)
 
-        let identity = MizarNetIdentity.generate()
+        let identity = try MizarNetIdentity.generate()
         let hello = MizarNetSignal.hello(MizarNetHello(endpointId: identity.endpointId, candidates: [candidate]))
         try await signaling.send(hello)
 
@@ -300,8 +300,8 @@ struct MizarNetTests {
 
     @Test("a dial that never lands times out at the budget")
     func dialRespectsTheBudget() async throws {
-        let desktop = MizarNetLoopbackEngine(identity: MizarNetIdentity.generate())
-        let phone = MizarNetLoopbackEngine(identity: MizarNetIdentity.generate())
+        let desktop = MizarNetLoopbackEngine(identity: try MizarNetIdentity.generate())
+        let phone = MizarNetLoopbackEngine(identity: try MizarNetIdentity.generate())
         await phone.scriptHang()
 
         let policy = MizarNetPathPolicy(
@@ -367,8 +367,8 @@ struct MizarNetTests {
 
     @Test("signaling does not get in the way of a dial")
     func dialWithSignaling() async throws {
-        let desktop = MizarNetLoopbackEngine(identity: MizarNetIdentity.generate())
-        let phone = MizarNetLoopbackEngine(identity: MizarNetIdentity.generate())
+        let desktop = MizarNetLoopbackEngine(identity: try MizarNetIdentity.generate())
+        let phone = MizarNetLoopbackEngine(identity: try MizarNetIdentity.generate())
         try await desktop.start()
         let desktopId = desktop.identity.endpointId
 
@@ -425,8 +425,8 @@ struct MizarNetTests {
 
     @Test("the transport carries Mizar frames over a direct stream")
     func transportCarriesFrames() async throws {
-        let desktop = MizarNetLoopbackEngine(identity: MizarNetIdentity.generate())
-        let phoneEngine = MizarNetLoopbackEngine(identity: MizarNetIdentity.generate())
+        let desktop = MizarNetLoopbackEngine(identity: try MizarNetIdentity.generate())
+        let phoneEngine = MizarNetLoopbackEngine(identity: try MizarNetIdentity.generate())
         try await desktop.start()
         let desktopId = desktop.identity.endpointId
 
@@ -456,7 +456,7 @@ struct MizarNetTests {
     @Test("a bad dial URL is a malformed ticket, not a network error")
     func transportRejectsForeignURL() async throws {
         let transport = P2PWebSocketTransport(
-            makeEngine: { MizarNetLoopbackEngine(identity: MizarNetIdentity.generate()) },
+            makeEngine: { try MizarNetLoopbackEngine(identity: MizarNetIdentity.generate()) },
         )
         do {
             try await transport.connect(url: URL(string: "https://relay.example.com")!, headers: [:])
@@ -483,8 +483,8 @@ struct MizarNetTests {
     private func connectedPair(
         policy: MizarNetPathPolicy = .standard,
     ) async throws -> Pair {
-        let desktop = MizarNetLoopbackEngine(identity: MizarNetIdentity.generate())
-        let phone = MizarNetLoopbackEngine(identity: MizarNetIdentity.generate())
+        let desktop = MizarNetLoopbackEngine(identity: try MizarNetIdentity.generate())
+        let phone = MizarNetLoopbackEngine(identity: try MizarNetIdentity.generate())
         try await desktop.start()
         let desktopId = desktop.identity.endpointId
 

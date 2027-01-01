@@ -1,38 +1,47 @@
 //
-//  MizarNetCrypto.swift
-//  MizarKit
+//  MizarNetTestCrypto.swift
+//  MizarKitTests
 //
-//  The handshake arithmetic and per-packet seal run in Mizar-Core.
+//  Test-only helpers around the kernel crypto FFI.
 //
-//  Swift keeps only the platform seams: `SecRandomCopyBytes` produces a
-//  fresh 32-byte X25519 secret, and every derivation, agreement and AEAD
-//  uses the kernel implementation shared with the desktop and Android.
+//  These are deliberately testing helpers, not production code: every
+//  derivation, agreement and AEAD operation runs in Mizar-Core. Errors are
+//  thrown instead of collapsed to empty data so a failing FFI call can never
+//  look like a successful empty result.
 //
 
 import Foundation
 import Security
 @testable import MizarKit
 
-enum MizarNetCrypto {
+enum MizarNetTestCryptoError: Error, Sendable {
+    case randomnessFailed(OSStatus)
+    case randomSecretMissing
+}
+
+enum MizarNetTestCrypto {
     private static let core = CoreHandle()
 
     /// A fresh random X25519 secret.
-    static func randomSecret() -> Data {
+    static func randomSecret() throws -> Data {
         var secret = Data(count: 32)
-        _ = secret.withUnsafeMutableBytes { buffer in
+        let status = secret.withUnsafeMutableBytes { buffer in
             SecRandomCopyBytes(kSecRandomDefault, 32, buffer.baseAddress!)
+        }
+        guard status == errSecSuccess else {
+            throw MizarNetTestCryptoError.randomnessFailed(status)
         }
         return secret
     }
 
     /// The X25519 public key for a secret.
-    static func publicKey(from secret: Data) -> Data {
-        (try? core.mizarNetX25519Public(secret: secret)) ?? Data()
+    static func publicKey(from secret: Data) throws -> Data {
+        try core.mizarNetX25519Public(secret: secret)
     }
 
     /// The X25519 shared secret for a local secret and a remote public key.
-    static func sharedSecret(secret: Data, remotePublicKey: Data) -> Data? {
-        try? core.mizarNetX25519Shared(secret: secret, publicKey: remotePublicKey)
+    static func sharedSecret(secret: Data, remotePublicKey: Data) throws -> Data? {
+        try core.mizarNetX25519Shared(secret: secret, publicKey: remotePublicKey)
     }
 
     /// The salt that binds a session to its two peers.
@@ -48,14 +57,12 @@ enum MizarNetCrypto {
         sharedSecret: Data,
         salt: Data,
         localIsDialer: Bool,
-    ) -> (seal: Data, open: Data) {
-        guard let keys = try? core.mizarNetSessionKeys(
+    ) throws -> (seal: Data, open: Data) {
+        let keys = try core.mizarNetSessionKeys(
             sharedSecret: sharedSecret,
             salt: salt,
             localIsDialer: localIsDialer,
-        ) else {
-            return (Data(), Data())
-        }
+        )
         return (keys.seal, keys.open)
     }
 
@@ -80,7 +87,7 @@ enum MizarNetCrypto {
         key: Data,
         packetNumber: UInt32,
         authenticatedData: Data,
-    ) throws -> Data? {
+    ) -> Data? {
         core.mizarNetOpenData(
             key: key,
             packetNumber: packetNumber,
