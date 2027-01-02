@@ -31,6 +31,28 @@
 
 import Foundation
 
+extension MizarError {
+    init(info: MizarErrorInfo) {
+        self.init(code: info.code, message: info.message, retryable: info.retryable)
+    }
+}
+
+extension PairingRoute {
+    var info: PairingRouteInfo {
+        switch self {
+        case .direct(let authority): return .direct(authority: authority)
+        case .relay(let baseURL): return .relay(baseUrl: baseURL)
+        }
+    }
+
+    init(info: PairingRouteInfo) {
+        switch info {
+        case .direct(let authority): self = .direct(authority: authority)
+        case .relay(let baseUrl): self = .relay(baseURL: baseUrl)
+        }
+    }
+}
+
 /// One way a pairing attempt can reach the computer.
 public enum PairingRoute: Sendable, Equatable {
     /// Straight to `host:port` -- the same Wi-Fi, or a tailnet.
@@ -47,16 +69,17 @@ public enum PairingRoute: Sendable, Equatable {
     /// it -- an attempt that waits longer than the connection already does
     /// turns the fallback into a stall.
     public var timeout: TimeInterval {
-        switch self {
-        case .direct: Self.directTimeout
-        case .relay: Self.relayTimeout
-        }
+        TimeInterval(CoreHandle().pairingRouteTimeoutSeconds(route: info))
     }
 
     /// The direct attempt's leash, in seconds.
-    public static let directTimeout: TimeInterval = 6
+    public static let directTimeout: TimeInterval = TimeInterval(
+        CoreHandle().pairingRouteTimeoutSeconds(route: .direct(authority: "")),
+    )
     /// The relay attempt's leash, in seconds.
-    public static let relayTimeout: TimeInterval = 20
+    public static let relayTimeout: TimeInterval = TimeInterval(
+        CoreHandle().pairingRouteTimeoutSeconds(route: .relay(baseUrl: "")),
+    )
 
     /// `host:port`, for a direct route.
     public var authority: String? {
@@ -72,15 +95,18 @@ public enum PairingRoute: Sendable, Equatable {
 
     /// Whether this route goes through the relay.
     public var isRelay: Bool {
-        if case .relay = self { return true }
-        return false
+        CoreHandle().pairingRouteIsRelay(route: info)
     }
 
     /// The address to name when this route is logged or explained.
-    public var address: String { authority ?? baseURL ?? "" }
+    public var address: String {
+        CoreHandle().pairingRouteAddress(route: info)
+    }
 
     /// How the route reads in a log line, e.g. `direct 10.0.0.5:19390`.
-    public var description: String { "\(isRelay ? "relay" : "direct") \(address)" }
+    public var description: String {
+        CoreHandle().pairingRouteDescription(route: info)
+    }
 
     /// The route as a stored pairing records it.
     ///
@@ -103,18 +129,9 @@ public enum PairingRoute: Sendable, Equatable {
     ///   at all. A scanned address is untrusted input, and this is where it
     ///   stops being a route and becomes a failure with something to say.
     public func url(path: String) throws -> URL {
-        let url: URL?
-        switch self {
-        case .direct(let authority):
-            url = PairingURI.httpURL(authority: authority, path: path)
-        case .relay(let baseURL):
-            url = PairingURI.relayHTTPURL(baseURL: baseURL, path: path)
-        }
-        guard let url else {
-            throw MizarError(
-                code: "BAD_AUTHORITY",
-                message: "\"\(address)\" is not an address this app can dial",
-            )
+        guard let text = CoreHandle().pairingRouteUrl(route: info, path: path),
+              let url = URL(string: text) else {
+            throw MizarError(info: CoreHandle().pairingRouteBadAuthorityError(route: info))
         }
         return url
     }
@@ -133,17 +150,9 @@ public enum PairingRoutes {
     /// - Returns: the routes to try, or an empty array when the target names no
     ///   address this client can dial.
     public static func plan(for target: PairingTarget) -> [PairingRoute] {
-        var routes: [PairingRoute] = []
-        // The direct address is not validated here: an unusable one is a route
-        // that can never be dialled, and ``PairingClient`` falls through it to
-        // the relay for the same reason it falls through a transport failure --
-        // nothing was sent, so no host has answered yet.
-        if let authority = target.authority, !authority.isEmpty {
-            routes.append(.direct(authority: authority))
-        }
-        if let baseURL = target.baseURL, !baseURL.isEmpty, PairingURI.isUsableBaseURL(baseURL) {
-            routes.append(.relay(baseURL: baseURL))
-        }
-        return routes
+        CoreHandle().pairingRoutes(
+            authority: target.authority,
+            baseUrl: target.baseURL,
+        ).map(PairingRoute.init(info:))
     }
 }

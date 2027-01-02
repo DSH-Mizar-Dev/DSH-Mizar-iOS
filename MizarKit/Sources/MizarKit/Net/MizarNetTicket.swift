@@ -50,9 +50,12 @@ public struct MizarNetTicket: Sendable, Equatable, Codable {
 
     /// The base64url wire form.
     public func encode() throws -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        return MizarNetCodec.base64URLEncode(try encoder.encode(self))
+        CoreHandle().mizarNetTicketEncode(
+            v: Int64(v),
+            endpointId: endpointId,
+            relays: relays,
+            direct: direct,
+        )
     }
 
     /// Parse the base64url wire form.
@@ -64,21 +67,19 @@ public struct MizarNetTicket: Sendable, Equatable, Codable {
     /// - Parameter encoded: the base64url string.
     /// - Returns: the ticket.
     public static func decode(_ encoded: String) throws -> MizarNetTicket {
-        guard let data = MizarNetCodec.base64URLDecode(encoded) else {
-            throw MizarNetError.ticketInvalid(reason: "not base64url")
-        }
-        let ticket: MizarNetTicket
+        let info: MizarNetTicketInfo
         do {
-            ticket = try JSONDecoder().decode(MizarNetTicket.self, from: data)
+            info = try CoreHandle().mizarNetTicketDecode(encoded: encoded)
         } catch {
-            throw MizarNetError.ticketInvalid(reason: "malformed JSON")
+            throw MizarNetError.ticketInvalid(reason: "malformed ticket")
         }
-        guard ticket.v == Self.version else {
-            throw MizarNetError.ticketInvalid(reason: "unsupported version \(ticket.v)")
-        }
-        guard MizarNetCodec.base64URLDecode(ticket.endpointId)?.count == 32 else {
-            throw MizarNetError.ticketInvalid(reason: "endpointId is not a 32-byte key")
-        }
+        var ticket = MizarNetTicket(
+            endpointId: info.endpointId,
+            relays: info.relays,
+            direct: info.direct,
+        )
+        ticket.v = Int(info.v)
         return ticket
     }
+
 }

@@ -370,36 +370,20 @@ struct FileSessionOutboxStorage: SessionOutboxStorage {
     }
 }
 
-private struct SessionOutboxJournal: Codable, Equatable {
-    var schemaVersion: Int
-    var drafts: [SessionDraft]
-    var intents: [SessionSettingIntent]
-    var operations: [SessionQueuedOperation]
-
-    init(
-        schemaVersion: Int = 1,
-        drafts: [SessionDraft] = [],
-        intents: [SessionSettingIntent] = [],
-        operations: [SessionQueuedOperation] = [],
-    ) {
-        self.schemaVersion = schemaVersion
-        self.drafts = drafts
-        self.intents = intents
-        self.operations = operations
-    }
-}
 
 /// The single writer for session operations in one journal.
 ///
-/// Call ``restore()`` once at launch. Mutations fail until a valid journal has
-/// been restored, so a corrupt file cannot be replaced by an empty queue.
+/// `restore()` loads the journal once at launch. The journal's validation and
+/// every transition run in Mizar-Core; this actor owns only the file write and
+/// the typed Codable boundary the rest of MizarKit already speaks.
 public actor SessionOperationOutbox {
     /// The explicit acknowledgement threshold from the product design.
     public static let staleUnsubmittedInterval: TimeInterval = 24 * 60 * 60
 
     private let storage: any SessionOutboxStorage
     private let clock: @Sendable () -> Date
-    private var journal = SessionOutboxJournal()
+    private var journalValue: JSONValue = .null
+    private var journalJSON = ""
     private var restored = false
 
     /// Create a file-backed journal.
@@ -437,26 +421,21 @@ public actor SessionOperationOutbox {
     /// with an imaginary empty queue.
     public func restore() throws {
         guard !restored else { return }
-        guard let data = try storage.load() else {
-            journal = SessionOutboxJournal()
-            restored = true
-            return
-        }
-
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let decoded: SessionOutboxJournal
-        do {
-            decoded = try decoder.decode(SessionOutboxJournal.self, from: data)
-        } catch {
+        let data = try storage.load()
+        let stored = data.map { String(decoding: $0, as: UTF8.self) }
+        let text = CoreHandle().outboxRestoreJson(stored: stored)
+        guard let envelope = decodeEnvelope(text) else {
             throw SessionOperationOutboxError.corruptJournal
         }
-
-        guard decoded.schemaVersion == 1,
-              Self.isValid(decoded) else {
+        if envelope.error != nil {
+            throw mapError(envelope.error ?? "corruptJournal", id: envelope.errorId)
+        }
+        guard let journal = envelope.journal, journal != .null,
+              let normalized = encodeJSON(journal) else {
             throw SessionOperationOutboxError.corruptJournal
         }
-        journal = decoded
+        journalValue = journal
+        journalJSON = normalized
         restored = true
     }
 
@@ -464,36 +443,38 @@ public actor SessionOperationOutbox {
     public func latestIntent(
         for scope: RemoteSessionScope,
     ) throws -> SessionSettingIntent? {
-        try requireRestored()
-        return journal.intents
-            .filter { $0.scope == scope }
-            .max { $0.generation < $1.generation }
+        try decodeResult(
+            try perform(LatestIntentCommand(scope: scope), now: clock()),
+            as: SessionSettingIntent?.self,
+        )
     }
 
     /// The editable draft for a scope.
     public func draft(
         for scope: RemoteSessionScope,
     ) throws -> SessionDraft? {
-        try requireRestored()
-        return journal.drafts
-            .filter { $0.scope == scope }
-            .max { $0.updatedAt < $1.updatedAt }
+        try decodeResult(
+            try perform(DraftCommand(scope: scope), now: clock()),
+            as: SessionDraft?.self,
+        )
     }
 
     /// Every draft in the journal, oldest first.
     public func drafts() throws -> [SessionDraft] {
-        try requireRestored()
-        return journal.drafts.sorted { $0.createdAt < $1.createdAt }
+        try decodeResult(
+            try perform(DraftsCommand(), now: clock()),
+            as: [SessionDraft].self,
+        )
     }
 
     /// Every operation for a scope, oldest first.
     public func operations(
         for scope: RemoteSessionScope,
     ) throws -> [SessionQueuedOperation] {
-        try requireRestored()
-        return journal.operations
-            .filter { $0.scope == scope }
-            .sorted(by: Self.operationPrecedes)
+        try decodeResult(
+            try perform(OperationsCommand(scope: scope), now: clock()),
+            as: [SessionQueuedOperation].self,
+        )
     }
 
     /// Create a new-session compose slot and its pending operation chain.
@@ -507,148 +488,42 @@ public actor SessionOperationOutbox {
         expectedRevision: String? = nil,
         workspacePath: String? = nil,
     ) throws -> SessionDraft {
-        try requireRestored()
-        let now = clock()
-        let draftID = SessionDraftID.make()
-        let draftScope = RemoteSessionScope(
-            agent: agent,
-            sessionId: "draft-\(draftID.rawValue)",
-        )
-        let createID = SessionOperationID.make()
-        let settingsID = SessionOperationID.make()
-
-        let draft = SessionDraft(
-            id: draftID,
-            scope: draftScope,
-            text: text,
-            workspacePath: workspacePath,
-            createOperationID: createID,
-            createdAt: now,
-            updatedAt: now,
-        )
-        let create = SessionQueuedOperation(
-            id: createID,
-            scope: draftScope,
-            kind: .createSession,
-            dependsOn: [],
-            createdAt: now,
-            updatedAt: now,
-            submissionCount: 0,
-            state: .ready,
-        )
-        let intent = SessionSettingIntent(
-            scope: draftScope,
-            generation: 1,
-            configuration: configuration,
-            permissionChange: .unchanged,
-            settingOperationID: settingsID,
-            boundMessageIDs: [],
-            createdAt: now,
-            updatedAt: now,
-        )
-        let settings = SessionQueuedOperation(
-            id: settingsID,
-            scope: draftScope,
-            kind: .updateSettings(
-                configuration: configuration,
-                expectedRevision: expectedRevision,
+        try decodeResult(
+            try perform(
+                BeginDraftCommand(
+                    agent: agent,
+                    text: text,
+                    configuration: configuration,
+                    expectedRevision: expectedRevision,
+                    workspacePath: workspacePath,
+                    draftId: SessionDraftID.make().rawValue,
+                    createOperationId: SessionOperationID.make().rawValue,
+                    settingsOperationId: SessionOperationID.make().rawValue,
+                ),
+                now: clock(),
             ),
-            dependsOn: [createID],
-            createdAt: now,
-            updatedAt: now,
-            submissionCount: 0,
-            state: .ready,
+            as: SessionDraft.self,
         )
-
-        try mutate { next in
-            next.drafts.append(draft)
-            next.operations.append(create)
-            next.intents.append(intent)
-            next.operations.append(settings)
-        }
-        return draft
     }
 
     /// Atomically replace a draft-only scope with the host-assigned scope.
-    ///
-    /// Every draft, intent and operation is rewritten in one journal commit.
-    /// The operation ids and draft id do not change.
     public func bindDraft(
         _ draftID: SessionDraftID,
         to targetScope: RemoteSessionScope,
     ) throws -> SessionDraft {
-        try requireRestored()
-        guard targetScope.sessionId.isEmpty == false else {
-            throw SessionOperationOutboxError.scopeMismatch
-        }
-        guard let draftIndex = journal.drafts.firstIndex(where: { $0.id == draftID }) else {
-            throw SessionOperationOutboxError.draftNotFound
-        }
-        let draft = journal.drafts[draftIndex]
-        if draft.scope == targetScope {
-            return draft
-        }
-        guard draft.scope.agent == targetScope.agent else {
-            throw SessionOperationOutboxError.agentMismatch
-        }
-
-        let occupied = journal.drafts.contains { $0.scope == targetScope }
-            || journal.intents.contains { $0.scope == targetScope }
-            || journal.operations.contains { $0.scope == targetScope }
-        guard !occupied else {
-            throw SessionOperationOutboxError.targetScopeOccupied
-        }
-
-        let oldScope = draft.scope
-        let now = clock()
-        return try mutate { next in
-            for index in next.drafts.indices where next.drafts[index].scope == oldScope {
-                let old = next.drafts[index]
-                next.drafts[index] = SessionDraft(
-                    id: old.id,
-                    scope: targetScope,
-                    text: old.text,
-                    workspacePath: old.workspacePath,
-                    createOperationID: old.createOperationID,
-                    createdAt: old.createdAt,
-                    updatedAt: now,
-                )
-            }
-            for index in next.intents.indices where next.intents[index].scope == oldScope {
-                let old = next.intents[index]
-                next.intents[index] = SessionSettingIntent(
-                    scope: targetScope,
-                    generation: old.generation,
-                    configuration: old.configuration,
-                    permissionChange: old.permissionChange,
-                    settingOperationID: old.settingOperationID,
-                    boundMessageIDs: old.boundMessageIDs,
-                    createdAt: old.createdAt,
-                    updatedAt: now,
-                )
-            }
-            for index in next.operations.indices where next.operations[index].scope == oldScope {
-                let old = next.operations[index]
-                next.operations[index] = SessionQueuedOperation(
-                    id: old.id,
-                    scope: targetScope,
-                    kind: old.kind,
-                    dependsOn: old.dependsOn,
-                    createdAt: old.createdAt,
-                    updatedAt: now,
-                    submissionCount: old.submissionCount,
-                    state: old.state,
-                )
-            }
-            return next.drafts.first { $0.id == draftID }!
-        }
+        try decodeResult(
+            try perform(
+                BindDraftCommand(
+                    draftId: draftID.rawValue,
+                    targetScope: targetScope,
+                ),
+                now: clock(),
+            ),
+            as: SessionDraft.self,
+        )
     }
 
     /// Record a locally visible model, thinking and permission choice.
-    ///
-    /// Before any message binds the intent, a later unsent choice replaces the
-    /// same settings operation. After a message binds it, the next choice starts
-    /// a new generation and operation.
     @discardableResult
     public func recordSelection(
         scope: RemoteSessionScope,
@@ -656,83 +531,22 @@ public actor SessionOperationOutbox {
         permissionChange: SessionPermissionChange = .unchanged,
         expectedRevision: String? = nil,
     ) throws -> SessionSettingIntent {
-        try requireRestored()
-        try requireValidScope(scope)
-
-        let now = clock()
-        let previous = try latestIntent(in: journal, for: scope)
-        var reuseOperation: SessionQueuedOperation?
-        if let previous,
-           previous.boundMessageIDs.isEmpty,
-           let index = journal.operations.firstIndex(where: {
-               $0.id == previous.settingOperationID
-           }),
-           journal.operations[index].state.isUnsubmitted {
-            reuseOperation = journal.operations[index]
-        }
-
-        let generation = (previous?.generation ?? 0) + 1
-        let operationID = reuseOperation?.id ?? SessionOperationID.make()
-        let dependencies = draftDependencies(
-            in: journal.operations,
-            scope: scope,
-            excluding: operationID,
-        )
-        let state: SessionOperationState
-        switch permissionChange {
-        case .pendingVerification:
-            state = .paused(.permissionVerificationRequired)
-        case .unchanged, .knownUpgrade, .knownDowngrade:
-            state = .ready
-        }
-
-        return try mutate { next in
-            let operation = SessionQueuedOperation(
-                id: operationID,
-                scope: scope,
-                kind: .updateSettings(
-                    configuration: configuration,
-                    expectedRevision: expectedRevision,
-                ),
-                dependsOn: dependencies,
-                createdAt: reuseOperation?.createdAt ?? now,
-                updatedAt: now,
-                submissionCount: reuseOperation?.submissionCount ?? 0,
-                state: state,
-            )
-            Self.upsert(operation, in: &next.operations)
-
-            if permissionChange == .knownDowngrade {
-                Self.pauseOlderMessagesForDowngrade(
-                    in: &next.operations,
+        try decodeResult(
+            try perform(
+                RecordSelectionCommand(
                     scope: scope,
                     configuration: configuration,
-                    now: now,
-                )
-            }
-
-            let intent = SessionSettingIntent(
-                scope: scope,
-                generation: generation,
-                configuration: configuration,
-                permissionChange: permissionChange,
-                settingOperationID: operationID,
-                boundMessageIDs: reuseOperation == nil
-                    ? []
-                    : (previous?.boundMessageIDs ?? []),
-                createdAt: previous?.createdAt ?? now,
-                updatedAt: now,
-            )
-            next.intents.append(intent)
-            return intent
-        }
+                    permissionChange: permissionChange,
+                    expectedRevision: expectedRevision,
+                    operationId: SessionOperationID.make().rawValue,
+                ),
+                now: clock(),
+            ),
+            as: SessionSettingIntent.self,
+        )
     }
 
     /// Persist a message and bind it to the current settings generation.
-    ///
-    /// The model and thinking pair, permission, expected revision and expected
-    /// host configuration are frozen together. The returned operation has not
-    /// been submitted.
     public func queueMessage(
         scope: RemoteSessionScope,
         text: String,
@@ -741,291 +555,41 @@ public actor SessionOperationOutbox {
         attachments: [SessionQueuedAttachment] = [],
         mode: PromptMode = .queue,
     ) throws -> SessionQueuedMessage {
-        try requireRestored()
-        try requireValidScope(scope)
-        guard text.isEmpty == false || attachments.isEmpty == false else {
-            throw SessionOperationOutboxError.emptyMessage
-        }
-        guard expectedRevision.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
-            throw SessionOperationOutboxError.revisionMissing
-        }
-        let intent = try latestIntent(in: journal, for: scope)
-        let snapshot = intent?.configuration ?? expectedTurnConfig
-        var settingDependency: SessionOperationID?
-        if let intent {
-            guard journal.operations.contains(where: {
-                $0.id == intent.settingOperationID
-            }) else {
-                throw SessionOperationOutboxError.operationNotFound
-            }
-            settingDependency = intent.settingOperationID
-        }
-
-        let operationID = SessionOperationID.make()
-        let now = clock()
-        var dependencies = settingDependency.map { [$0] } ?? []
-        dependencies.append(contentsOf: draftDependencies(
-            in: journal.operations,
-            scope: scope,
-            excluding: operationID,
-        ))
-        dependencies = Self.unique(dependencies)
-
-        for dependencyID in dependencies {
-            guard let dependency = journal.operations.first(where: {
-                $0.id == dependencyID
-            }) else {
-                throw SessionOperationOutboxError.operationNotFound
-            }
-            if case .canceled = dependency.state {
-                throw SessionOperationOutboxError.dependencyFailed(dependencyID)
-            }
-            if case .rejected = dependency.state {
-                throw SessionOperationOutboxError.dependencyFailed(dependencyID)
-            }
-            if case .conflict = dependency.state {
-                throw SessionOperationOutboxError.dependencyFailed(dependencyID)
-            }
-        }
-
-        let existingDraft = journal.drafts
-            .filter { $0.scope == scope }
-            .max { $0.updatedAt < $1.updatedAt }
-        let draftID = existingDraft?.id ?? SessionDraftID.make()
-        let draft = SessionDraft(
-            id: draftID,
-            scope: scope,
-            text: text,
-            workspacePath: existingDraft?.workspacePath,
-            createOperationID: existingDraft?.createOperationID
-                ?? journal.operations.first(where: {
-                    $0.scope == scope && Self.isCreate($0.kind)
-                })?.id,
-            createdAt: existingDraft?.createdAt ?? now,
-            updatedAt: now,
-        )
-        let operation = SessionQueuedOperation(
-            id: operationID,
-            scope: scope,
-            kind: .sendMessage(
-                text: text,
-                snapshot: snapshot,
-                expectedRevision: expectedRevision,
-                expectedTurnConfig: expectedTurnConfig,
-                attachments: attachments,
-                mode: mode,
+        try decodeResult(
+            try perform(
+                QueueMessageCommand(
+                    scope: scope,
+                    text: text,
+                    expectedRevision: expectedRevision,
+                    expectedTurnConfig: expectedTurnConfig,
+                    attachments: attachments,
+                    mode: mode,
+                    operationId: SessionOperationID.make().rawValue,
+                    draftId: SessionDraftID.make().rawValue,
+                ),
+                now: clock(),
             ),
-            dependsOn: dependencies,
-            createdAt: now,
-            updatedAt: now,
-            submissionCount: 0,
-            state: .ready,
+            as: SessionQueuedMessage.self,
         )
-
-        return try mutate { next in
-            Self.upsert(draft, in: &next.drafts)
-            next.operations.append(operation)
-            if let intent {
-                guard let intentIndex = next.intents.lastIndex(where: {
-                    $0.scope == scope && $0.generation == intent.generation
-                }) else {
-                    throw SessionOperationOutboxError.intentNotFound
-                }
-                let old = next.intents[intentIndex]
-                next.intents[intentIndex] = SessionSettingIntent(
-                    scope: old.scope,
-                    generation: old.generation,
-                    configuration: old.configuration,
-                    permissionChange: old.permissionChange,
-                    settingOperationID: old.settingOperationID,
-                    boundMessageIDs: old.boundMessageIDs + [operationID],
-                    createdAt: old.createdAt,
-                    updatedAt: now,
-                )
-            }
-            return SessionQueuedMessage(
-                operationID: operationID,
-                draftID: draftID,
-                scope: scope,
-                snapshot: snapshot,
-                dependsOn: dependencies,
-                attachments: attachments,
-                mode: mode,
-            )
-        }
     }
 
     /// Persist `submitting` and return the operation a transport may send.
-    ///
-    /// A caller must not transmit if this method throws. Dependencies that have
-    /// not completed, stale unsubmitted work and operations whose response is
-    /// unknown all remain local.
     public func prepareSubmission(
         scope: RemoteSessionScope,
         operationID: SessionOperationID,
         now suppliedNow: Date? = nil,
     ) throws -> SessionQueuedOperation {
-        try requireRestored()
-        try requireValidScope(scope)
-        let now = suppliedNow ?? clock()
-        guard let index = try operationIndex(in: journal, id: operationID, scope: scope) else {
-            throw SessionOperationOutboxError.operationNotFound
-        }
-        let operation = journal.operations[index]
-        if scope.sessionId.hasPrefix("draft-"),
-           Self.isCreate(operation.kind) == false {
-            throw SessionOperationOutboxError.operationNotReady
-        }
-
-        switch operation.state {
-        case .submitting, .awaitingQuery, .accepted, .executing:
-            throw SessionOperationOutboxError.responsePending
-        case .completed, .canceled:
-            throw SessionOperationOutboxError.terminalOperation
-        case .rejected, .conflict, .paused:
-            throw SessionOperationOutboxError.operationNotReady
-        case .awaitingConfirmation:
-            throw SessionOperationOutboxError.confirmationRequired
-        case .localIntent, .ready:
-            break
-        }
-
-        if Self.isMessage(operation.kind),
-           operation.confirmedAt == nil,
-           now.timeIntervalSince(operation.createdAt) >= Self.staleUnsubmittedInterval {
-            try mutate { next in
-                guard let current = next.operations.firstIndex(where: {
-                    $0.id == operationID
-                }) else {
-                    throw SessionOperationOutboxError.operationNotFound
-                }
-                let old = next.operations[current]
-                next.operations[current] = SessionQueuedOperation(
-                    id: old.id,
-                    scope: old.scope,
-                    kind: old.kind,
-                    dependsOn: old.dependsOn,
-                    createdAt: old.createdAt,
-                    updatedAt: now,
-                    submissionCount: old.submissionCount,
-                    state: .awaitingConfirmation(.unsubmittedLongerThan24Hours),
-                )
-            }
-            throw SessionOperationOutboxError.confirmationRequired
-        }
-
-        var resolvedKind = operation.kind
-        if case .sendMessage(
-            let text,
-            let snapshot,
-            let queuedRevision,
-            _,
-            let attachments,
-            let mode,
-        ) = operation.kind {
-            guard attachments.allSatisfy({
-                if case .uploaded = $0.upload { return true }
-                return false
-            }) else {
-                throw SessionOperationOutboxError.attachmentsNotUploaded
-            }
-
-            var effectiveRevision = queuedRevision
-            var effectiveSnapshot = snapshot
-            let settingDependencies = operation.dependsOn.compactMap { dependencyID in
-                journal.operations.first { $0.id == dependencyID }
-            }.compactMap { dependency -> (SessionTurnConfiguration, String?)? in
-                guard case .completed = dependency.state,
-                      case .updateSettings(let configuration, let revision) = dependency.kind else {
-                    return nil
-                }
-                return (configuration, revision)
-            }
-            if settingDependencies.isEmpty == false {
-                for (configuration, revision) in settingDependencies {
-                    guard Self.configuration(configuration, satisfies: snapshot) else {
-                        let conflict = SessionOperationConflict(
-                            reason: "SETTINGS_DEPENDENCY_CHANGED",
-                            expectedRevision: effectiveRevision,
-                            observedRevision: revision,
-                            expectedConfiguration: snapshot,
-                            observedConfiguration: configuration,
-                        )
-                        try mutate { next in
-                            guard let current = next.operations.firstIndex(where: {
-                                $0.id == operationID
-                            }) else {
-                                throw SessionOperationOutboxError.operationNotFound
-                            }
-                            let old = next.operations[current]
-                            next.operations[current] = SessionQueuedOperation(
-                                id: old.id,
-                                scope: old.scope,
-                                kind: old.kind,
-                                dependsOn: old.dependsOn,
-                                createdAt: old.createdAt,
-                                updatedAt: now,
-                                submissionCount: old.submissionCount,
-                                state: .conflict(conflict),
-                            )
-                        }
-                        throw SessionOperationOutboxError.settingsDependencyConflict
-                    }
-                    effectiveRevision = revision
-                    effectiveSnapshot = configuration
-                }
-            }
-            guard let effectiveRevision,
-                  effectiveRevision.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
-                throw SessionOperationOutboxError.revisionMissing
-            }
-            resolvedKind = .sendMessage(
-                text: text,
-                snapshot: effectiveSnapshot,
-                expectedRevision: effectiveRevision,
-                expectedTurnConfig: effectiveSnapshot,
-                attachments: attachments,
-                mode: mode,
-            )
-        }
-
-        for dependencyID in operation.dependsOn {
-            guard let dependency = journal.operations.first(where: {
-                $0.id == dependencyID
-            }) else {
-                throw SessionOperationOutboxError.operationNotFound
-            }
-            if case .completed = dependency.state {
-                continue
-            }
-            switch dependency.state {
-            case .canceled, .rejected, .conflict:
-                throw SessionOperationOutboxError.dependencyFailed(dependencyID)
-            default:
-                throw SessionOperationOutboxError.dependencyNotComplete(dependencyID)
-            }
-        }
-
-        return try mutate { next in
-            guard let current = next.operations.firstIndex(where: {
-                $0.id == operationID && $0.scope == scope
-            }) else {
-                throw SessionOperationOutboxError.operationNotFound
-            }
-            let old = next.operations[current]
-            let updated = SessionQueuedOperation(
-                id: old.id,
-                scope: old.scope,
-                kind: resolvedKind,
-                dependsOn: old.dependsOn,
-                createdAt: old.createdAt,
-                updatedAt: now,
-                submissionCount: old.submissionCount + 1,
-                state: .submitting,
-            )
-            next.operations[current] = updated
-            return updated
-        }
+        try decodeResult(
+            try perform(
+                OperationCommand(
+                    type: "prepareSubmission",
+                    scope: scope,
+                    operationId: operationID.rawValue,
+                ),
+                now: suppliedNow ?? clock(),
+            ),
+            as: SessionQueuedOperation.self,
+        )
     }
 
     /// Explicitly acknowledge work that crossed the 24-hour threshold.
@@ -1035,33 +599,17 @@ public actor SessionOperationOutbox {
         operationID: SessionOperationID,
         now suppliedNow: Date? = nil,
     ) throws -> SessionQueuedOperation {
-        try requireRestored()
-        try requireValidScope(scope)
-        let now = suppliedNow ?? clock()
-        guard let index = try operationIndex(in: journal, id: operationID, scope: scope) else {
-            throw SessionOperationOutboxError.operationNotFound
-        }
-        guard case .awaitingConfirmation(.unsubmittedLongerThan24Hours)
-                = journal.operations[index].state else {
-            throw SessionOperationOutboxError.operationNotReady
-        }
-        return try updateOperation(
-            at: operationID,
-            scope: scope,
-            now: now,
-        ) { old in
-            SessionQueuedOperation(
-                id: old.id,
-                scope: old.scope,
-                kind: old.kind,
-                dependsOn: old.dependsOn,
-                createdAt: old.createdAt,
-                updatedAt: now,
-                submissionCount: old.submissionCount,
-                state: .ready,
-                confirmedAt: now,
-            )
-        }
+        try decodeResult(
+            try perform(
+                OperationCommand(
+                    type: "confirmUnsubmitted",
+                    scope: scope,
+                    operationId: operationID.rawValue,
+                ),
+                now: suppliedNow ?? clock(),
+            ),
+            as: SessionQueuedOperation.self,
+        )
     }
 
     /// Record explicit host evidence for an operation.
@@ -1071,79 +619,14 @@ public actor SessionOperationOutbox {
         result: SessionHostResult,
         now suppliedNow: Date? = nil,
     ) throws {
-        try requireRestored()
-        try requireValidScope(scope)
-        let now = suppliedNow ?? clock()
-        guard let index = try operationIndex(in: journal, id: operationID, scope: scope) else {
-            throw SessionOperationOutboxError.operationNotFound
-        }
-        let operation = journal.operations[index]
-
-        let nextState: SessionOperationState
-        switch result {
-        case .accepted:
-            guard Self.canAccept(operation.state) else {
-                throw transitionError(for: operation.state)
-            }
-            nextState = .accepted
-        case .executing:
-            guard Self.canExecute(operation.state) else {
-                throw transitionError(for: operation.state)
-            }
-            nextState = .executing
-        case .completed:
-            guard Self.canComplete(operation.state) else {
-                throw transitionError(for: operation.state)
-            }
-            nextState = .completed
-        case .rejected(let reason):
-            guard Self.canReceiveHostFailure(operation.state) else {
-                throw transitionError(for: operation.state)
-            }
-            nextState = .rejected(reason: reason)
-        case .responseLost:
-            guard Self.canLoseResponse(operation.state) else {
-                throw transitionError(for: operation.state)
-            }
-            nextState = .awaitingQuery
-        case .conflict(let conflict):
-            guard Self.canReceiveHostFailure(operation.state) else {
-                throw transitionError(for: operation.state)
-            }
-            nextState = .conflict(conflict)
-        }
-
-        _ = try mutate { next in
-            guard let current = next.operations.firstIndex(where: {
-                $0.id == operationID && $0.scope == scope
-            }) else {
-                throw SessionOperationOutboxError.operationNotFound
-            }
-            let old = next.operations[current]
-            next.operations[current] = SessionQueuedOperation(
-                id: old.id,
-                scope: old.scope,
-                kind: old.kind,
-                dependsOn: old.dependsOn,
-                createdAt: old.createdAt,
-                updatedAt: now,
-                submissionCount: old.submissionCount,
-                state: nextState,
-            )
-
-            if case .conflict(let conflict) = nextState,
-               case .updateSettings = old.kind,
-               let intent = next.intents.last(where: {
-                   $0.scope == scope && $0.settingOperationID == operationID
-               }) {
-                Self.cascadeConflict(
-                    conflict,
-                    from: intent,
-                    in: &next.operations,
-                    now: now,
-                )
-            }
-        }
+        _ = try perform(
+            HostResultCommand(
+                scope: scope,
+                operationId: operationID.rawValue,
+                result: result,
+            ),
+            now: suppliedNow ?? clock(),
+        )
     }
 
     /// Atomically record the settings configuration and opaque revision that a
@@ -1156,51 +639,18 @@ public actor SessionOperationOutbox {
         revision: String,
         now suppliedNow: Date? = nil,
     ) throws -> SessionQueuedOperation {
-        try requireRestored()
-        try requireValidScope(scope)
-        guard revision.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
-            throw SessionOperationOutboxError.revisionMissing
-        }
-        let now = suppliedNow ?? clock()
-        guard let index = try operationIndex(
-            in: journal,
-            id: operationID,
-            scope: scope,
-        ) else {
-            throw SessionOperationOutboxError.operationNotFound
-        }
-        let operation = journal.operations[index]
-        guard case .updateSettings = operation.kind else {
-            throw SessionOperationOutboxError.operationNotReady
-        }
-        switch operation.state {
-        case .canceled, .rejected, .conflict:
-            throw SessionOperationOutboxError.terminalOperation
-        case .localIntent, .ready, .awaitingConfirmation, .paused:
-            throw SessionOperationOutboxError.operationNotReady
-        case .submitting, .awaitingQuery, .accepted, .executing, .completed:
-            break
-        }
-
-        return try updateOperation(
-            at: operationID,
-            scope: scope,
-            now: now,
-        ) { old in
-            SessionQueuedOperation(
-                id: old.id,
-                scope: old.scope,
-                kind: .updateSettings(
+        try decodeResult(
+            try perform(
+                SettingsCompletionCommand(
+                    scope: scope,
+                    operationId: operationID.rawValue,
                     configuration: configuration,
-                    expectedRevision: revision,
+                    revision: revision,
                 ),
-                dependsOn: old.dependsOn,
-                createdAt: old.createdAt,
-                updatedAt: now,
-                submissionCount: old.submissionCount,
-                state: .completed,
-            )
-        }
+                now: suppliedNow ?? clock(),
+            ),
+            as: SessionQueuedOperation.self,
+        )
     }
 
     /// Mark one app-owned attachment as currently uploading.
@@ -1211,12 +661,17 @@ public actor SessionOperationOutbox {
         attachmentID: String,
         now suppliedNow: Date? = nil,
     ) throws -> SessionQueuedOperation {
-        try updateQueuedAttachment(
-            scope: scope,
-            messageID: messageID,
-            attachmentID: attachmentID,
-            now: suppliedNow ?? clock(),
-            state: .uploading,
+        try decodeResult(
+            try perform(
+                AttachmentCommand(
+                    type: "markAttachmentUploading",
+                    scope: scope,
+                    messageId: messageID.rawValue,
+                    attachmentId: attachmentID,
+                ),
+                now: suppliedNow ?? clock(),
+            ),
+            as: SessionQueuedOperation.self,
         )
     }
 
@@ -1229,27 +684,17 @@ public actor SessionOperationOutbox {
         ref: AttachmentRef,
         now suppliedNow: Date? = nil,
     ) throws -> SessionQueuedOperation {
-        try requireRestored()
-        try requireValidScope(scope)
-        guard let attachment = journal.operations.first(where: {
-            $0.id == messageID && $0.scope == scope
-        }).flatMap({ operation -> SessionQueuedAttachment? in
-            guard case .sendMessage(_, _, _, _, let attachments, _) = operation.kind else {
-                return nil
-            }
-            return attachments.first { $0.id == attachmentID }
-        }), attachment.kind == ref.kind else {
-            throw SessionOperationOutboxError.attachmentNotFound
-        }
-        return try updateQueuedAttachment(
-            scope: scope,
-            messageID: messageID,
-            attachmentID: attachmentID,
-            now: suppliedNow ?? clock(),
-            state: .uploaded(
-                attachmentId: ref.attachmentId,
-                byteSize: ref.byteSize,
+        try decodeResult(
+            try perform(
+                UploadedAttachmentCommand(
+                    scope: scope,
+                    messageId: messageID.rawValue,
+                    attachmentId: attachmentID,
+                    ref: ref,
+                ),
+                now: suppliedNow ?? clock(),
             ),
+            as: SessionQueuedOperation.self,
         )
     }
 
@@ -1262,137 +707,35 @@ public actor SessionOperationOutbox {
         code: String,
         now suppliedNow: Date? = nil,
     ) throws -> SessionQueuedOperation {
-        try updateQueuedAttachment(
-            scope: scope,
-            messageID: messageID,
-            attachmentID: attachmentID,
-            now: suppliedNow ?? clock(),
-            state: .failed(code: code),
+        try decodeResult(
+            try perform(
+                AttachmentFailureCommand(
+                    scope: scope,
+                    messageId: messageID.rawValue,
+                    attachmentId: attachmentID,
+                    code: code,
+                ),
+                now: suppliedNow ?? clock(),
+            ),
+            as: SessionQueuedOperation.self,
         )
     }
 
     /// Resolve a permission choice that was waiting for an online check.
-    ///
-    /// The observed group is accepted only through this explicit call. A
-    /// conflict preserves both sides for the next interface decision.
     public func resolvePermissionVerification(
         scope: RemoteSessionScope,
         generation: Int,
         verification: SessionPermissionVerification,
         now suppliedNow: Date? = nil,
     ) throws {
-        try requireRestored()
-        try requireValidScope(scope)
-        let now = suppliedNow ?? clock()
-        guard let intentIndex = journal.intents.lastIndex(where: {
-            $0.scope == scope && $0.generation == generation
-        }) else {
-            throw SessionOperationOutboxError.intentNotFound
-        }
-        let intent = journal.intents[intentIndex]
-        guard let settingsIndex = journal.operations.firstIndex(where: {
-            $0.id == intent.settingOperationID && $0.scope == scope
-        }) else {
-            throw SessionOperationOutboxError.operationNotFound
-        }
-        let settings = journal.operations[settingsIndex]
-        guard case .paused(.permissionVerificationRequired) = settings.state else {
-            throw SessionOperationOutboxError.invalidPermissionVerification
-        }
-
-        switch verification {
-        case .confirmedAtObserved(let observed):
-            _ = try mutate { next in
-                guard let currentSettings = next.operations.firstIndex(where: {
-                    $0.id == settings.id
-                }) else {
-                    throw SessionOperationOutboxError.operationNotFound
-                }
-                let oldSettings = next.operations[currentSettings]
-                next.operations[currentSettings] = SessionQueuedOperation(
-                    id: oldSettings.id,
-                    scope: oldSettings.scope,
-                    kind: .updateSettings(
-                        configuration: observed.configuration,
-                        expectedRevision: observed.revision,
-                    ),
-                    dependsOn: oldSettings.dependsOn,
-                    createdAt: oldSettings.createdAt,
-                    updatedAt: now,
-                    submissionCount: oldSettings.submissionCount,
-                    state: .completed,
-                )
-
-                for index in next.operations.indices {
-                    guard intent.boundMessageIDs.contains(next.operations[index].id),
-                          case .sendMessage(
-                              let text,
-                              _,
-                              _,
-                              _,
-                              let attachments,
-                              let mode,
-                          ) = next.operations[index].kind else {
-                        continue
-                    }
-                    let old = next.operations[index]
-                    next.operations[index] = SessionQueuedOperation(
-                        id: old.id,
-                        scope: old.scope,
-                        kind: .sendMessage(
-                            text: text,
-                            snapshot: observed.configuration,
-                            expectedRevision: observed.revision,
-                            expectedTurnConfig: observed.configuration,
-                            attachments: attachments,
-                            mode: mode,
-                        ),
-                        dependsOn: old.dependsOn,
-                        createdAt: old.createdAt,
-                        updatedAt: now,
-                        submissionCount: old.submissionCount,
-                        state: .ready,
-                    )
-                }
-
-                let oldIntent = next.intents[intentIndex]
-                next.intents[intentIndex] = SessionSettingIntent(
-                    scope: oldIntent.scope,
-                    generation: oldIntent.generation,
-                    configuration: observed.configuration,
-                    permissionChange: .unchanged,
-                    settingOperationID: oldIntent.settingOperationID,
-                    boundMessageIDs: oldIntent.boundMessageIDs,
-                    createdAt: oldIntent.createdAt,
-                    updatedAt: now,
-                )
-            }
-        case .conflict(let conflict):
-            _ = try mutate { next in
-                guard let currentSettings = next.operations.firstIndex(where: {
-                    $0.id == settings.id
-                }) else {
-                    throw SessionOperationOutboxError.operationNotFound
-                }
-                let old = next.operations[currentSettings]
-                next.operations[currentSettings] = SessionQueuedOperation(
-                    id: old.id,
-                    scope: old.scope,
-                    kind: old.kind,
-                    dependsOn: old.dependsOn,
-                    createdAt: old.createdAt,
-                    updatedAt: now,
-                    submissionCount: old.submissionCount,
-                    state: .conflict(conflict),
-                )
-                Self.cascadeConflict(
-                    conflict,
-                    from: intent,
-                    in: &next.operations,
-                    now: now,
-                )
-            }
-        }
+        _ = try perform(
+            PermissionVerificationCommand(
+                scope: scope,
+                generation: Int64(generation),
+                verification: verification,
+            ),
+            now: suppliedNow ?? clock(),
+        )
     }
 
     /// Apply a person's explicit decision to a conflicted or paused setting or
@@ -1404,297 +747,49 @@ public actor SessionOperationOutbox {
         action: SessionPermissionResolutionAction,
         now suppliedNow: Date? = nil,
     ) throws -> SessionQueuedOperation {
-        if case .cancel = action {
-            return try cancel(
-                scope: scope,
-                operationID: operationID,
-                now: suppliedNow,
-            )
-        }
-
-        let now = suppliedNow ?? clock()
-        return try mutate { next in
-            guard let index = next.operations.firstIndex(where: {
-                $0.id == operationID && $0.scope == scope
-            }) else {
-                throw SessionOperationOutboxError.operationNotFound
-            }
-            let old = next.operations[index]
-            switch old.state {
-            case .conflict, .paused:
-                break
-            case .localIntent, .ready, .submitting, .awaitingQuery, .accepted,
-                 .executing, .completed, .rejected, .awaitingConfirmation,
-                 .canceled:
-                throw SessionOperationOutboxError.invalidPermissionVerification
-            }
-
-            let replacement: SessionQueuedOperation
-            switch old.kind {
-            case .updateSettings(let localConfiguration, _):
-                let configuration: SessionTurnConfiguration
-                let revision: String
-                switch action {
-                case .acceptObserved(let observed):
-                    configuration = observed.configuration
-                    revision = observed.revision
-                case .keepLocalAtObservedRevision(let observedRevision):
-                    configuration = localConfiguration
-                    revision = observedRevision
-                case .cancel:
-                    throw SessionOperationOutboxError.invalidPermissionVerification
-                }
-                guard !revision.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    throw SessionOperationOutboxError.revisionMissing
-                }
-                let adoptedState: SessionOperationState
-                switch action {
-                case .acceptObserved:
-                    // The computer's revision is already authoritative. Completing
-                    // the settings operation unlocks matching messages and does
-                    // not submit those observed values back as a new write.
-                    adoptedState = .completed
-                case .keepLocalAtObservedRevision, .cancel:
-                    adoptedState = .ready
-                }
-                replacement = SessionQueuedOperation(
-                    id: old.id,
-                    scope: old.scope,
-                    kind: .updateSettings(
-                        configuration: configuration,
-                        expectedRevision: revision,
-                    ),
-                    dependsOn: old.dependsOn,
-                    createdAt: old.createdAt,
-                    updatedAt: now,
-                    submissionCount: old.submissionCount,
-                    state: adoptedState,
-                )
-
-                for messageIndex in next.operations.indices {
-                    guard next.operations[messageIndex].dependsOn.contains(operationID),
-                          case .sendMessage(
-                              let text,
-                              let snapshot,
-                              _,
-                              _,
-                              let attachments,
-                              let mode,
-                          ) = next.operations[messageIndex].kind else {
-                        continue
-                    }
-                    let message = next.operations[messageIndex]
-                    let targetConfiguration: SessionTurnConfiguration
-                    if case .acceptObserved(let observed) = action {
-                        targetConfiguration = observed.configuration
-                    } else {
-                        targetConfiguration = snapshot
-                    }
-                    next.operations[messageIndex] = SessionQueuedOperation(
-                        id: message.id,
-                        scope: message.scope,
-                        kind: .sendMessage(
-                            text: text,
-                            snapshot: targetConfiguration,
-                            expectedRevision: revision,
-                            expectedTurnConfig: targetConfiguration,
-                            attachments: attachments,
-                            mode: mode,
-                        ),
-                        dependsOn: message.dependsOn,
-                        createdAt: message.createdAt,
-                        updatedAt: now,
-                        submissionCount: message.submissionCount,
-                        state: .ready,
-                    )
-                }
-                if case .acceptObserved(let observed) = action {
-                    for intentIndex in next.intents.indices where
-                        next.intents[intentIndex].settingOperationID == operationID {
-                        let intent = next.intents[intentIndex]
-                        next.intents[intentIndex] = SessionSettingIntent(
-                            scope: intent.scope,
-                            generation: intent.generation,
-                            configuration: observed.configuration,
-                            permissionChange: .unchanged,
-                            settingOperationID: intent.settingOperationID,
-                            boundMessageIDs: intent.boundMessageIDs,
-                            createdAt: intent.createdAt,
-                            updatedAt: now,
-                        )
-                    }
-                }
-            case .sendMessage(
-                let text,
-                let snapshot,
-                _,
-                _,
-                let attachments,
-                let mode,
-            ):
-                let configuration: SessionTurnConfiguration
-                let revision: String
-                switch action {
-                case .acceptObserved(let observed):
-                    configuration = observed.configuration
-                    revision = observed.revision
-                case .keepLocalAtObservedRevision(let observedRevision):
-                    configuration = snapshot
-                    revision = observedRevision
-                case .cancel:
-                    throw SessionOperationOutboxError.invalidPermissionVerification
-                }
-                guard !revision.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    throw SessionOperationOutboxError.revisionMissing
-                }
-                replacement = SessionQueuedOperation(
-                    id: old.id,
-                    scope: old.scope,
-                    kind: .sendMessage(
-                        text: text,
-                        snapshot: configuration,
-                        expectedRevision: revision,
-                        expectedTurnConfig: configuration,
-                        attachments: attachments,
-                        mode: mode,
-                    ),
-                    dependsOn: old.dependsOn,
-                    createdAt: old.createdAt,
-                    updatedAt: now,
-                    submissionCount: old.submissionCount,
-                    state: .ready,
-                )
-            case .createSession, .stopRun:
-                throw SessionOperationOutboxError.invalidPermissionVerification
-            }
-            next.operations[index] = replacement
-            return replacement
-        }
+        try decodeResult(
+            try perform(
+                PermissionActionCommand(
+                    scope: scope,
+                    operationId: operationID.rawValue,
+                    action: actionWire(action),
+                ),
+                now: suppliedNow ?? clock(),
+            ),
+            as: SessionQueuedOperation.self,
+        )
     }
 
     /// Mark every operation older than 24 hours as awaiting confirmation.
-    ///
-    /// Only operations that have not started submission are changed.
     @discardableResult
     public func recoverUnsubmitted(
         now suppliedNow: Date? = nil,
     ) throws -> [SessionOperationID] {
-        try requireRestored()
-        let now = suppliedNow ?? clock()
-        let staleIDs = journal.operations.compactMap { operation -> SessionOperationID? in
-            guard Self.isMessage(operation.kind),
-                  operation.state.isUnsubmitted,
-                  operation.confirmedAt == nil,
-                  now.timeIntervalSince(operation.createdAt) >= Self.staleUnsubmittedInterval else {
-                return nil
-            }
-            return operation.id
-        }
-        guard !staleIDs.isEmpty else { return [] }
-        let stale = Set(staleIDs)
-
-        _ = try mutate { next in
-            for index in next.operations.indices where stale.contains(next.operations[index].id) {
-                let old = next.operations[index]
-                guard old.state.isUnsubmitted else { continue }
-                next.operations[index] = SessionQueuedOperation(
-                    id: old.id,
-                    scope: old.scope,
-                    kind: old.kind,
-                    dependsOn: old.dependsOn,
-                    createdAt: old.createdAt,
-                    updatedAt: now,
-                    submissionCount: old.submissionCount,
-                    state: .awaitingConfirmation(.unsubmittedLongerThan24Hours),
-                )
-            }
-        }
-        return staleIDs
+        let ids: [String] = try decodeResult(
+            try perform(EmptyCommand(type: "recoverUnsubmitted"), now: suppliedNow ?? clock()),
+            as: [String].self,
+        )
+        return ids.map(SessionOperationID.init(rawValue:))
     }
 
     /// Cancel local work or enqueue a host stop request elsewhere.
-    ///
-    /// A message canceled before submission restores its exact text into the
-    /// durable compose slot. Canceling a submitted operation would imply a
-    /// result that has not been observed, so callers must request a stop.
     @discardableResult
     public func cancel(
         scope: RemoteSessionScope,
         operationID: SessionOperationID,
         now suppliedNow: Date? = nil,
     ) throws -> SessionQueuedOperation {
-        try requireRestored()
-        try requireValidScope(scope)
-        let now = suppliedNow ?? clock()
-        guard let index = try operationIndex(in: journal, id: operationID, scope: scope) else {
-            throw SessionOperationOutboxError.operationNotFound
-        }
-        let operation = journal.operations[index]
-        switch operation.state {
-        case .submitting, .awaitingQuery, .accepted, .executing:
-            throw SessionOperationOutboxError.cannotCancelSubmitted
-        case .completed, .canceled:
-            throw SessionOperationOutboxError.terminalOperation
-        case .localIntent, .ready, .rejected, .conflict, .awaitingConfirmation, .paused:
-            break
-        }
-
-        return try mutate { next in
-            guard let current = next.operations.firstIndex(where: {
-                $0.id == operationID && $0.scope == scope
-            }) else {
-                throw SessionOperationOutboxError.operationNotFound
-            }
-            let old = next.operations[current]
-            next.operations[current] = SessionQueuedOperation(
-                id: old.id,
-                scope: old.scope,
-                kind: old.kind,
-                dependsOn: old.dependsOn,
-                createdAt: old.createdAt,
-                updatedAt: now,
-                submissionCount: old.submissionCount,
-                state: .canceled,
-            )
-
-            if case .sendMessage(let text, _, _, _, _, _) = old.kind {
-                let existing = next.drafts
-                    .filter { $0.scope == scope }
-                    .max { $0.updatedAt < $1.updatedAt }
-                let restored = SessionDraft(
-                    id: existing?.id ?? SessionDraftID.make(),
+        try decodeResult(
+            try perform(
+                OperationCommand(
+                    type: "cancel",
                     scope: scope,
-                    text: text,
-                    workspacePath: existing?.workspacePath,
-                    createOperationID: existing?.createOperationID
-                        ?? next.operations.first(where: {
-                            $0.scope == scope && Self.isCreate($0.kind)
-                        })?.id,
-                    createdAt: existing?.createdAt ?? now,
-                    updatedAt: now,
-                )
-                Self.upsert(restored, in: &next.drafts)
-            }
-
-            for dependentIndex in next.operations.indices {
-                guard next.operations[dependentIndex].dependsOn.contains(operationID) else {
-                    continue
-                }
-                let dependent = next.operations[dependentIndex]
-                guard dependent.state.isUnsubmitted else { continue }
-                next.operations[dependentIndex] = SessionQueuedOperation(
-                    id: dependent.id,
-                    scope: dependent.scope,
-                    kind: dependent.kind,
-                    dependsOn: dependent.dependsOn,
-                    createdAt: dependent.createdAt,
-                    updatedAt: now,
-                    submissionCount: dependent.submissionCount,
-                    state: .paused(.dependencyCanceled(operationID)),
-                )
-            }
-            return next.operations[current]
-        }
+                    operationId: operationID.rawValue,
+                ),
+                now: suppliedNow ?? clock(),
+            ),
+            as: SessionQueuedOperation.self,
+        )
     }
 
     /// Persist a request to stop a running turn.
@@ -1702,26 +797,26 @@ public actor SessionOperationOutbox {
         scope: RemoteSessionScope,
         runId: String,
     ) throws -> SessionQueuedOperation {
-        try requireRestored()
-        try requireValidScope(scope)
-        guard !scope.sessionId.hasPrefix("draft-") else {
-            throw SessionOperationOutboxError.operationNotReady
-        }
-        let now = clock()
-        let operation = SessionQueuedOperation(
-            id: SessionOperationID.make(),
-            scope: scope,
-            kind: .stopRun(runId: runId),
-            dependsOn: [],
-            createdAt: now,
-            updatedAt: now,
-            submissionCount: 0,
-            state: .ready,
+        try decodeResult(
+            try perform(
+                RequestStopCommand(
+                    scope: scope,
+                    runId: runId,
+                    operationId: SessionOperationID.make().rawValue,
+                ),
+                now: clock(),
+            ),
+            as: SessionQueuedOperation.self,
         )
-        try mutate { next in
-            next.operations.append(operation)
-        }
-        return operation
+    }
+
+    // MARK: - Core bridge
+
+    private struct Envelope: Decodable {
+        let journal: JSONValue?
+        let result: JSONValue?
+        let error: String?
+        let errorId: String?
     }
 
     private func requireRestored() throws {
@@ -1730,359 +825,242 @@ public actor SessionOperationOutbox {
         }
     }
 
-    private func requireValidScope(_ scope: RemoteSessionScope) throws {
-        guard scope.sessionId
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .isEmpty == false else {
-            throw SessionOperationOutboxError.invalidScope
-        }
-    }
-
-    private func mutate<Result>(
-        _ body: (inout SessionOutboxJournal) throws -> Result,
-    ) throws -> Result {
+    private func perform(_ command: some Encodable, now date: Date) throws -> JSONValue? {
         try requireRestored()
-        var next = journal
-        let result = try body(&next)
-        guard next != journal else {
-            return result
-        }
-
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        do {
-            let data = try encoder.encode(next)
-            try storage.save(data)
-        } catch {
+        let commandEncoder = JSONEncoder()
+        commandEncoder.dateEncodingStrategy = .iso8601
+        let commandData = try commandEncoder.encode(command)
+        let commandJSON = String(decoding: commandData, as: UTF8.self)
+        let response = CoreHandle().outboxApplyJson(
+            journalJson: journalJSON,
+            commandJson: commandJSON,
+            nowIso: Self.iso8601(date),
+        )
+        guard let envelope = decodeEnvelope(response) else {
             throw SessionOperationOutboxError.persistenceFailed
         }
-        journal = next
-        return result
-    }
-
-    private func operationIndex(
-        in journal: SessionOutboxJournal,
-        id: SessionOperationID,
-        scope: RemoteSessionScope,
-    ) throws -> Int? {
-        guard let index = journal.operations.firstIndex(where: { $0.id == id }) else {
-            throw SessionOperationOutboxError.operationNotFound
-        }
-        guard journal.operations[index].scope == scope else {
-            throw SessionOperationOutboxError.scopeMismatch
-        }
-        return index
-    }
-
-    private func updateOperation(
-        at id: SessionOperationID,
-        scope: RemoteSessionScope,
-        now: Date,
-        transform: (SessionQueuedOperation) -> SessionQueuedOperation,
-    ) throws -> SessionQueuedOperation {
-        try mutate { next in
-            guard let index = try operationIndex(in: next, id: id, scope: scope) else {
-                throw SessionOperationOutboxError.operationNotFound
+        if let next = envelope.journal, next != .null, next != journalValue {
+            guard let text = encodeJSON(next) else {
+                throw SessionOperationOutboxError.persistenceFailed
             }
-            let updated = transform(next.operations[index])
-            next.operations[index] = updated
-            return updated
-        }
-    }
-
-    private func updateQueuedAttachment(
-        scope: RemoteSessionScope,
-        messageID: SessionOperationID,
-        attachmentID: String,
-        now: Date,
-        state: SessionAttachmentUploadState,
-    ) throws -> SessionQueuedOperation {
-        try requireRestored()
-        try requireValidScope(scope)
-        return try mutate { next in
-            guard let index = next.operations.firstIndex(where: {
-                $0.id == messageID && $0.scope == scope
-            }) else {
-                throw SessionOperationOutboxError.operationNotFound
+            do {
+                try storage.save(Data(text.utf8))
+            } catch {
+                throw SessionOperationOutboxError.persistenceFailed
             }
-            let old = next.operations[index]
-            guard case .sendMessage(
-                let text,
-                let snapshot,
-                let revision,
-                let expected,
-                var attachments,
-                let mode,
-            ) = old.kind,
-                let attachmentIndex = attachments.firstIndex(where: {
-                    $0.id == attachmentID
-                }) else {
-                throw SessionOperationOutboxError.attachmentNotFound
-            }
-            let attachment = attachments[attachmentIndex]
-            attachments[attachmentIndex] = SessionQueuedAttachment(
-                id: attachment.id,
-                localReference: attachment.localReference,
-                kind: attachment.kind,
-                name: attachment.name,
-                mediaType: attachment.mediaType,
-                upload: state,
-            )
-            let updated = SessionQueuedOperation(
-                id: old.id,
-                scope: old.scope,
-                kind: .sendMessage(
-                    text: text,
-                    snapshot: snapshot,
-                    expectedRevision: revision,
-                    expectedTurnConfig: expected,
-                    attachments: attachments,
-                    mode: mode,
-                ),
-                dependsOn: old.dependsOn,
-                createdAt: old.createdAt,
-                updatedAt: now,
-                submissionCount: old.submissionCount,
-                state: old.state,
-            )
-            next.operations[index] = updated
-            return updated
+            journalValue = next
+            journalJSON = text
+        }
+        if let code = envelope.error {
+            throw mapError(code, id: envelope.errorId)
+        }
+        return envelope.result
+    }
+
+    private func decodeEnvelope(_ text: String) -> Envelope? {
+        guard let data = text.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(Envelope.self, from: data)
+    }
+
+    private func encodeJSON(_ value: JSONValue) -> String? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(value) else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private func decodeResult<Result: Decodable>(
+        _ value: JSONValue?,
+        as type: Result.Type,
+    ) throws -> Result {
+        guard let data = try? JSONEncoder().encode(value ?? .null) else {
+            throw SessionOperationOutboxError.persistenceFailed
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(Result.self, from: data)
+    }
+
+    private func actionWire(_ action: SessionPermissionResolutionAction) -> JSONValue {
+        switch action {
+        case .acceptObserved(let observed):
+            let value = (try? JSONDecoder().decode(
+                JSONValue.self,
+                from: JSONEncoder().encode(observed),
+            )) ?? .null
+            return .object(["acceptObserved": value])
+        case .keepLocalAtObservedRevision(let revision):
+            return .object([
+                "keepLocalAtObservedRevision": .object(["_0": .string(revision)]),
+            ])
+        case .cancel:
+            return .object(["cancel": .object([:])])
         }
     }
 
-    private func latestIntent(
-        in journal: SessionOutboxJournal,
-        for scope: RemoteSessionScope,
-    ) throws -> SessionSettingIntent? {
-        journal.intents
-            .filter { $0.scope == scope }
-            .max { $0.generation < $1.generation }
+    private static func iso8601(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter.string(from: date)
     }
 
-    private func draftDependencies(
-        in operations: [SessionQueuedOperation],
-        scope: RemoteSessionScope,
-        excluding excludedID: SessionOperationID,
-    ) -> [SessionOperationID] {
-        operations.compactMap { operation in
-            guard operation.scope == scope,
-                  operation.id != excludedID,
-                  Self.isCreate(operation.kind),
-                  case .completed = operation.state else {
-                return nil
-            }
-            return operation.id
+    private func mapError(_ code: String, id: String?) -> SessionOperationOutboxError {
+        switch code {
+        case "notRestored": .notRestored
+        case "corruptJournal": .corruptJournal
+        case "persistenceFailed": .persistenceFailed
+        case "duplicateIdentity": .duplicateIdentity
+        case "draftNotFound": .draftNotFound
+        case "operationNotFound": .operationNotFound
+        case "intentNotFound": .intentNotFound
+        case "invalidScope": .invalidScope
+        case "scopeMismatch": .scopeMismatch
+        case "agentMismatch": .agentMismatch
+        case "targetScopeOccupied": .targetScopeOccupied
+        case "emptyMessage": .emptyMessage
+        case "revisionMissing": .revisionMissing
+        case "settingsDependencyConflict": .settingsDependencyConflict
+        case "attachmentsNotUploaded": .attachmentsNotUploaded
+        case "attachmentNotFound": .attachmentNotFound
+        case "operationNotReady": .operationNotReady
+        case "dependencyNotComplete": .dependencyNotComplete(SessionOperationID(id ?? ""))
+        case "dependencyFailed": .dependencyFailed(SessionOperationID(id ?? ""))
+        case "responsePending": .responsePending
+        case "confirmationRequired": .confirmationRequired
+        case "cannotCancelSubmitted": .cannotCancelSubmitted
+        case "terminalOperation": .terminalOperation
+        case "invalidPermissionVerification": .invalidPermissionVerification
+        default: .persistenceFailed
         }
     }
+}
 
-    private static func isValid(_ journal: SessionOutboxJournal) -> Bool {
-        let draftIDs = journal.drafts.map(\.id)
-        guard draftIDs.allSatisfy({ !$0.rawValue.isEmpty }),
-              Set(draftIDs).count == draftIDs.count,
-              journal.drafts.allSatisfy({ isComplete($0.scope) }) else {
-            return false
-        }
-        let operationIDs = journal.operations.map(\.id)
-        let knownOperations = Set(operationIDs)
-        guard operationIDs.allSatisfy({ !$0.rawValue.isEmpty }),
-              knownOperations.count == operationIDs.count,
-              journal.operations.allSatisfy({
-                  isComplete($0.scope)
-                      && $0.dependsOn.allSatisfy(knownOperations.contains)
-              }) else {
-            return false
-        }
+// MARK: - Commands
 
-        var generations = Set<String>()
-        for intent in journal.intents {
-            guard isComplete(intent.scope),
-                  intent.generation > 0,
-                  knownOperations.contains(intent.settingOperationID),
-                  intent.boundMessageIDs.allSatisfy(knownOperations.contains) else {
-                return false
-            }
-            let key = "\(intent.scope)|\(intent.generation)"
-            guard generations.insert(key).inserted else { return false }
-        }
-        return true
-    }
+private struct LatestIntentCommand: Encodable {
+    let type = "latestIntent"
+    let scope: RemoteSessionScope
+}
 
-    private static func isComplete(_ scope: RemoteSessionScope) -> Bool {
-        !scope.sessionId
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .isEmpty
-    }
+private struct DraftCommand: Encodable {
+    let type = "draft"
+    let scope: RemoteSessionScope
+}
 
-    private static func operationPrecedes(
-        _ lhs: SessionQueuedOperation,
-        _ rhs: SessionQueuedOperation,
-    ) -> Bool {
-        if lhs.createdAt == rhs.createdAt {
-            return lhs.id.rawValue < rhs.id.rawValue
-        }
-        return lhs.createdAt < rhs.createdAt
-    }
+private struct DraftsCommand: Encodable {
+    let type = "drafts"
+}
 
-    private static func upsert(
-        _ operation: SessionQueuedOperation,
-        in operations: inout [SessionQueuedOperation],
-    ) {
-        if let index = operations.firstIndex(where: { $0.id == operation.id }) {
-            operations[index] = operation
-        } else {
-            operations.append(operation)
-        }
-    }
+private struct OperationsCommand: Encodable {
+    let type = "operations"
+    let scope: RemoteSessionScope
+}
 
-    private static func upsert(_ draft: SessionDraft, in drafts: inout [SessionDraft]) {
-        if let index = drafts.firstIndex(where: { $0.id == draft.id }) {
-            drafts[index] = draft
-        } else {
-            drafts.append(draft)
-        }
-    }
+private struct BeginDraftCommand: Encodable {
+    let type = "beginDraft"
+    let agent: RemoteAgentScope
+    let text: String
+    let configuration: SessionTurnConfiguration
+    let expectedRevision: String?
+    let workspacePath: String?
+    let draftId: String
+    let createOperationId: String
+    let settingsOperationId: String
+}
 
-    private static func isCreate(_ kind: SessionQueuedOperationKind) -> Bool {
-        if case .createSession = kind {
-            return true
-        }
-        return false
-    }
+private struct BindDraftCommand: Encodable {
+    let type = "bindDraft"
+    let draftId: String
+    let targetScope: RemoteSessionScope
+}
 
-    private static func isMessage(_ kind: SessionQueuedOperationKind) -> Bool {
-        if case .sendMessage = kind {
-            return true
-        }
-        return false
-    }
+private struct RecordSelectionCommand: Encodable {
+    let type = "recordSelection"
+    let scope: RemoteSessionScope
+    let configuration: SessionTurnConfiguration
+    let permissionChange: SessionPermissionChange
+    let expectedRevision: String?
+    let operationId: String
+}
 
-    private static func configuration(
-        _ observed: SessionTurnConfiguration,
-        satisfies intended: SessionTurnConfiguration,
-    ) -> Bool {
-        (intended.model == nil || intended.model == observed.model)
-            && (intended.permissionPreset == nil
-                || intended.permissionPreset == observed.permissionPreset)
-    }
+private struct QueueMessageCommand: Encodable {
+    let type = "queueMessage"
+    let scope: RemoteSessionScope
+    let text: String
+    let expectedRevision: String
+    let expectedTurnConfig: SessionTurnConfiguration
+    let attachments: [SessionQueuedAttachment]
+    let mode: PromptMode
+    let operationId: String
+    let draftId: String
+}
 
-    private static func unique(
-        _ ids: [SessionOperationID],
-    ) -> [SessionOperationID] {
-        var seen = Set<SessionOperationID>()
-        return ids.filter { seen.insert($0).inserted }
-    }
+private struct OperationCommand: Encodable {
+    let type: String
+    let scope: RemoteSessionScope
+    let operationId: String
+}
 
-    private static func pauseOlderMessagesForDowngrade(
-        in operations: inout [SessionQueuedOperation],
-        scope: RemoteSessionScope,
-        configuration: SessionTurnConfiguration,
-        now: Date,
-    ) {
-        for index in operations.indices {
-            let operation = operations[index]
-            guard operation.scope == scope,
-                  operation.state.isUnsubmitted,
-                  case .sendMessage(_, let snapshot, _, _, _, _) = operation.kind,
-                  snapshot.permissionPreset != configuration.permissionPreset else {
-                continue
-            }
-            operations[index] = SessionQueuedOperation(
-                id: operation.id,
-                scope: operation.scope,
-                kind: operation.kind,
-                dependsOn: operation.dependsOn,
-                createdAt: operation.createdAt,
-                updatedAt: now,
-                submissionCount: operation.submissionCount,
-                state: .paused(.permissionDowngraded(
-                    expected: snapshot.permissionPreset,
-                    current: configuration.permissionPreset,
-                )),
-            )
-        }
-    }
+private struct HostResultCommand: Encodable {
+    let type = "recordHostResult"
+    let scope: RemoteSessionScope
+    let operationId: String
+    let result: SessionHostResult
+}
 
-    private static func cascadeConflict(
-        _ conflict: SessionOperationConflict,
-        from intent: SessionSettingIntent,
-        in operations: inout [SessionQueuedOperation],
-        now: Date,
-    ) {
-        for index in operations.indices {
-            guard intent.boundMessageIDs.contains(operations[index].id) else {
-                continue
-            }
-            let operation = operations[index]
-            guard operation.state.isUnsubmitted else { continue }
-            operations[index] = SessionQueuedOperation(
-                id: operation.id,
-                scope: operation.scope,
-                kind: operation.kind,
-                dependsOn: operation.dependsOn,
-                createdAt: operation.createdAt,
-                updatedAt: now,
-                submissionCount: operation.submissionCount,
-                state: .conflict(conflict),
-            )
-        }
-    }
+private struct SettingsCompletionCommand: Encodable {
+    let type = "recordSettingsCompletion"
+    let scope: RemoteSessionScope
+    let operationId: String
+    let configuration: SessionTurnConfiguration
+    let revision: String
+}
 
-    private static func canAccept(_ state: SessionOperationState) -> Bool {
-        switch state {
-        case .submitting, .awaitingQuery, .accepted:
-            true
-        default:
-            false
-        }
-    }
+private struct AttachmentCommand: Encodable {
+    let type: String
+    let scope: RemoteSessionScope
+    let messageId: String
+    let attachmentId: String
+}
 
-    private static func canExecute(_ state: SessionOperationState) -> Bool {
-        switch state {
-        case .submitting, .awaitingQuery, .accepted, .executing:
-            true
-        default:
-            false
-        }
-    }
+private struct UploadedAttachmentCommand: Encodable {
+    let type = "recordAttachmentUploaded"
+    let scope: RemoteSessionScope
+    let messageId: String
+    let attachmentId: String
+    let ref: AttachmentRef
+}
 
-    private static func canComplete(_ state: SessionOperationState) -> Bool {
-        switch state {
-        case .accepted, .executing, .completed:
-            true
-        default:
-            false
-        }
-    }
+private struct AttachmentFailureCommand: Encodable {
+    let type = "recordAttachmentUploadFailure"
+    let scope: RemoteSessionScope
+    let messageId: String
+    let attachmentId: String
+    let code: String
+}
 
-    private static func canReceiveHostFailure(_ state: SessionOperationState) -> Bool {
-        switch state {
-        case .submitting, .awaitingQuery, .accepted, .executing:
-            true
-        default:
-            false
-        }
-    }
+private struct PermissionVerificationCommand: Encodable {
+    let type = "resolvePermissionVerification"
+    let scope: RemoteSessionScope
+    let generation: Int64
+    let verification: SessionPermissionVerification
+}
 
-    private static func canLoseResponse(_ state: SessionOperationState) -> Bool {
-        switch state {
-        case .submitting, .accepted, .executing, .awaitingQuery:
-            true
-        default:
-            false
-        }
-    }
+private struct PermissionActionCommand: Encodable {
+    let type = "resolvePermissionAction"
+    let scope: RemoteSessionScope
+    let operationId: String
+    let action: JSONValue
+}
 
-    private func transitionError(
-        for state: SessionOperationState,
-    ) -> SessionOperationOutboxError {
-        switch state {
-        case .completed, .canceled:
-            return .terminalOperation
-        case .rejected, .conflict, .paused, .awaitingConfirmation,
-             .localIntent, .ready:
-            return .operationNotReady
-        case .submitting, .awaitingQuery, .accepted, .executing:
-            return .responsePending
-        }
-    }
+private struct EmptyCommand: Encodable {
+    let type: String
+}
+
+private struct RequestStopCommand: Encodable {
+    let type = "requestStop"
+    let scope: RemoteSessionScope
+    let runId: String
+    let operationId: String
 }

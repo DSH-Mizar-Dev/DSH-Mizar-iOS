@@ -19,6 +19,8 @@ import Foundation
 
 /// An escalating, jittered retry schedule.
 public struct Backoff: Sendable {
+    private static let core = CoreHandle()
+
     /// Delays for successive attempts, in seconds. The last value repeats.
     public let steps: [Double]
     /// Fraction of a step to jitter away, in `[0, 1)`.
@@ -32,7 +34,7 @@ public struct Backoff: Sendable {
     public init(steps: [Double], jitter: Double = 0.5) {
         precondition(!steps.isEmpty, "a backoff schedule needs at least one step")
         self.steps = steps
-        self.jitter = min(max(jitter, 0), 0.99)
+        self.jitter = Self.core.backoffClampedJitter(jitter: jitter)
     }
 
     /// The delay before the next attempt, and advance the schedule.
@@ -44,10 +46,18 @@ public struct Backoff: Sendable {
     ///   tests are deterministic.
     /// - Returns: the delay in seconds.
     public mutating func nextDelay(random: () -> Double = { Double.random(in: 0..<1) }) -> Double {
-        let step = steps[min(attempt, steps.count - 1)]
+        let draw = random()
+        let index = attempt
         attempt += 1
-        let floor = step * (1 - jitter)
-        return floor + (step - floor) * random()
+        if let delay = try? Self.core.backoffNextDelay(
+            steps: steps,
+            jitter: jitter,
+            attempt: UInt32(index),
+            random: draw,
+        ) {
+            return delay
+        }
+        return steps[min(index, steps.count - 1)]
     }
 
     /// Return to the first step after a successful connection.

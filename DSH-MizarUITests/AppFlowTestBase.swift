@@ -905,53 +905,60 @@ class AppFlowTestBase: XCTestCase {
     /// - Parameter app: the running app.
     func openSettings(_ app: XCUIApplication) {
         openSidebar(app)
-        let gear = app.buttons["sidebar.settings"]
-        expect(gear, "there is no way to the settings")
         for _ in 0..<3 {
-            // Re-open the drawer when it went away under us. The gear's frame is
-            // only where the gear is while the drawer is out: a tap at that frame
-            // on a closed drawer lands on the context chip underneath, and the
-            // popover it opens covers the screen -- which then looks like a
-            // settings window that will not open, three steps later.
-            if !gear.isHittable {
-                let settled = XCTNSPredicateExpectation(
-                    predicate: NSPredicate(format: "exists == true AND hittable == true"),
-                    object: gear,
-                )
-                if XCTWaiter().wait(for: [settled], timeout: 2) != .completed {
-                    openSidebar(app)
-                    _ = XCTWaiter().wait(for: [settled], timeout: 4)
-                }
+            // Re-open the drawer when it went away under us. A tap at the gear's
+            // old frame on a closed drawer lands on the context chip underneath.
+            if waitForHittableButton("sidebar.settings", in: app, timeout: 2) == nil {
+                openSidebar(app)
             }
-            guard gear.isHittable else { continue }
+            guard let gear = waitForHittableButton("sidebar.settings", in: app, timeout: 4) else {
+                continue
+            }
             gear.tap()
-            if app.buttons["sidebar.settings.open"].waitForExistence(timeout: 2) {
-                app.buttons["sidebar.settings.open"].tap()
+            if let open = waitForHittableButton("sidebar.settings.open", in: app, timeout: 4) {
+                open.tap()
             }
-            if app.buttons["settings.done"].waitForExistence(timeout: 4) { return }
+            if app.buttons.matching(identifier: "settings.done").firstMatch.waitForExistence(timeout: 4) {
+                return
+            }
         }
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "settings-window-did-not-open"
         shot.lifetime = .keepAlways
         add(shot)
-        XCTFail(
-            "the settings window did not open (gear exists \(gear.exists), hittable \(gear.isHittable), "
-                + "frame \(gear.frame))",
-        )
+        XCTFail("the settings window did not open")
+    }
+
+    /// The morph overlay and its layout placeholder share an identifier. The
+    /// subscript throws when both are present, so this returns the one that can be tapped.
+    func waitForHittableButton(
+        _ identifier: String,
+        in app: XCUIApplication,
+        timeout: TimeInterval,
+    ) -> XCUIElement? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            let matches = app.buttons.matching(identifier: identifier)
+            for index in 0..<matches.count {
+                let button = matches.element(boundBy: index)
+                if button.exists, button.isHittable { return button }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        return nil
     }
 
     /// Bring the sidebar out, if it is not out already.
     ///
     /// Idempotent, because whether it is out depends on how the test launched:
     /// a launch with nothing selected opens it, and opening a session closes it.
-    /// The new-session row being hittable is the sidebar being in front -- it is
-    /// hidden from the accessibility tree while the conversation covers it.
+    /// A hittable new-session control or the search field means the sidebar is in
+    /// front. Both are hidden from the accessibility tree while the conversation covers it.
     ///
     /// - Parameter app: the running app.
     func openSidebar(_ app: XCUIApplication) {
-        let marker = app.buttons["sessions.new"]
-        if marker.exists, marker.isHittable { return }
-        let toggle = app.buttons["shell.sidebarToggle"]
+        if sidebarIsInFront(app) { return }
+        let toggle = app.buttons["shell.sidebarToggle"].firstMatch
         if !toggle.waitForExistence(timeout: Self.patience) {
             // A system dialog that arrived late covers the shell and eats the
             // tap. Dismiss it and look once more before calling it a failure.
@@ -960,12 +967,33 @@ class AppFlowTestBase: XCTestCase {
                 expect(toggle, "there is no way to open the sidebar")
             }
         }
+        if sidebarIsInFront(app) { return }
         toggle.tap()
-        let shown = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND hittable == true"),
-            object: marker,
-        )
-        XCTAssertEqual(XCTWaiter().wait(for: [shown], timeout: Self.patience), .completed, "the sidebar did not open")
+        let deadline = Date().addingTimeInterval(Self.patience)
+        while Date() < deadline {
+            if sidebarIsInFront(app) { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTFail("the sidebar did not open")
+    }
+
+    /// The pinned + and the morph overlay both expose `sessions.new`. Asking the
+    /// subscript for one element throws, so the old waiter could not see the
+    /// control that is actually on screen.
+    private func sidebarIsInFront(_ app: XCUIApplication) -> Bool {
+        let buttons = app.buttons.matching(identifier: "sessions.new")
+        for index in 0..<buttons.count {
+            let button = buttons.element(boundBy: index)
+            if button.exists, button.isHittable { return true }
+        }
+        for query in [app.textFields, app.searchFields] {
+            let fields = query.matching(identifier: "sidebar.search")
+            for index in 0..<fields.count {
+                let field = fields.element(boundBy: index)
+                if field.exists, field.isHittable { return true }
+            }
+        }
+        return false
     }
 
     /// Put the list of computers away.

@@ -51,6 +51,8 @@ final class LocalAgentUITests: AppFlowTestBase {
         // Tapping it starts the kernel and lands in local mode. The row is the
         // one thing that proves the transport seam is wired to a real kernel.
         row.tap()
+        dismissLocalAgentNotice(app)
+        openSidebar(app)
         XCTAssertTrue(
             app.buttons["sessions.hosts"].waitForExistence(timeout: Self.patience),
             "the on-device agent never produced a session list",
@@ -140,7 +142,9 @@ final class LocalAgentUITests: AppFlowTestBase {
         let local = app.buttons["host.row.local"]
         XCTAssertTrue(local.waitForExistence(timeout: Self.patience), "the agent list has no on-device agent")
         local.tap()
+        dismissLocalAgentNotice(app)
         closeHosts(app)
+        openSidebar(app)
 
         let rows = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "workspace."),
@@ -161,13 +165,19 @@ final class LocalAgentUITests: AppFlowTestBase {
 
         let newSession = app.buttons["sessions.new"]
         expect(newSession, "there is no way to create a session")
-        let sessionMatches = app.buttons.matching(identifier: "sessions.new")
-        var sessionTarget = newSession
-        for index in 0..<min(sessionMatches.count, 4) {
-            let candidate = sessionMatches.element(boundBy: index)
-            if candidate.isHittable { sessionTarget = candidate }
+        // The default Apple Design sidebar keeps New workspace inside the
+        // create card opened by the pinned +. The Classic sidebar already puts
+        // both buttons side by side; opening the New session popover over the
+        // Classic workspace button would eat the tap that follows.
+        if UIHit.button("sessions.newWorkspace", in: app) == nil {
+            let sessionMatches = app.buttons.matching(identifier: "sessions.new")
+            var sessionTarget = newSession
+            for index in 0..<min(sessionMatches.count, 4) {
+                let candidate = sessionMatches.element(boundBy: index)
+                if candidate.isHittable { sessionTarget = candidate }
+            }
+            sessionTarget.tap()
         }
-        sessionTarget.tap()
 
         let newWorkspace = app.buttons["sessions.newWorkspace"]
         expect(newWorkspace, "there is no way to create a workspace")
@@ -216,6 +226,16 @@ final class LocalAgentUITests: AppFlowTestBase {
             "the new workspace never appeared in the list",
         )
         attach(app, named: "local-workspaces")
+    }
+
+    /// Answer the one-time background notice that covers the shell when the
+    /// on-device agent starts for the first time in a fresh install.
+    private func dismissLocalAgentNotice(_ app: XCUIApplication) {
+        guard app.alerts.firstMatch.waitForExistence(timeout: 5) else { return }
+        let understood = app.buttons["Understood"]
+        if understood.waitForExistence(timeout: 2) {
+            understood.tap()
+        }
     }
 
     /// Keep a screenshot with the result bundle, so a failure can be looked at

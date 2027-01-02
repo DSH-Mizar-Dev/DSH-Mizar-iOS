@@ -18,6 +18,9 @@ import MizarKit
 import UIKit
 #endif
 
+/// Stateless rules exposed by the content-revision core (no retained state).
+private let contentRevisionRuleCore = ContentRevisionSyncCore()
+
 /// Serializes session-directory writes without spinning the main actor.
 private actor SessionDirectoryWriteGate {
     private var locked = false
@@ -72,7 +75,7 @@ final class AppModel {
     /// on the same host comparable, while the server, account and agent fields
     /// keep a cached directory from being applied outside the scope that
     /// persisted it.
-    fileprivate struct SessionDirectoryIdentity: Hashable, Sendable {
+    fileprivate struct SessionDirectoryIdentity: Hashable, Sendable, Codable {
         let hostId: String
         let engine: String?
         let serverMode: RemoteServerMode
@@ -101,13 +104,22 @@ final class AppModel {
 
         var hostId: String { directory.hostId }
         var engine: String? { directory.engine }
-    }
 
-    /// A session-catalog request's place in the current scope.
-    private struct SessionCatalogRequest: Equatable, Sendable {
-        let scope: SessionCatalogScope
-        let sequence: UInt64
-        let baselineCursor: String?
+        /// Stable key for the kernel's catalog sequence bookkeeping.
+        var catalogScopeKey: String {
+            [
+                String(directory.selectionGeneration),
+                String(directory.directoryGeneration),
+                String(epoch),
+                directory.hostId,
+                directory.engine ?? "",
+                directory.serverMode.rawValue,
+                directory.origin,
+                directory.accountId ?? "",
+            ]
+            .map { "\($0.utf8.count):\($0)" }
+            .joined(separator: "|")
+        }
     }
 
     private enum SessionCatalogApplyOutcome: Sendable {
@@ -656,7 +668,11 @@ final class AppModel {
     /// the relay minted is scoped on the computer's side and that is what the
     /// arriving rows were actually filtered by. `nil` is "all agents" -- an older
     /// host, or a pairing nobody has chosen for yet.
-    private(set) var engineScope: AgentEngine?
+    private(set) var engineScope: AgentEngine? {
+        didSet {
+            if engineScope != oldValue { syncDirectoryScope() }
+        }
+    }
 
     /// Which surface of ``engineScope`` the list is showing.
     ///
@@ -665,7 +681,11 @@ final class AppModel {
     /// bit: GUI transcripts (`source` is `claude_desktop` / `codex_desktop`)
     /// and CLI conversations are different destinations under one engine.
     /// DSH, OpenCode, Grok and Antigravity have no split, so their value is always `nil`.
-    private(set) var surfaceScope: AgentSurface?
+    private(set) var surfaceScope: AgentSurface? {
+        didSet {
+            if surfaceScope != oldValue { syncDirectoryScope() }
+        }
+    }
 
     /// What the computer last said about each agent's bridge.
     ///
@@ -882,18 +902,7 @@ final class AppModel {
     ///
     /// - Parameter rows: the list that was just read.
     private func adoptTitles(from rows: [SessionRow]) {
-        // Built as one value and assigned once: `titles` is observed, and a
-        // dictionary written key by key notifies the sidebar once per row -- on
-        // a 342-session machine that is 342 reasons to redraw the list that was
-        // just read, which is the class of cost this whole change is about.
-        var merged = titles
-        for row in rows {
-            guard let title = row.title, !title.isEmpty else { continue }
-            merged[row.sessionId] = title
-        }
-        if merged != titles {
-            titles = merged
-        }
+        applyDirectorySnapshot(directoryCore.mergeTitles(rows: rows))
     }
 
     /// Fetch titles for sessions that do not have one yet.
@@ -924,7 +933,7 @@ final class AppModel {
         for sessionId in missing {
             guard let frame = await stats(for: sessionId) else { continue }
             if let title = frame.title, !title.isEmpty {
-                titles[sessionId] = title
+                applyDirectorySnapshot(directoryCore.setTitle(sessionId: sessionId, title: title))
                 learned = true
             }
         }
@@ -1861,59 +1870,32 @@ final class AppModel {
 
     /// Prompts the phone is keeping back, one per session.
     ///
-    /// A send into a running turn with guided send off lands here instead of on
-    /// the wire: the operator can still take it back, and the host's queue cannot
-    /// be emptied once it has it. ``deliverHeldPromptsIfDue()`` is what hands it
-    /// over once the turn ends, and the private methods below are the only
-    /// writers -- so the bar, the delivery and the bytes on the socket cannot
-    /// disagree about what is held.
-    private(set) var pendingPrompts: [String: PendingPrompt] = [:]
+    /// Rust owns the pending/delivered maps, held-delivery tokens and retry
+    /// decisions; these two computed properties expose the store's render
+    /// mirrors so SwiftUI updates with the store.
+    var pendingPrompts: [String: PendingPrompt] { promptQueue.pendingPrompts }
 
     /// The last held prompt accepted by the host, per session.
-    ///
-    /// Consumed by the conversation screen (``acknowledgeDeliveredPrompt(_:)``)
-    /// so it can draw the sent message and follow it down before the read-back
-    /// has caught up. A delivery is a moment, not a state, which is why the
-    /// screen takes it rather than reading a bool.
-    private(set) var deliveredPrompts: [String: DeliveredPrompt] = [:]
+    var deliveredPrompts: [String: DeliveredPrompt] { promptQueue.deliveredPrompts }
 
-    /// The automatic hand-over going on for a session, if one is.
-    ///
-    /// One task per session, kept so it can be cancelled when the operator takes
-    /// the prompt back or throws it away, and so a sleeping retry cannot be
-    /// joined by a second one.
-    private var heldDeliveries: [String: HeldDelivery] = [:]
-
-    /// Sessions with a hand-over in flight right now.
-    ///
-    /// The bar's send button and the automatic delivery both end up in
-    /// ``deliverHeldPrompt(sessionId:as:)``; this is what keeps a tap during the
-    /// automatic one from sending the same text twice. A duplicate prompt would
-    /// not be a duplicate request to the host -- every send carries a fresh
-    /// `requestId` -- it would be two real messages.
-    private var deliveringHeldPrompts: Set<String> = []
-
-    /// How many times an automatic hand-over retries before leaving the prompt
-    /// in the bar for the operator.
-    ///
-    /// A failure here is usually the connection, and one retry is what covers
-    /// the blip. Past that the bar is the honest answer: the text is still
-    /// there, and the send button is one tap away.
-    private static let heldDeliveryAttempts = 3
-
-    /// A running automatic hand-over: the task and the token that owns the
-    /// dictionary entry.
-    private struct HeldDelivery {
-        let token: UUID
-        let task: Task<Void, Never>
-    }
+    @ObservationIgnored private lazy var promptQueue = PromptQueueStore(
+        sendPrompt: { [weak self] text, sessionId, mode in
+            guard let self else { return false }
+            return await self.sendPrompt(text, to: sessionId, mode: mode)
+        },
+        onLog: { [weak self] message in
+            self?.log.add(.sync, message)
+        },
+        currentHostId: { [weak self] in self?.host?.hostId },
+        sessionRows: { [weak self] in self?.sessions ?? [] },
+    )
 
     /// The task consuming host-pushed events.
     private var eventListener: Task<Void, Never>?
     /// The socket whose event stream `eventListener` consumes.
-    @ObservationIgnored private var eventListenerConnection: MizarConnection?
+    @ObservationIgnored private var eventListenerConnection: (any HostLink)?
     /// Guards a second caller while `events()` is registering its subscription.
-    @ObservationIgnored private var eventListenerStartingFor: MizarConnection?
+    @ObservationIgnored private var eventListenerStartingFor: (any HostLink)?
     /// One coalesced session-catalog refresh for a burst of `session.changed`.
     private var sessionChangedRefresh: Task<Void, Never>?
     /// A `session.changed` arrived while the catalog refresh was cooling down.
@@ -1976,6 +1958,8 @@ final class AppModel {
     /// conversation that will not load is a screen with no messages, an index
     /// that will not load is a list with no rows.
     private let indexStore: any SessionIndexStore
+    /// The session directory state machine, owned by MizarCore.
+    @ObservationIgnored private let directoryCore = AppDirectoryCore()
 
     /// The process text of turns the relay delivered while the computer was
     /// offline.
@@ -1999,10 +1983,6 @@ final class AppModel {
     /// checked write. Reusing it lets `saveChecked` answer `.unchanged` during a
     /// ten-second poll that learned nothing.
     @ObservationIgnored private var sessionDirectoryUpdatedAt: Date?
-    /// Scopes that proved `session.catalog` is unavailable on this connection.
-    @ObservationIgnored private var sessionCatalogLegacyScopes: Set<SessionCatalogScope> = []
-    /// Monotonic request order for one connection's catalog reads.
-    @ObservationIgnored private var nextSessionCatalogSequence: UInt64 = 0
     /// Changes when the exact server/account/host/agent directory below the
     /// socket changes, including an A → B → A round trip on one connection.
     @ObservationIgnored private var sessionDirectoryGeneration: UInt64 = 0
@@ -2010,8 +1990,6 @@ final class AppModel {
     /// stopped while the cache still draws it running. One timestamp per
     /// session so a failed confirmation is not retried on every poll.
     @ObservationIgnored private var newestRunRecoveryAttemptedAt: [String: Date] = [:]
-    /// The newest request whose answer has been allowed to publish.
-    @ObservationIgnored private var appliedSessionCatalogSequence: [SessionCatalogScope: UInt64] = [:]
     /// One checked write at a time. There is no main-actor polling loop while a
     /// disk store is suspended.
     @ObservationIgnored private let sessionDirectoryWriteGate = SessionDirectoryWriteGate()
@@ -2098,12 +2076,12 @@ final class AppModel {
     /// Process rows the phone is drawing, keyed by session.
     ///
     /// The open conversation reads this. Pushes and the snapshot write it.
-    /// A cache file is the copy that survives a relaunch; this is the live one.
+    /// A cache file is the copy that survives a relaunch; this is a render
+    /// mirror updated from the Rust-owned state after each mutation.
     var narrativeStates: [String: NarrativeState] = [:]
-    /// One generation per session so a slow cache write cannot replace a newer row.
-    @ObservationIgnored private var narrativePersistGeneration: [String: UInt64] = [:]
-    /// The focus last handed to the Live Activity. An unchanged sentence does not refresh the card.
-    @ObservationIgnored private var narrativeFocusPublished: [String: String] = [:]
+    /// Rust owns the mutable narrative states, persistence generations and
+    /// published Live Activity focus.
+    @ObservationIgnored private let narrativeStore = NarrativeStoreCore()
     /// Sessions a delegation hop opened that are not a live catalog row.
     /// Membership is by session id. A connected `hostSessions` row still wins.
     var delegationReadonlySessionIds: Set<String> = []
@@ -2284,11 +2262,11 @@ final class AppModel {
                 readBalance: {
                     try await connection.call(
                         "account.balance",
-                        payload: .object(["client": .object([
-                            "version": .string(Self.appVersion),
-                            "locale": .string(Locale.current.identifier),
-                            "timezoneOffsetSeconds": .number(Double(TimeZone.current.secondsFromGMT())),
-                        ])]),
+                        payload: try SessionWirePayload.accountBalance(
+                            version: Self.appVersion,
+                            locale: Locale.current.identifier,
+                            timezoneOffsetSeconds: TimeZone.current.secondsFromGMT(),
+                        ),
                         as: DeepSeekBalanceResponse.self,
                     )
                 },
@@ -2332,7 +2310,7 @@ final class AppModel {
         do {
             return try await connection.call(
                 "session.stream",
-                payload: .object(["sessionId": .string(sessionId)]),
+                payload: try SessionWirePayload.sessionId(sessionId),
                 as: StreamReplay.self,
             )
         } catch {
@@ -2353,9 +2331,9 @@ final class AppModel {
     @ObservationIgnored private let linkWatchdogCoordinator = LinkWatchdogCoordinator()
     @ObservationIgnored private let runningPollCoordinator = RunningPollCoordinator()
 
-    private var connection: MizarConnection? { connectionCoordinator.activeConnection }
+    private var connection: (any HostLink)? { connectionCoordinator.activeConnection }
 
-    private func installConnection(_ next: MizarConnection) {
+    private func installConnection(_ next: any HostLink) {
         let old = connection
         connectionCoordinator.install(next)
         guard old !== next else { return }
@@ -3494,12 +3472,12 @@ final class AppModel {
             return
         }
         guard let indexes = sessionIndexStore(for: hostId) else {
-            hasStoredIndex = false
+            applyDirectorySnapshot(directoryCore.setHasStoredIndex(false))
             log.add(.cache, "index: no exact server scope for \(hostId)")
             return
         }
         guard let storedIdentity = sessionDirectoryIdentity(for: hostId) else {
-            hasStoredIndex = false
+            applyDirectorySnapshot(directoryCore.setHasStoredIndex(false))
             log.add(.cache, "index: authorization scope for \(hostId) is incomplete")
             return
         }
@@ -3552,13 +3530,9 @@ final class AppModel {
         // The overlay is a row store of its own: a session the host never listed
         // can still have a stash body. Publish it whether or not an index exists.
         // The no-index path invents no index, cursor, title or membership.
-        stashOverlayEntries = overlay
-        publishMergedSessions()
-        // The session index and the stash overlay are separate durable records.
-        // A scoped overlay row with a readable body is enough for the failed
-        // connection screen to keep the shell instead of hiding that body.
-        hasStoredIndex = hasStoredIndex || !sessions.isEmpty
-        sessionsAreKnown = sessionsAreKnown || !overlay.isEmpty
+        applyDirectorySnapshot(
+            directoryCore.setOverlay(overlay, markSessionsKnown: !overlay.isEmpty)
+        )
 
         guard let merged = mergedForRecovery else { return }
         Task { [weak self] in
@@ -3692,44 +3666,15 @@ final class AppModel {
         return nil
     }
 
-    /// The directory currently visible in this exact agent scope.
+    /// The directory currently visible in this exact agent scope, owned by MizarCore.
     private func currentSessionIndex(hostId: String) -> SessionIndex {
-        let overlayIds = Set(stashOverlayEntries.map(\.sessionId))
-        var index = SessionIndex(
-            hostId: hostId,
-            sessions: hostSessions,
-            titles: titles.filter { !overlayIds.contains($0.key) },
-            workspaces: workspaces,
-            updatedAt: sessionDirectoryUpdatedAt ?? Date(),
-        )
-        index.historicalSessions = historicalHostSessions.isEmpty
-            ? nil
-            : historicalHostSessions
-        index.catalogCursor = sessionCatalogCursor
-        return index
+        directoryCore.currentIndex(hostId: hostId)
     }
 
     /// Project one checked directory into the model. The caller owns scope and
     /// persistence checks; this is the one publication point for catalog data.
     private func adoptSessionDirectory(_ index: SessionIndex) {
-        hostSessions = Self.scoped(index.sessions, to: engineScope)
-        historicalHostSessions = Self.scoped(index.historicalSessions ?? [], to: engineScope)
-        sessionCatalogCursor = index.catalogCursor
-        sessionDirectoryUpdatedAt = index.updatedAt
-        adoptTitles(from: hostSessions + historicalHostSessions)
-        if !index.titles.isEmpty {
-            var next = titles
-            next.merge(index.titles) { _, stored in stored }
-            if next != titles { titles = next }
-        }
-        if let storedWorkspaces = index.workspaces {
-            workspaces = Self.scoped(storedWorkspaces, to: engineScope)
-        }
-        hasStoredIndex = !hostSessions.isEmpty
-            || !historicalHostSessions.isEmpty
-            || !(workspaces ?? []).isEmpty
-        sessionsAreKnown = true
-        publishMergedSessions()
+        applyDirectorySnapshot(directoryCore.adoptIndex(index))
     }
 
     /// Restore rows proven by this exact scope's persisted workspace membership
@@ -3831,18 +3776,15 @@ final class AppModel {
             // Overlay titles are inferred from a letter. They stay on screen,
             // and they stay out of the index: the next launch must not treat
             // them as something the host said.
-            let overlayIds = Set(stashOverlayEntries.map(\.sessionId))
-            let hostTitles = titles.filter { !overlayIds.contains($0.key) }
+            let index = directoryCore.currentIndex(hostId: hostId)
             log.add(
                 .cache,
-                "index: wrote \(hostSessions.count) sessions, \(hostTitles.count) titles"
-                    + (workspaces.map { ", \($0.count) workspaces" } ?? ", no workspace list"),
+                "index: wrote \(index.sessions.count) sessions, \(index.titles.count) titles"
+                    + (index.workspaces.map { ", \($0.count) workspaces" } ?? ", no workspace list"),
             )
-            var index = currentSessionIndex(hostId: hostId)
-            index.titles = hostTitles
             switch await indexes.saveChecked(index) {
             case .persisted, .unchanged:
-                sessionDirectoryUpdatedAt = index.updatedAt
+                applyDirectorySnapshot(directoryCore.noteWritten(updatedAt: index.updatedAt))
                 return true
             case .failed:
                 log.add(.cache, "index: checked write failed; keeping the previous directory")
@@ -3930,7 +3872,13 @@ final class AppModel {
             // A pairing on a relay that is not a public one was made while a
             // self-hosted server was configured. It is not a legacy QR and it
             // is not on this account's roster: it is kept for the switch back.
-            if let baseURL = host.baseURL, !RelayTier.isPublicRelay(baseURL) {
+            // The developer relay is the same case while it is on: its room
+            // lives under the account relay's host, so `isPublicRelay` calls
+            // it public even though `hostsOnCurrentServer` deliberately keeps
+            // it. Reconciling it away deleted a pairing the next launch still
+            // needed.
+            if let baseURL = host.baseURL,
+               !RelayTier.isPublicRelay(baseURL) || DeveloperRelay.isDeveloperRelay(baseURL) {
                 kept.append(host)
                 continue
             }
@@ -4360,8 +4308,7 @@ final class AppModel {
             guard host.hostId == self.host?.hostId,
                   sessionDirectoryIdentity(for: host.hostId) == identity
             else { return applied }
-            stashOverlayEntries = confirmed
-            publishMergedSessions()
+            applyDirectorySnapshot(directoryCore.setOverlay(confirmed, markSessionsKnown: false))
         }
         return applied
     }
@@ -4381,33 +4328,50 @@ final class AppModel {
         guard host?.hostId == hostId,
               sessionDirectoryIdentity(for: hostId) == identity
         else { return }
-        stashOverlayEntries = pruned
-        publishMergedSessions()
+        applyDirectorySnapshot(directoryCore.setOverlay(pruned, markSessionsKnown: false))
     }
 
     /// Replace the host's session list and redraw, without touching the overlay store.
     private func replaceHostSessions(_ rows: [SessionRow]) {
-        hostSessions = rows
-        publishMergedSessions()
+        applyDirectorySnapshot(directoryCore.setHostRows(rows))
     }
 
-    /// The list on screen: scoped host rows plus overlay rows the host has not named.
+    /// The list on screen, projected from the directory core.
     private func publishMergedSessions() {
-        var visibleHost = Self.scoped(hostSessions, to: engineScope)
-        visibleHost = Self.surfaced(visibleHost, to: surfaceScope)
-        let hostIds = Set(visibleHost.map(\.sessionId))
-            .union(historicalSessions.map(\.sessionId))
-        let overlayRows = stashOverlayEntries
-            .filter { !hostIds.contains($0.sessionId) }
-            .map { StashSessionOverlay.sessionRow(for: $0) }
-        let merged = StashSessionOverlay.mergedList(host: visibleHost, overlay: overlayRows)
-        guard merged != sessions else { return }
-        sessions = merged
-        for row in overlayRows where titles[row.sessionId] == nil {
-            if let title = row.title, !title.isEmpty {
-                titles[row.sessionId] = title
-            }
+        applyDirectorySnapshot(directoryCore.snapshot())
+    }
+
+    private func applyDirectorySnapshot(_ snapshot: AppDirectoryCore.Snapshot?) {
+        guard let snapshot else { return }
+        if hostSessions != snapshot.hostSessions { hostSessions = snapshot.hostSessions }
+        if historicalHostSessions != snapshot.historicalHostSessions {
+            historicalHostSessions = snapshot.historicalHostSessions
         }
+        if titles != snapshot.titles { titles = snapshot.titles }
+        if workspaces != snapshot.workspaces { workspaces = snapshot.workspaces }
+        if stashOverlayEntries != snapshot.overlayEntries {
+            stashOverlayEntries = snapshot.overlayEntries
+        }
+        if sessionCatalogCursor != snapshot.catalogCursor {
+            sessionCatalogCursor = snapshot.catalogCursor
+        }
+        if sessionDirectoryUpdatedAt != snapshot.updatedAt {
+            sessionDirectoryUpdatedAt = snapshot.updatedAt
+        }
+        if sessionsAreKnown != snapshot.sessionsKnown {
+            sessionsAreKnown = snapshot.sessionsKnown
+        }
+        if hasStoredIndex != snapshot.hasStoredIndex {
+            hasStoredIndex = snapshot.hasStoredIndex
+        }
+        if sessions != snapshot.sessions { sessions = snapshot.sessions }
+    }
+
+    private func syncDirectoryScope() {
+        applyDirectorySnapshot(directoryCore.setScope(
+            engine: engineScope?.rawValue,
+            surface: surfaceScope?.rawValue,
+        ))
     }
 
     /// The replayed process text for one session, by turn number.
@@ -4482,7 +4446,7 @@ final class AppModel {
         guard host?.hostId == next.hostId,
               sessionDirectoryIdentity(for: next.hostId) == overlayIdentity
         else { return false }
-        stashOverlayEntries = overlay
+        applyDirectorySnapshot(directoryCore.setOverlay(overlay, markSessionsKnown: false))
         // The next launch opens this one. Remembered here, when the operator
         // chose it, rather than when a connection happens to succeed: where they
         // chose to be is the question the next launch asks.
@@ -4506,11 +4470,22 @@ final class AppModel {
     /// transport differs (`LocalKernelTransport` in place of a socket), which is
     /// what keeps every screen, notification and poll working unmodified.
     func enterLocalAgent() async {
+        // Choosing the on-device agent from the host list sets the persisted
+        // location, and RootView's `.task(id:)` reacts to that change while the
+        // button's own task is still booting the kernel. A second entry while
+        // the first is starting would replace the connection mid-handshake and
+        // drop both session-catalog refreshes against a moving scope.
+        guard localAgent.state != .starting else { return }
         guard !isLocalAgentMode || connection == nil else { return }
         browsingOfflineAgent = false
         disconnectCurrent()
         host = nil
         activeEndpoint = nil
+        // The in-process kernel is the single DSH agent. Give the directory
+        // scope that name so its index store resolves instead of rejecting
+        // every catalog answer as an unstable scope.
+        engineScope = .dsh
+        surfaceScope = nil
         mode = .local
         modelChoice = [:]
         phase = .connecting
@@ -4555,13 +4530,7 @@ final class AppModel {
     private func stopLocalTurns() async {
         guard let connection, isLocalAgentMode else { return }
         for row in sessions where row.running {
-            let payload = JSONValue.object(["sessionId": .string(row.sessionId)])
-            _ = try? await loggedCall(
-                "session.cancel",
-                payload: payload,
-                on: connection,
-                as: AcceptanceResult.self,
-            )
+            await loggedCancel(row.sessionId, on: connection)
         }
     }
 
@@ -4915,8 +4884,7 @@ final class AppModel {
             log.add(.cache, "onboarding: overlay discarded; its exact scope changed")
             return false
         }
-        stashOverlayEntries = overlay
-        publishMergedSessions()
+        applyDirectorySnapshot(directoryCore.setOverlay(overlay, markSessionsKnown: false))
 
         if case .supported(let overview) = snapshot.usage {
             saveCachedUsage(overview, hostId: host.hostId)
@@ -4965,15 +4933,7 @@ final class AppModel {
         // The cross belonged to the link that was just closed. A redial, or a
         // different computer, is a new picture.
         linkFailure = nil
-        hostSessions = []
-        historicalHostSessions = []
-        sessionCatalogCursor = nil
-        sessionDirectoryUpdatedAt = nil
-        sessionCatalogLegacyScopes.removeAll()
-        appliedSessionCatalogSequence.removeAll()
-        sessions = []
-        stashOverlayEntries = []
-        sessionsAreKnown = false
+        applyDirectorySnapshot(directoryCore.clearAll())
         if !preserveSelection {
             selectedSessionId = nil
         }
@@ -4984,9 +4944,6 @@ final class AppModel {
         // computer's own list: leaving it in place means the next machine's sessions
         // are drawn under this one's workspace names -- and a deleted workspace
         // belonging to a computer this phone is no longer paired with comes back.
-        titles = [:]
-        workspaces = nil
-        hasStoredIndex = false
         // The catalogues, the pending set and the host events are that computer's too,
         // and they are kept rather than re-read: leaving them is how the second
         // machine's picker offered the first machine's models. They are also
@@ -5004,16 +4961,9 @@ final class AppModel {
         // A held prompt belongs to a session on the machine being left. It
         // cannot be sent anywhere else, and carrying it over would put a bar
         // over a conversation on the next computer with words typed about this
-        // one. The log says it was dropped rather than sent, so a prompt that
-        // never arrives has an answer in the export.
-        if !pendingPrompts.isEmpty {
-            log.add(.sync, "\(pendingPrompts.count) held prompt(s) dropped with the computer they were for")
-        }
-        for delivery in heldDeliveries.values { delivery.task.cancel() }
-        heldDeliveries = [:]
-        deliveringHeldPrompts = []
-        pendingPrompts = [:]
-        deliveredPrompts = [:]
+        // one. The Rust queue logs the drop and returns the tokens of tasks to
+        // cancel.
+        promptQueue.clearForHostSwitch()
         // A choice about the next session on *that* machine, and the next machine
         // may not offer the model at all.
         newSessionModel = nil
@@ -5278,58 +5228,59 @@ final class AppModel {
     /// foreground refresh, reconnect, push, foreground return and the running
     /// poll share ordering, authorization and persistence rules.
     private func refreshSessionCatalog(
-        on connection: MizarConnection,
+        on connection: any HostLink,
         includeLegacyWorkspaces: Bool,
         historyValidity: (@MainActor () -> Bool)? = nil,
     ) async throws -> SessionCatalogApplyOutcome {
-        guard let request = beginSessionCatalogRequest(),
+        guard let scope = sessionCatalogScope,
               historyValidity?() ?? true
         else { return .ignored }
+        let scopeKey = scope.catalogScopeKey
+        let request = directoryCore.beginRequest(scopeKey: scopeKey, hostId: scope.hostId)
 
-        if !sessionCatalogLegacyScopes.contains(request.scope) {
+        if !directoryCore.isLegacyScope(scopeKey: scopeKey) {
             do {
-                let payload: JSONValue
-                if let cursor = request.baselineCursor {
-                    payload = .object(["cursor": .string(cursor)])
-                } else {
-                    payload = .object([:])
-                }
+                let payload = try SessionWirePayload.sessionCatalog(cursor: request.baselineCursor)
                 let response = try await loggedCall(
                     "session.catalog",
                     payload: payload,
                     on: connection,
                     as: SessionCatalogResult.self,
                 )
-                guard historyValidity?() ?? true else { return .ignored }
+                guard historyValidity?() ?? true else {
+                    directoryCore.rejectPrepared(requestId: request.requestId)
+                    return .ignored
+                }
                 guard !response.complete || response.reset || request.baselineCursor != nil else {
+                    directoryCore.rejectPrepared(requestId: request.requestId)
                     log.add(
                         .sync,
                         "catalog: complete delta without its request baseline cursor was ignored",
                     )
                     return .ignored
                 }
-                let committed = await commitSessionDirectory(
-                    for: request,
+                guard let proposed = directoryCore.prepareCatalog(
+                    requestId: request.requestId,
+                    currentScopeKey: sessionCatalogScope?.catalogScopeKey,
+                    result: response,
                     allowCursorAdvance: response.complete,
-                ) { baseline in
-                    var proposed = SessionDirectory.applyingCatalog(
-                        response,
-                        to: baseline,
-                        agentId: request.scope.engine,
-                    )
-                    if !response.complete {
-                        // An incomplete page may merge the rows it did send,
-                        // but it cannot prove removals or advance beyond the
-                        // unknown gap.
-                        proposed.catalogCursor = baseline.catalogCursor
-                    }
-                    return proposed
-                }
+                ) else { return .ignored }
+                let committed = await commitPreparedSessionDirectory(
+                    requestId: request.requestId,
+                    proposed: proposed,
+                    scope: scope,
+                )
                 return committed ? .applied(complete: response.complete) : .ignored
             } catch let error as MizarError where error.known == .notImplemented {
-                guard request.scope == sessionCatalogScope else { return .ignored }
-                sessionCatalogLegacyScopes.insert(request.scope)
+                guard sessionCatalogScope?.catalogScopeKey == scopeKey else {
+                    directoryCore.rejectPrepared(requestId: request.requestId)
+                    return .ignored
+                }
+                directoryCore.noteLegacyScope(scopeKey: scopeKey)
                 log.add(.sync, "catalog: session.catalog.v1 unavailable; using legacy merge for this connection")
+            } catch {
+                directoryCore.rejectPrepared(requestId: request.requestId)
+                throw error
             }
         }
 
@@ -5339,7 +5290,10 @@ final class AppModel {
             as: SessionListResult.self,
         )
         guard historyValidity?() ?? true,
-              request.scope == sessionCatalogScope else { return .ignored }
+              sessionCatalogScope?.catalogScopeKey == scopeKey else {
+            directoryCore.rejectPrepared(requestId: request.requestId)
+            return .ignored
+        }
         var workspaceResult: WorkspaceListResult?
         if includeLegacyWorkspaces {
             // Workspace is optional after the session list. A failure leaves the
@@ -5351,40 +5305,24 @@ final class AppModel {
                 as: WorkspaceListResult.self,
             )
             guard historyValidity?() ?? true,
-                  request.scope == sessionCatalogScope else { return .ignored }
-        }
-        let committed = await commitSessionDirectory(
-            for: request,
-            allowCursorAdvance: false,
-        ) { baseline in
-            var proposed = SessionDirectory.applyingLegacyList(
-                result.items,
-                to: baseline,
-                agentId: request.scope.engine,
-            )
-            if let workspaceResult, workspaceResult.complete {
-                proposed.workspaces = mergingLegacyWorkspaceMembership(
-                    workspaceResult.items,
-                    into: proposed.workspaces,
-                    listedSessionIds: Set(result.items.map(\.sessionId)),
-                    retainedSessionIds: Set(proposed.sessions.map(\.sessionId)),
-                )
+                  sessionCatalogScope?.catalogScopeKey == scopeKey else {
+                directoryCore.rejectPrepared(requestId: request.requestId)
+                return .ignored
             }
-            return proposed
         }
-        return committed ? .applied(complete: true) : .ignored
-    }
-
-    /// Claim a request before its first suspension. The cursor is part of the
-    /// request so a delta can only land on the directory it was computed from.
-    private func beginSessionCatalogRequest() -> SessionCatalogRequest? {
-        guard let scope = sessionCatalogScope else { return nil }
-        nextSessionCatalogSequence &+= 1
-        return SessionCatalogRequest(
+        guard let proposed = directoryCore.prepareLegacyList(
+            requestId: request.requestId,
+            currentScopeKey: sessionCatalogScope?.catalogScopeKey,
+            items: result.items,
+            workspaceItems: workspaceResult?.items,
+            workspacesComplete: workspaceResult?.complete ?? false,
+        ) else { return .ignored }
+        let committed = await commitPreparedSessionDirectory(
+            requestId: request.requestId,
+            proposed: proposed,
             scope: scope,
-            sequence: nextSessionCatalogSequence,
-            baselineCursor: sessionCatalogCursor,
         )
+        return committed ? .applied(complete: true) : .ignored
     }
 
     /// Run one main-actor directory mutation and checked write while holding
@@ -5398,70 +5336,68 @@ final class AppModel {
         return result
     }
 
-    /// Publish and persist one directory transaction.
-    private func commitSessionDirectory(
-        for request: SessionCatalogRequest,
-        allowCursorAdvance: Bool,
-        transform: @MainActor (SessionIndex) -> SessionIndex,
+    /// Persist one prepared catalog transaction, then let MizarCore publish it.
+    private func commitPreparedSessionDirectory(
+        requestId: UInt64,
+        proposed: SessionIndex,
+        scope: SessionCatalogScope,
     ) async -> Bool {
         let committed = await withSessionDirectoryWrite { () -> Bool in
-            guard request.scope == sessionCatalogScope,
-                  request.sequence > (appliedSessionCatalogSequence[request.scope] ?? 0),
-                  request.baselineCursor == sessionCatalogCursor,
-                  let indexes = sessionIndexStore(for: request.scope.hostId)
-            else {
+            guard let indexes = sessionIndexStore(for: scope.hostId) else {
+                directoryCore.rejectPrepared(requestId: requestId)
                 log.add(.cache, "catalog: answer dropped before commit; its scope or cursor baseline changed")
                 return false
             }
-
-            let baseline = currentSessionIndex(hostId: request.scope.hostId)
-            var next = transform(baseline)
-            next.hostId = request.scope.hostId
-            if !allowCursorAdvance {
-                next.catalogCursor = request.baselineCursor
-            }
-            switch await indexes.saveChecked(next) {
+            switch await indexes.saveChecked(proposed) {
             case .persisted, .unchanged:
                 break
             case .failed, .unverified:
+                directoryCore.rejectPrepared(requestId: requestId)
                 log.add(.cache, "catalog: checked write did not persist; rows, removals and cursor stay uncommitted")
                 return false
             }
-            guard request.scope == sessionCatalogScope,
-                  request.baselineCursor == sessionCatalogCursor
-            else { return false }
-            adoptSessionDirectory(next)
-            appliedSessionCatalogSequence[request.scope] = request.sequence
+            guard let currentScope = sessionCatalogScope,
+                  currentScope.catalogScopeKey == scope.catalogScopeKey else {
+                directoryCore.rejectPrepared(requestId: requestId)
+                log.add(.cache, "catalog: answer dropped before commit; its scope or cursor baseline changed")
+                return false
+            }
+            guard let snapshot = directoryCore.commitPrepared(
+                requestId: requestId,
+                currentScopeKey: currentScope.catalogScopeKey,
+            ) else {
+                log.add(.cache, "catalog: answer dropped before commit; its scope or cursor baseline changed")
+                return false
+            }
+            applyDirectorySnapshot(snapshot)
             // The catalog is the only thing that can hand this phone a trusted
             // content revision; schedule the body re-stage from exactly what
             // was just adopted, in exactly this directory identity.
             scheduleContentRevisionSyncs(
-                directory: request.scope.directory,
+                directory: scope.directory,
                 activeRows: hostSessions,
             )
             return true
         }
         guard committed else { return false }
-
-        guard request.scope == sessionCatalogScope else { return false }
+        guard sessionCatalogScope?.catalogScopeKey == scope.catalogScopeKey else { return false }
         guard !stashOverlayEntries.isEmpty else { return true }
-        let hostId = request.scope.hostId
+        let hostId = scope.hostId
         let known = Set(hostSessions.map(\.sessionId))
         guard stashOverlayEntries.contains(where: { known.contains($0.sessionId) }) else {
             return true
         }
         _ = await stashOverlay.prune(
             hostId: hostId,
-            scopeKey: request.scope.directory.stashOverlayScopeKey,
+            scopeKey: scope.directory.stashOverlayScopeKey,
             knownSessionIds: known,
         )
         let pruned = await confirmedStashOverlay(
             hostId: hostId,
-            identity: request.scope.directory,
+            identity: scope.directory,
         )
-        guard request.scope == sessionCatalogScope else { return false }
-        stashOverlayEntries = pruned
-        publishMergedSessions()
+        guard sessionCatalogScope?.catalogScopeKey == scope.catalogScopeKey else { return false }
+        applyDirectorySnapshot(directoryCore.setOverlay(pruned, markSessionsKnown: false))
         return true
     }
 
@@ -5478,48 +5414,12 @@ final class AppModel {
         listedSessionIds: Set<String>,
         retainedSessionIds: Set<String>,
     ) -> [WorkspaceRow] {
-        var previous: [String: WorkspaceRow] = [:]
-        for workspace in current ?? [] {
-            previous[workspace.workspaceId] = workspace
-        }
-        var assignedByFresh: [String: Set<String>] = [:]
-        for workspace in fresh {
-            for sessionId in workspace.sessionIds ?? [] {
-                assignedByFresh[sessionId, default: []].insert(workspace.workspaceId)
-            }
-        }
-        return fresh.map { row in
-            guard let oldMembership = previous[row.workspaceId]?.sessionIds else {
-                return row
-            }
-            let sessionIds: [String]
-            if let explicit = row.sessionIds {
-                if explicit.isEmpty {
-                    sessionIds = oldMembership.filter { sessionId in
-                        !listedSessionIds.contains(sessionId)
-                            && retainedSessionIds.contains(sessionId)
-                            && assignedByFresh[sessionId]?.contains(where: {
-                                $0 != row.workspaceId
-                            }) != true
-                    }
-                } else {
-                    sessionIds = explicit
-                }
-            } else {
-                sessionIds = oldMembership.filter { sessionId in
-                    assignedByFresh[sessionId]?.contains(where: {
-                        $0 != row.workspaceId
-                    }) != true
-                }
-            }
-            return WorkspaceRow(
-                workspaceId: row.workspaceId,
-                path: row.path,
-                title: row.title,
-                sessionIds: sessionIds,
-                engine: row.engine,
-            )
-        }
+        WorkspaceCatalog.mergingLegacyMembership(
+            fresh,
+            into: current,
+            listedSessionIds: listedSessionIds,
+            retainedSessionIds: retainedSessionIds,
+        )
     }
 
     /// One read of the world the poll exists for: the session list.
@@ -5650,7 +5550,7 @@ final class AppModel {
                     continue
                 }
                 if name == "narrative.update" || name == "narrative.answer" {
-                    if let event = NarrativeReducer.decode(name: name, data: data) {
+                    if let event = NarrativeCore.decode(name: name, data: data) {
                         self.absorbNarrative(event)
                     }
                     continue
@@ -5820,12 +5720,10 @@ final class AppModel {
         guard let sessionId = data["sessionId"]?.stringValue, !sessionId.isEmpty, !removed else { return }
         bumpSessionLiveRefresh(sessionId)
         guard let running = data["running"]?.boolValue,
-              let index = hostSessions.firstIndex(where: { $0.sessionId == sessionId }),
-              hostSessions[index].running != running
+              let row = hostSessions.first(where: { $0.sessionId == sessionId }),
+              row.running != running
         else { return }
-        var rows = hostSessions
-        rows[index] = rows[index].settingRunning(running)
-        replaceHostSessions(rows)
+        applyDirectorySnapshot(directoryCore.setRunning(sessionId: sessionId, running: running))
     }
 
     /// Move the live-refresh generation for one session.
@@ -5856,7 +5754,7 @@ final class AppModel {
     /// delivered it. A stream from a replaced connection owns nothing here.
     private func applyEngineStatus(
         _ data: JSONValue,
-        from opened: MizarConnection,
+        from opened: any HostLink,
         tag: HostTag,
     ) {
         guard connection === opened,
@@ -5926,12 +5824,23 @@ final class AppModel {
             "requestId": .string(approval.requestId),
             "outcome": .string(outcome.rawValue),
         ])
-        let accepted = (try? await loggedCall(
-            "approval.answer",
-            payload: payload,
-            on: connection,
-            as: AcceptanceResult.self,
-        ))?.accepted ?? false
+        let started = ContinuousClock.now
+        let accepted: Bool
+        do {
+            let result = try await connection.answerApproval(
+                requestId: approval.requestId,
+                outcome: outcome.rawValue,
+            )
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("approval.answer", payload: payload, since: started, error: nil)
+            accepted = result.accepted
+        } catch {
+            logRequest("approval.answer", payload: payload, since: started, error: error)
+            accepted = false
+        }
         // An approval that lets the agent continue is a prompt by another name:
         // the host is about to run a turn for this session, and the app does not
         // re-read the list after answering. Direct evidence, like a send.
@@ -5950,22 +5859,32 @@ final class AppModel {
     func answerQuestion(_ question: PendingQuestion, answers: [QuestionAnswer]) async -> Bool {
         guard let connection, let tag = currentTag else { return false }
         let selectedAtStart = selectedSessionId
-        let payload = JSONValue.object(["callId": .string(question.callId)])
         let batch = QuestionAnswerBatch(answers: answers)
         guard let encoded = try? JSONEncoder().encode(batch),
-              let value = try? JSONDecoder().decode(JSONValue.self, from: encoded)
+              let value = try? JSONDecoder().decode(JSONValue.self, from: encoded),
+              case .object(let batchFields) = value
         else { return false }
-        var merged = payload
-        if case .object(var fields) = merged, case .object(let batchFields) = value {
-            for (key, fieldValue) in batchFields { fields[key] = fieldValue }
-            merged = .object(fields)
+        var fields: [String: JSONValue] = ["callId": .string(question.callId)]
+        for (key, fieldValue) in batchFields { fields[key] = fieldValue }
+        let payload = JSONValue.object(fields)
+        let answersJson = String(decoding: encoded, as: UTF8.self)
+        let started = ContinuousClock.now
+        let accepted: Bool
+        do {
+            let result = try await connection.answerQuestion(
+                callId: question.callId,
+                answersJson: answersJson,
+            )
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("question.answer", payload: payload, since: started, error: nil)
+            accepted = result.accepted
+        } catch {
+            logRequest("question.answer", payload: payload, since: started, error: error)
+            accepted = false
         }
-        let accepted = (try? await loggedCall(
-            "question.answer",
-            payload: merged,
-            on: connection,
-            as: AcceptanceResult.self,
-        ))?.accepted ?? false
         guard tag == currentTag else { return false }
         // An answer that continues a turn is a prompt by another name. The
         // list is not re-read after this call, so the accepted answer is the
@@ -6058,9 +5977,18 @@ final class AppModel {
         let hostSettings = pluginCapabilities.contains("session.settings.v1")
         let hostQueue = pluginCapabilities.contains("session.queue.v1")
         let engine = info.engines?.first { $0.id == agentId }
+        // A host that implements `session.settings.v1` can still fail to name
+        // an engine's settings on a fresh session. OpenCode's frozen-settings
+        // probe reads the session's model, and a session created without one
+        // has no model until the first selection -- so the probe answers nil
+        // and the picker stayed disabled with "Checking settings support"
+        // forever. The host-level capability is the contract; a missing
+        // per-engine probe is not a refusal. Explicit `supported: false` still
+        // wins, and a failed settings read still leaves the revision unknown.
+        let engineSettings = engine?.capabilities?.settings?.supported
         let settings = RemoteFeatureCapability.resolve(
             hostAdvertises: hostSettings,
-            engineSupport: engine?.capabilities?.settings?.supported,
+            engineSupport: engineSettings ?? (hostSettings ? true : nil),
         )
         let queue = RemoteFeatureCapability.resolve(
             hostAdvertises: hostQueue,
@@ -6212,16 +6140,11 @@ final class AppModel {
 
         // What this phone holds, in the shape the host diffs against. Empty is
         // a legitimate value: a reinstalled phone asks for everything.
-        let known = agentSkills.map { skill in
-            JSONValue.object([
-                "id": .string(skill.id),
-                "fingerprint": .string(skill.fingerprint),
-            ])
-        }
+        let known = agentSkills.map { (id: $0.id, fingerprint: $0.fingerprint) }
         do {
             let delta = try await loggedCall(
                 "skill.catalog",
-                payload: .object(["known": .array(known)]),
+                payload: try SessionWirePayload.skillCatalog(known),
                 on: connection,
                 as: AgentSkillDelta.self,
             )
@@ -6348,6 +6271,7 @@ final class AppModel {
         // same prompt idempotent, and reusing one would make a second, genuinely
         // different prompt look like a duplicate.
         let requestId = UUID().uuidString
+        let modeWire = mode.isExplicitOnTheWire ? mode.rawValue : ""
         var fields: [String: JSONValue] = [
             "sessionId": .string(sessionId),
             "text": .string(text),
@@ -6357,14 +6281,26 @@ final class AppModel {
         // has never heard of the field; spelling out the default on every send
         // would put every ordinary prompt behind a newer plugin. See
         // ``PromptMode/isExplicitOnTheWire``.
-        if mode.isExplicitOnTheWire { fields["mode"] = .string(mode.rawValue) }
+        if !modeWire.isEmpty { fields["mode"] = .string(modeWire) }
         do {
-            let result = try await loggedCall(
-                "session.prompt",
-                payload: .object(fields),
-                on: connection,
-                as: PromptResult.self,
-            )
+            let started = ContinuousClock.now
+            let result: PromptResult
+            do {
+                result = try await connection.sendSessionPrompt(
+                    sessionId: sessionId,
+                    text: text,
+                    requestId: requestId,
+                    mode: modeWire,
+                )
+                if self.connection === connection {
+                    lastHostContactAt = Date()
+                    refreshHostLiveness()
+                }
+                logRequest("session.prompt", payload: .object(fields), since: started, error: nil)
+            } catch {
+                logRequest("session.prompt", payload: .object(fields), since: started, error: error)
+                throw error
+            }
             // Direct evidence, before any list read: the host has accepted a
             // prompt, so a turn is executing for this session whether or not the
             // list the app holds says so. See ``notePromptAccepted(for:)``.
@@ -6416,17 +6352,26 @@ final class AppModel {
         // attachments exist, and an empty string is a different request from no
         // text at all to a host that trims.
         if !text.isEmpty { fields["text"] = .string(text) }
-        if mode.isExplicitOnTheWire { fields["mode"] = .string(mode.rawValue) }
+        let modeWire = mode.isExplicitOnTheWire ? mode.rawValue : ""
+        if !modeWire.isEmpty { fields["mode"] = .string(modeWire) }
+        let started = ContinuousClock.now
         do {
-            let result = try await loggedCall(
-                "session.prompt",
-                payload: .object(fields),
-                on: connection,
-                as: PromptResult.self,
+            let result = try await connection.sendSessionAttachments(
+                sessionId: sessionId,
+                text: text,
+                requestId: requestId,
+                mode: modeWire,
+                attachmentIds: attachmentIds,
             )
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("session.prompt", payload: .object(fields), since: started, error: nil)
             if result.accepted { notePromptAccepted(for: sessionId) }
             return result.accepted
         } catch {
+            logRequest("session.prompt", payload: .object(fields), since: started, error: error)
             lastError = Self.describe(error)
             return false
         }
@@ -6438,7 +6383,7 @@ final class AppModel {
     /// - Parameter sessionId: the session to ask about.
     /// - Returns: what would be sent when its turn ends.
     func pendingPrompt(for sessionId: String) -> PendingPrompt? {
-        pendingPrompts[sessionId]
+        promptQueue.pendingPrompt(for: sessionId)
     }
 
     /// The delegated children of one session, as the host lists them.
@@ -6473,20 +6418,15 @@ final class AppModel {
     /// - Returns: whether it was held. An empty prompt is not.
     @discardableResult
     func holdPrompt(_ text: String, for sessionId: String) -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isHistoricalSession(sessionId) else { return false }
-        if var held = pendingPrompts[sessionId] {
-            held.append(trimmed)
-            pendingPrompts[sessionId] = held
-            log.add(.sync, "held another prompt for \(sessionId) until its turn ends")
-        } else {
-            pendingPrompts[sessionId] = PendingPrompt(sessionId: sessionId, text: trimmed)
-            log.add(.sync, "held a prompt for \(sessionId) until its turn ends")
-        }
+        let held = promptQueue.holdPrompt(
+            text,
+            for: sessionId,
+            historical: isHistoricalSession(sessionId),
+        )
         // The turn may already be over as far as the app knows -- a send that
         // raced the host's own ending -- in which case this hands it over now.
-        deliverHeldPromptsIfDue()
-        return true
+        if held { deliverHeldPromptsIfDue() }
+        return held
     }
 
     /// Take the held prompt back, for the field.
@@ -6494,19 +6434,14 @@ final class AppModel {
     /// - Returns: the prompt, or `nil` when there was none.
     @discardableResult
     func takePendingPrompt(for sessionId: String) -> PendingPrompt? {
-        guard let held = pendingPrompts.removeValue(forKey: sessionId) else { return nil }
-        cancelHeldDelivery(for: sessionId)
-        log.add(.sync, "held prompt for \(sessionId) taken back to the field")
-        return held
+        promptQueue.takePendingPrompt(for: sessionId)
     }
 
     /// Throw the held prompt away.
     ///
     /// - Parameter sessionId: the session to empty.
     func discardPendingPrompt(for sessionId: String) {
-        guard pendingPrompts.removeValue(forKey: sessionId) != nil else { return }
-        cancelHeldDelivery(for: sessionId)
-        log.add(.sync, "held prompt for \(sessionId) discarded")
+        promptQueue.discardPendingPrompt(for: sessionId)
     }
 
     /// Hand the held prompt over now.
@@ -6524,13 +6459,7 @@ final class AppModel {
     /// - Returns: whether the host accepted it.
     @discardableResult
     func sendPendingPrompt(for sessionId: String, as mode: PromptMode) async -> Bool {
-        guard !deliveringHeldPrompts.contains(sessionId) else { return false }
-        // A retry that is only sleeping is superseded by this tap: the text is
-        // the same text, and two hand-overs would be two messages.
-        cancelHeldDelivery(for: sessionId)
-        let accepted = await deliverHeldPrompt(sessionId: sessionId, as: mode)
-        if !accepted { stallHeldDelivery(for: sessionId) }
-        return accepted
+        await promptQueue.sendPendingPrompt(for: sessionId, as: mode)
     }
 
     /// Note that the conversation screen has drawn a delivered prompt.
@@ -6541,8 +6470,7 @@ final class AppModel {
     ///
     /// - Parameter delivered: the delivery the screen handled.
     func acknowledgeDeliveredPrompt(_ delivered: DeliveredPrompt) {
-        guard deliveredPrompts[delivered.sessionId]?.id == delivered.id else { return }
-        deliveredPrompts.removeValue(forKey: delivered.sessionId)
+        promptQueue.acknowledgeDeliveredPrompt(delivered)
     }
 
     /// Hand over every held prompt whose turn has ended.
@@ -6554,117 +6482,7 @@ final class AppModel {
     /// the conversation page is not consulted (it exists only while a session is
     /// open).
     private func deliverHeldPromptsIfDue() {
-        guard !pendingPrompts.isEmpty, phase == .ready, connection != nil else { return }
-        for (sessionId, held) in pendingPrompts {
-            guard !held.automaticDeliveryStalled else { continue }
-            guard heldDeliveries[sessionId] == nil,
-                  !deliveringHeldPrompts.contains(sessionId) else { continue }
-            guard let row = sessions.first(where: { $0.sessionId == sessionId }), !row.running else { continue }
-            startHeldDelivery(for: sessionId)
-        }
-    }
-
-    /// Start the automatic hand-over for one session.
-    /// - Parameter sessionId: the session whose turn has ended.
-    private func startHeldDelivery(for sessionId: String) {
-        let token = UUID()
-        let task = Task { [weak self] in
-            guard let self else { return }
-            await self.runHeldDelivery(for: sessionId)
-            // Only the delivery that still owns the entry may clear it: a
-            // cancelled retry waking up late must not remove its replacement,
-            // which would then be doubled by the next read.
-            guard self.heldDeliveries[sessionId]?.token == token else { return }
-            self.heldDeliveries.removeValue(forKey: sessionId)
-        }
-        heldDeliveries[sessionId] = HeldDelivery(token: token, task: task)
-    }
-
-    /// Try to hand a held prompt over, with a couple of retries.
-    /// - Parameter sessionId: the session whose turn has ended.
-    private func runHeldDelivery(for sessionId: String) async {
-        for attempt in 0..<Self.heldDeliveryAttempts {
-            guard !Task.isCancelled else { return }
-            guard pendingPrompts[sessionId] != nil else { return }
-            // The turn may have started again -- another phone, the computer,
-            // or a prompt that went out over the socket just now -- in which
-            // case the held one is for the end of *that* turn.
-            guard let row = sessions.first(where: { $0.sessionId == sessionId }), !row.running else { return }
-            if await deliverHeldPrompt(sessionId: sessionId, as: .queue) { return }
-            guard attempt + 1 < Self.heldDeliveryAttempts else { break }
-            do {
-                try await Task.sleep(for: .seconds(attempt == 0 ? 2 : 4))
-            } catch {
-                return
-            }
-        }
-        // Out of attempts. The bar keeps the text and its send key; nothing here
-        // asks the host again until the operator does.
-        stallHeldDelivery(for: sessionId)
-        log.add(.sync, "held prompt for \(sessionId) could not be sent automatically; it stays in the bar")
-    }
-
-    /// Stop the automatic hand-over for a session without emptying the bar.
-    ///
-    /// - Parameter sessionId: the session whose held prompt stays put.
-    private func stallHeldDelivery(for sessionId: String) {
-        guard var held = pendingPrompts[sessionId] else { return }
-        held.stallAutomaticDelivery()
-        pendingPrompts[sessionId] = held
-    }
-
-    /// The one place a held prompt leaves the phone.
-    ///
-    /// - Parameters:
-    ///   - sessionId: the session it belongs to.
-    ///   - mode: how the host should take it. See ``PromptMode``.
-    /// - Returns: whether the host accepted it.
-    private func deliverHeldPrompt(sessionId: String, as mode: PromptMode) async -> Bool {
-        guard !deliveringHeldPrompts.contains(sessionId) else { return false }
-        guard let held = pendingPrompts.removeValue(forKey: sessionId) else { return false }
-        deliveringHeldPrompts.insert(sessionId)
-        defer { deliveringHeldPrompts.remove(sessionId) }
-        // Which computer this prompt is for. The request is a suspension, and a
-        // host switch clears `pendingPrompts` while it is in flight -- without
-        // this, a failure would put the old computer's held prompt back under the
-        // new one, and a success would draw it there.
-        let hostId = host?.hostId
-        let accepted = await sendPrompt(held.text, to: sessionId, mode: mode)
-        guard host?.hostId == hostId else {
-            log.add(.sync, "held prompt for \(sessionId) finished after its computer was left; dropped")
-            return accepted
-        }
-        guard accepted else {
-            restore(held, for: sessionId)
-            log.add(.sync, "held prompt for \(sessionId) was refused; it stays in the bar")
-            return false
-        }
-        deliveredPrompts[sessionId] = DeliveredPrompt(sessionId: sessionId, text: held.text)
-        log.add(.sync, "held prompt for \(sessionId) sent (\(mode.rawValue))")
-        return true
-    }
-
-    /// Put a refused prompt back in the bar.
-    ///
-    /// Anything typed while the request was in flight was held after it, and
-    /// keeps its order behind it.
-    ///
-    /// - Parameters:
-    ///   - held: the prompt the host refused.
-    ///   - sessionId: the session it belongs to.
-    private func restore(_ held: PendingPrompt, for sessionId: String) {
-        if var existing = pendingPrompts[sessionId] {
-            existing.prepend(held.text)
-            pendingPrompts[sessionId] = existing
-        } else {
-            pendingPrompts[sessionId] = held
-        }
-    }
-
-    /// Stop a sleeping retry for one session.
-    /// - Parameter sessionId: the session whose delivery is no longer wanted.
-    private func cancelHeldDelivery(for sessionId: String) {
-        heldDeliveries.removeValue(forKey: sessionId)?.task.cancel()
+        promptQueue.deliverIfDue(ready: phase == .ready, connected: connection != nil)
     }
 
     /// Upload one attachment over the socket that is already open.
@@ -6906,7 +6724,7 @@ final class AppModel {
         do {
             let result = try await connection.call(
                 "relay.set",
-                payload: .object(["url": .string(desired)]),
+                payload: try SessionWirePayload.relaySet(url: desired),
                 as: RelaySetResult.self,
             )
             guard relayTierIsCurrent(tag, validity: validity) else { return }
@@ -6979,16 +6797,7 @@ final class AppModel {
         // The old lists were already filtered before this correction arrived.
         // Re-filtering them cannot recover rows discarded under the wrong
         // engine and would carry another agent's rows across the boundary.
-        hostSessions = []
-        historicalHostSessions = []
-        workspaces = nil
-        titles = [:]
-        sessionCatalogCursor = nil
-        sessionDirectoryUpdatedAt = nil
-        sessions = []
-        hasStoredIndex = false
-        sessionsAreKnown = false
-        publishMergedSessions()
+        applyDirectorySnapshot(directoryCore.clearAll())
         guard let selectedHost = host else { return }
         var current = selectedHost
         let wire = engine.rawValue
@@ -7775,8 +7584,14 @@ final class AppModel {
         // then add the new session locally if the host has not listed it yet.
         let beforeSessions = hostSessions
         let beforeWorkspaces = workspaces
+        let started = ContinuousClock.now
         do {
-            let result = try await loggedCall("session.create", payload: payload, on: connection, as: CreateSessionResult.self)
+            let result = try await connection.createSession(cwd: cwd)
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("session.create", payload: payload, since: started, error: nil)
             await refreshSessions()
             if select { selectedSessionId = result.sessionId }
             adoptCreatedSession(
@@ -7788,6 +7603,7 @@ final class AppModel {
             await persistIndex()
             return result.sessionId
         } catch {
+            logRequest("session.create", payload: payload, since: started, error: error)
             phase = .failed(Self.describe(error, authority: host?.authority))
             return nil
         }
@@ -7816,19 +7632,19 @@ final class AppModel {
             agentAvailable: true,
             cwd: cwd,
         )
-        hostSessions = CreatedSessionAdoption.sessionsAfterCreate(
+        let nextSessions = CreatedSessionAdoption.sessionsAfterCreate(
             current: hostSessions,
             previous: oldSessions,
             new: row,
         )
-        publishMergedSessions()
+        applyDirectorySnapshot(directoryCore.setHostRows(nextSessions))
         guard let next = CreatedSessionAdoption.workspacesAfterCreate(
             current: workspaces,
             previous: oldWorkspaces,
             cwd: cwd,
             sessionId: sessionId,
         ) else { return }
-        workspaces = next
+        applyDirectorySnapshot(directoryCore.setWorkspaces(next))
     }
 
     /// Branch through the selected turn's exact inclusive log boundary.
@@ -7847,8 +7663,19 @@ final class AppModel {
             "sessionId": .string(sessionId),
             "atSeq": .integer(Int64(atSeq)),
         ])
-        struct ForkResult: Decodable, Sendable { let sessionId: String }
-        let result = try await loggedCall("session.fork", payload: payload, on: connection, as: ForkResult.self)
+        let started = ContinuousClock.now
+        let result: HostForkResult
+        do {
+            result = try await connection.forkSession(sessionId: sessionId, atSeq: Int64(atSeq))
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("session.fork", payload: payload, since: started, error: nil)
+        } catch {
+            logRequest("session.fork", payload: payload, since: started, error: error)
+            throw error
+        }
         guard !Task.isCancelled, connectionEpoch == epoch, host?.hostId == hostId,
               selectionGeneration == navigation, selectedSessionId == sessionId else { return }
         await refreshSessions()
@@ -7939,11 +7766,11 @@ final class AppModel {
             )
             let value = try await loggedCall(
                 "session.create",
-                payload: .object([
-                    "cwd": .string(cwd),
-                    "operationId": .string(createID.rawValue),
-                    "engineId": .string(agent.agentId),
-                ]),
+                payload: try SessionWirePayload.durableCreate(
+                    cwd: cwd,
+                    operationId: createID.rawValue,
+                    engineId: agent.agentId,
+                ),
                 on: connection,
                 as: JSONValue.self,
             )
@@ -8052,7 +7879,7 @@ final class AppModel {
         if workspaceChoices.contains(where: { $0.title == trimmed }) {
             throw LocalWorkspaceFailure.duplicateName
         }
-        let payload = JSONValue.object(["name": .string(trimmed)])
+        let payload = try SessionWirePayload.workspaceCreate(name: trimmed)
         let result = try await loggedCall(
             "workspace.create",
             payload: payload,
@@ -8088,8 +7915,23 @@ final class AppModel {
     /// Ask the host to stop the current turn.
     func cancelTurn(sessionId: String) async {
         guard let connection else { return }
+        await loggedCancel(sessionId, on: connection)
+    }
+
+    /// Stop one turn and write the call into the activity log.
+    private func loggedCancel(_ sessionId: String, on connection: any HostLink) async {
         let payload = JSONValue.object(["sessionId": .string(sessionId)])
-        _ = try? await loggedCall("session.cancel", payload: payload, on: connection, as: AcceptanceResult.self)
+        let started = ContinuousClock.now
+        do {
+            try await connection.cancelSession(sessionId)
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("session.cancel", payload: payload, since: started, error: nil)
+        } catch {
+            logRequest("session.cancel", payload: payload, since: started, error: error)
+        }
     }
 
     // MARK: - Full-detail activity (unlocked accounts)
@@ -8312,6 +8154,29 @@ final class AppModel {
             return false
         }
         if case .remote(let scope) = route {
+            // No authoritative revision yet means the host's durable settings
+            // path cannot accept a selection from this phone. A fresh OpenCode
+            // session is the common case: its engine has no model until one is
+            // chosen, so `session.settings.get` answers SETTINGS_UNAVAILABLE
+            // and `session.settings.apply` cannot run either. The legacy
+            // `session.model.set` method writes the model directly and is what
+            // makes the session readable afterwards. Once the selection lands,
+            // refresh the authority so the normal durable path takes over.
+            let needsLegacyBootstrap = sessionSettings.settingsCapability != .supported
+                || sessionSettings.confirmedRevision == nil
+            if needsLegacyBootstrap {
+                let accepted = await setModelLegacy(
+                    provider: provider,
+                    model: model,
+                    effort: effort,
+                    sessionId: sessionId,
+                    previousSelection: previousSelection,
+                )
+                if accepted {
+                    await refreshSelectedSessionAuthority()
+                }
+                return accepted
+            }
             let selection = ModelSelection(
                 provider: provider,
                 model: model,
@@ -8342,9 +8207,24 @@ final class AppModel {
             return true
         }
         guard route == .localLegacy else { return false }
+        return await setModelLegacy(
+            provider: provider,
+            model: model,
+            effort: effort,
+            sessionId: sessionId,
+            previousSelection: previousSelection,
+        )
+    }
 
-        // Local-agent compatibility path only. A remote session can never
-        // reach this legacy setter.
+    /// The direct model setter used on the on-device agent and to bootstrap a
+    /// remote session whose authoritative settings cannot be read yet.
+    private func setModelLegacy(
+        provider: String,
+        model: String,
+        effort: String?,
+        sessionId: String,
+        previousSelection: ModelSelection?,
+    ) async -> Bool {
         // Remembered before the call, not after. The host has no "what is this
         // session using" read on the phone's side of the protocol, so this is
         // what lets the picker show a checkmark when it is reopened -- without
@@ -8367,13 +8247,20 @@ final class AppModel {
             "model": .string(model),
         ]
         if let effort { fields["reasoningEffort"] = .string(effort) }
+        let started = ContinuousClock.now
         do {
-            _ = try await loggedCall(
-                "session.model.set",
-                payload: .object(fields),
-                on: connection,
-                as: SelectModelResult.self,
+            _ = try await connection.setSessionModel(
+                sessionId: sessionId,
+                provider: provider,
+                model: model,
+                effort: effort ?? "",
+                includeEffort: effort != nil,
             )
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("session.model.set", payload: .object(fields), since: started, error: nil)
             recordLocalModelNotice(
                 sessionId: sessionId,
                 previous: previousSelection,
@@ -8382,6 +8269,7 @@ final class AppModel {
             )
             return true
         } catch {
+            logRequest("session.model.set", payload: .object(fields), since: started, error: error)
             // Only if it is still the choice being taken back. A read cannot
             // overtake this -- the actor runs one call at a time -- but the
             // operator can choose again while this one is in flight, and
@@ -8454,6 +8342,14 @@ final class AppModel {
             return nil
         }
         if case .remote(let scope) = route {
+            // The same bootstrap as the model picker: without an authoritative
+            // revision the durable apply cannot run, so write the preset
+            // directly through the legacy setter instead of leaving the picker
+            // stuck.
+            if sessionSettings.settingsCapability != .supported
+                || sessionSettings.confirmedRevision == nil {
+                return await setPermissionLegacy(preset, sessionId: sessionId)
+            }
             // Desktop does not publish permission comparability metadata yet.
             // Leave a real change unclassified so the controller fails closed.
             let permissionChange: SessionPermissionChange? = nil
@@ -8475,20 +8371,35 @@ final class AppModel {
             return nil
         }
         guard route == .localLegacy else { return nil }
+        return await setPermissionLegacy(preset, sessionId: sessionId)
+    }
 
-        // Local-agent compatibility path only. A remote session can never reach
-        // the legacy permission setter.
+    /// The direct permission setter used on the on-device agent and to
+    /// bootstrap a remote session whose authoritative settings are unavailable.
+    private func setPermissionLegacy(
+        _ preset: String,
+        sessionId: String,
+    ) async -> SetPermissionResult? {
         guard let connection else { return nil }
         let payload = JSONValue.object([
             "sessionId": .string(sessionId),
             "preset": .string(preset),
         ])
-        guard let result = try? await loggedCall(
-            "session.permission.set",
-            payload: payload,
-            on: connection,
-            as: SetPermissionResult.self,
-        ), result.commandResult.succeeded else {
+        let started = ContinuousClock.now
+        let result: SetPermissionResult
+        do {
+            result = try await connection.setSessionPermission(sessionId: sessionId, preset: preset)
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("session.permission.set", payload: payload, since: started, error: nil)
+        } catch {
+            logRequest("session.permission.set", payload: payload, since: started, error: error)
+            log.add(.request, "permission switch refused: \(preset)")
+            return nil
+        }
+        guard result.commandResult.succeeded else {
             log.add(.request, "permission switch refused: \(preset)")
             return nil
         }
@@ -8497,11 +8408,6 @@ final class AppModel {
         // override above already draws the right answer if this read fails.
         _ = await stats(for: sessionId)
         return result
-    }
-
-    /// The host's answer to `session.archive`.
-    private struct ArchiveSessionResult: Decodable, Sendable {
-        let archived: Bool
     }
 
     /// Archive a session on the computer, and take it off this phone's list.
@@ -8526,14 +8432,16 @@ final class AppModel {
             return false
         }
         let payload = JSONValue.object(["sessionId": .string(sessionId)])
+        let started = ContinuousClock.now
         do {
-            _ = try await loggedCall(
-                "session.archive",
-                payload: payload,
-                on: connection,
-                as: ArchiveSessionResult.self,
-            )
+            try await connection.archiveSession(sessionId)
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("session.archive", payload: payload, since: started, error: nil)
         } catch {
+            logRequest("session.archive", payload: payload, since: started, error: error)
             let message = Self.describe(error, authority: host?.authority ?? host?.baseURL)
             lastError = message.isEmpty ? String(localized: "The session was not archived.") : message
             log.add(.request, "archive refused for \(sessionId)")
@@ -8628,14 +8536,7 @@ final class AppModel {
         await connection?.disconnect()
         clearConnection()
         welcome = nil
-        hostSessions = []
-        historicalHostSessions = []
-        sessionCatalogCursor = nil
-        sessionDirectoryUpdatedAt = nil
-        sessionCatalogLegacyScopes.removeAll()
-        appliedSessionCatalogSequence.removeAll()
-        sessions = []
-        stashOverlayEntries = []
+        applyDirectorySnapshot(directoryCore.clearAll())
         selectedSessionId = nil
         // Captured first. Iterating `hosts` after `hosts = []` walked an empty
         // array, so "start over" left every stored session list on disk.
@@ -8654,9 +8555,6 @@ final class AppModel {
                 await stashOverlay.remove(hostId: forgotten, scopeKey: scopeKey)
             }
         }
-        titles = [:]
-        workspaces = nil
-        hasStoredIndex = false
         // Every host-scoped value, for every machine at once. `connection` is
         // already nil, so none of these is readable any more -- dropping them is
         // what keeps them out of the next pairing's export.
@@ -9218,16 +9116,12 @@ final class AppModel {
               current.isSubagent == captured.isSubagent
         else { return false }
 
-        let currentRevision = verifiedContentRevision(current.contentRevision)
-        let capturedRevision = verifiedContentRevision(captured.contentRevision)
-        switch (currentRevision, capturedRevision) {
-        case let (.some(current), .some(captured)):
-            return current == captured
-        case (nil, nil):
-            return current.updatedAt == captured.updatedAt
-        default:
-            return false
-        }
+        return contentRevisionRuleCore.sourceRevisionsMatch(
+            currentRevision: current.contentRevision,
+            capturedRevision: captured.contentRevision,
+            currentUpdatedAt: current.updatedAt,
+            capturedUpdatedAt: captured.updatedAt,
+        )
     }
 
     private func sessionRebuildIdentity(
@@ -10218,7 +10112,7 @@ final class AppModel {
     private func loggedCall<T: Decodable & Sendable>(
         _ method: String,
         payload: JSONValue? = nil,
-        on connection: MizarConnection,
+        on connection: any HostLink,
         as type: T.Type,
     ) async throws -> T {
         let started = ContinuousClock.now
@@ -10728,8 +10622,9 @@ final class AppModel {
                 .min(),
             stats: statsFrame(carrying: page.context, over: known.stats),
             deliveredSeq: known.deliveredSeq,
+            syncedUpdatedAt: known.syncedUpdatedAt,
             contentRevision: known.contentRevision,
-            narratives: NarrativeFlow.union(known.narratives, page.narratives),
+            narratives: NarrativeCore.union(known.narratives, page.narratives),
             provenance: page.provenance ?? known.provenance,
             seqPrecisionFixed: known.seqPrecisionFixed,
         )
@@ -10770,132 +10665,87 @@ final class AppModel {
 
     // MARK: - Trusted content revisions
 
-    /// One exact body re-stage: this directory, this session, this revision.
-    ///
-    /// The revision is part of the identity on purpose. A newer token is a
-    /// different piece of work, not a retry of the older one, so a task still
-    /// staging revision A can never swallow revision B.
-    private struct ContentRevisionSyncKey: Hashable, Sendable {
+    /// Rust owns the adopted directory, observed tokens, pending/order/active
+    /// queues, drain gate, per-job transitions and completion sequence. Swift
+    /// keeps the TaskGroup/cache/network work and the observable completion
+    /// mirror below.
+    @ObservationIgnored private let contentRevisionCore = ContentRevisionSyncCore()
+    private static let contentRevisionSyncConcurrency = 3
+
+    private struct ContentRevisionSyncKey: Codable, Hashable, Sendable {
         let directory: SessionDirectoryIdentity
         let sessionId: String
         let revision: String
     }
 
-    /// How many revision re-stages may run at once.
-    ///
-    /// Three: each one is a whole conversation of pages, and this runs behind
-    /// the catalog, not on a screen the operator is waiting for.
-    private static let contentRevisionSyncConcurrency = 3
+    private struct ContentRevisionRowPayload: Encodable {
+        let sessionId: String
+        let origin: String?
+        let contentRevision: String?
+    }
 
-    /// The directory whose tokens are in ``observedContentRevisionTokens``.
-    @ObservationIgnored private var contentRevisionSyncDirectory: SessionDirectoryIdentity?
-    /// The last catalog token each active session showed in this scope, so a
-    /// tick that changed nothing schedules nothing.
-    @ObservationIgnored private var observedContentRevisionTokens: [String: String] = [:]
-    /// Bodies a catalog answer asked for and no checked commit has proven yet.
-    @ObservationIgnored private var pendingContentRevisionSyncs: Set<ContentRevisionSyncKey> = []
-    /// Pending keys in discovery order, so the pump has a stable queue.
-    @ObservationIgnored private var contentRevisionSyncOrder: [ContentRevisionSyncKey] = []
-    /// Keys currently staging. A second schedule for one of these coalesces.
-    @ObservationIgnored private var activeContentRevisionSyncs: Set<ContentRevisionSyncKey> = []
-    @ObservationIgnored private var isDrainingContentRevisionSyncs = false
+    private struct ContentRevisionScheduleResult: Decodable {
+        let directoryChanged: Bool
+    }
+
+    private struct ContentRevisionCompletionPayload: Decodable {
+        let revision: String
+        let sequence: UInt64
+    }
+
+    private struct ContentRevisionFinishResult: Decodable {
+        let action: String?
+        let completion: ContentRevisionCompletionPayload?
+    }
 
     /// A revision is a token only when it has text. Whitespace is the host
     /// saying "no revision", never a revision of blanks.
     private nonisolated static func verifiedContentRevision(_ value: String?) -> String? {
-        guard let value else { return nil }
-        let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : text
+        contentRevisionRuleCore.verifiedRevision(value: value)
     }
 
     /// Whether a returned page may be folded into what the cache holds now, and
     /// how much of it may win.
-    ///
-    /// Three answers, and each is load-bearing:
-    ///
-    /// - A stored token with a page that names the same token: the page belongs
-    ///   to the revision this cache was verified at, so it is folded in with the
-    ///   ordinary fresh-wins merge, whichever revision the request started from.
-    /// - A stored token with a page that names a different one: the page was
-    ///   read before a verified replacement, and folding it in would restore
-    ///   corrected same-id rows to their stale text while the verified marker
-    ///   kept saying the result is trustworthy. Refused whole.
-    /// - A stored token with a page that names nothing: an older host, or a read
-    ///   with no revision to echo. It is admitted only when the token captured
-    ///   before the request is still the stored one -- otherwise it is exactly
-    ///   the stale page above, just quieter. An admitted nil echo still cannot
-    ///   prove it is newer than a verified copy, so it only contributes item ids
-    ///   the cache does not already hold.
-    ///
-    /// No stored token is an older host, or a cache no verified commit has
-    /// touched: there is no proven revision to defend, so every page is admitted
-    /// with the legacy fresh-wins merge.
-    ///
-    /// Matching is literal. The only normalisation is trimming to decide whether
-    /// a value names a revision at all: tokens are compared as strings, with no
-    /// case folding and no other rewriting.
-    ///
-    /// - Parameters:
-    ///   - page: the page the host returned.
-    ///   - known: the stored copy the deciding write read, never an older one.
-    ///   - baseline: the token the request started from, when one was held.
-    /// - Returns: the merge rule the page earns.
     private nonisolated static func pageVerdict(
         _ page: SessionMessagesResult,
         over known: CachedConversation?,
         baseline: String?,
     ) -> PageRevisionVerdict {
-        guard let current = literalRevision(known?.contentRevision) else { return .fresh }
-        guard let echoed = literalRevision(page.contentRevision) else {
-            return literalRevision(baseline) == current ? .unknown : .refused
+        switch contentRevisionRuleCore.classifyPage(
+            pageRevision: page.contentRevision,
+            knownRevision: known?.contentRevision,
+            baselineRevision: baseline,
+        ) {
+        case "fresh":
+            return .fresh
+        case "unknown":
+            return .unknown
+        default:
+            return .refused
         }
-        return echoed == current ? .fresh : .refused
     }
 
     /// A revision token with whitespace removed from the decision, not the value.
-    ///
-    /// `nil` (or all whitespace) means the host named no revision. Anything with
-    /// text is returned byte for byte, so two tokens are equal only when they
-    /// are the same string.
     private nonisolated static func literalRevision(_ value: String?) -> String? {
-        guard let value,
-              !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return nil }
-        return value
+        contentRevisionRuleCore.literalRevision(value: value)
     }
 
     /// How a page stands against the verified revision stored now.
     private enum PageRevisionVerdict: Sendable, Equatable {
-        /// Fold in with the ordinary fresh-wins merge.
         case fresh
-        /// Fold in only the item ids the cache does not already hold.
         case unknown
-        /// Drop the whole page; nothing it carries may change.
         case refused
     }
 
     /// Fold a page that echoes no revision without letting it overwrite proof.
-    ///
-    /// The cache's same-id value wins: an echoed copy cannot demonstrate it is
-    /// newer than the verified one, so only ids the phone does not already hold
-    /// are appended. Turns still use ``mergeTurns(cached:fresh:)``: a turn is a
-    /// union by id, and a still-open turn may legitimately gain events from a
-    /// page even when its items are held back.
     private nonisolated static func mergingUnknownEcho(
         cached: [ConversationItem],
         fresh: [ConversationItem],
     ) -> [ConversationItem] {
-        var byId: [String: ConversationItem] = [:]
-        for item in cached { byId[item.id] = item }
-        for item in fresh where byId[item.id] == nil { byId[item.id] = item }
-        return byId.values.sorted(by: ConversationItem.precedes)
+        mergeUnknownEcho(cached: cached, fresh: fresh)
     }
 
     /// Records one page's refusal from inside a synchronous cache transform.
-    ///
-    /// The transform cannot return a decision beside its value, and a captured
-    /// mutable `var` is not sendable. The lock makes the hand-off honest: the
-    /// transform runs once, and the caller reads this after its `await`.
     private final class PageAdmission: @unchecked Sendable {
         private let lock = NSLock()
         private var refused = false
@@ -10914,86 +10764,49 @@ final class AppModel {
     }
 
     /// Schedule the body re-stages one checked catalog write proves.
-    ///
-    /// Called only for an answer that is already adopted and sequenced, so the
-    /// rows and the identity are the ones this phone will actually draw. The
-    /// first answer for a scope enqueues every nonblank token it carries --
-    /// that is how a cold launch discovers revisions the directory already
-    /// persisted, including an answer whose delta added no rows.
-    ///
-    /// - Parameters:
-    ///   - directory: the exact directory identity of the committed answer.
-    ///   - activeRows: the active rows adopted from it.
     private func scheduleContentRevisionSyncs(
         directory: SessionDirectoryIdentity,
         activeRows: [SessionRow],
     ) {
-        // A different directory is a different world. Nothing queued for the
-        // old one may read this one's bodies, and its tokens say nothing here.
-        if contentRevisionSyncDirectory != directory {
-            contentRevisionSyncDirectory = directory
-            observedContentRevisionTokens.removeAll()
-            pendingContentRevisionSyncs.removeAll()
-            contentRevisionSyncOrder.removeAll()
-            // A proof belongs to the directory it was read in. Keeping it
-            // across a switch would let the next directory's page draw it.
-            contentRevisionCompletions.removeAll()
-        }
-        let previous = observedContentRevisionTokens
-        let firstObservation = previous.isEmpty
-        var observed = previous
-        var live: Set<String> = []
-        for row in activeRows where !row.isSubagent {
-            live.insert(row.sessionId)
-            guard let revision = Self.verifiedContentRevision(row.contentRevision) else {
-                observed.removeValue(forKey: row.sessionId)
-                continue
-            }
-            let changed = firstObservation || observed[row.sessionId] != revision
-            observed[row.sessionId] = revision
-            guard changed else { continue }
-            let key = ContentRevisionSyncKey(
-                directory: directory,
-                sessionId: row.sessionId,
-                revision: revision,
+        let encoder = JSONEncoder()
+        guard let directoryData = try? encoder.encode(directory),
+              let directoryJson = String(data: directoryData, encoding: .utf8)
+        else { return }
+        let rows = activeRows.map {
+            ContentRevisionRowPayload(
+                sessionId: $0.sessionId,
+                origin: $0.origin,
+                contentRevision: $0.contentRevision,
             )
-            // Already staging this exact triple: the refresh coalesces into it.
-            guard !activeContentRevisionSyncs.contains(key) else { continue }
-            if pendingContentRevisionSyncs.insert(key).inserted {
-                contentRevisionSyncOrder.append(key)
-            }
         }
-        observed = observed.filter { live.contains($0.key) }
-        observedContentRevisionTokens = observed
-        // A failed or conflicted attempt stays pending. It is not a token
-        // change, so the loop above cannot reach it; this same-scope refresh is
-        // its next chance.
-        var queued = Set(contentRevisionSyncOrder)
-        for key in pendingContentRevisionSyncs.sorted(by: {
-            ($0.sessionId, $0.revision) < ($1.sessionId, $1.revision)
-        }) {
-            guard key.directory == directory,
-                  !queued.contains(key),
-                  !activeContentRevisionSyncs.contains(key)
-            else { continue }
-            contentRevisionSyncOrder.append(key)
-            queued.insert(key)
+        guard let rowsData = try? encoder.encode(rows),
+              let rowsJson = String(data: rowsData, encoding: .utf8),
+              let output = try? contentRevisionCore.schedule(
+                  directoryJson: directoryJson,
+                  activeRowsJson: rowsJson,
+              ),
+              let result = Self.decodeContentRevision(ContentRevisionScheduleResult.self, from: output)
+        else { return }
+        if result.directoryChanged {
+            contentRevisionCompletions.removeAll()
         }
         startContentRevisionSyncsIfNeeded()
     }
 
+    private static func decodeContentRevision<T: Decodable>(_ type: T.Type, from json: String) -> T? {
+        guard let data = json.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
     private func startContentRevisionSyncsIfNeeded() {
-        guard !isDrainingContentRevisionSyncs, !contentRevisionSyncOrder.isEmpty else {
-            return
-        }
-        isDrainingContentRevisionSyncs = true
+        guard contentRevisionCore.startDrain() else { return }
         Task { [weak self] in
             guard let self else { return }
             await self.drainContentRevisionSyncs()
-            self.isDrainingContentRevisionSyncs = false
-            // A catalog answer can land while the last task finishes. Its queue
-            // entry must not wait for the next answer.
-            self.startContentRevisionSyncsIfNeeded()
+            let shouldRestart = self.contentRevisionCore.finishDrain()
+            if shouldRestart {
+                self.startContentRevisionSyncsIfNeeded()
+            }
         }
     }
 
@@ -11006,66 +10819,63 @@ final class AppModel {
                     running -= 1
                     continue
                 }
-                guard let key = nextContentRevisionSync() else {
+                guard let jobJson = contentRevisionCore.claimNext() else {
                     guard running > 0 else { break }
                     _ = await group.next()
                     running -= 1
                     continue
                 }
-                activeContentRevisionSyncs.insert(key)
+                guard let key = Self.decodeContentRevision(
+                    ContentRevisionSyncKey.self,
+                    from: jobJson,
+                ) else {
+                    _ = try? contentRevisionCore.finish(
+                        jobJson: jobJson,
+                        outcomeJson: #"{"kind":"discard"}"#,
+                    )
+                    continue
+                }
                 group.addTask { [weak self] in
                     guard let self else { return }
-                    await self.runContentRevisionSync(key)
+                    await self.runContentRevisionSync(key, jobJson: jobJson)
                 }
                 running += 1
             }
         }
     }
 
-    private func nextContentRevisionSync() -> ContentRevisionSyncKey? {
-        while !contentRevisionSyncOrder.isEmpty {
-            let key = contentRevisionSyncOrder.removeFirst()
-            guard pendingContentRevisionSyncs.contains(key),
-                  !activeContentRevisionSyncs.contains(key)
-            else { continue }
-            return key
-        }
-        return nil
-    }
-
     /// Re-stage one body for one exact catalog revision.
-    ///
-    /// The directory identity and the row token are checked before any blob is
-    /// read and again after every await, so a task that outlives its catalog
-    /// answer discards itself instead of writing a body from another scope.
-    private func runContentRevisionSync(_ key: ContentRevisionSyncKey) async {
-        defer { activeContentRevisionSyncs.remove(key) }
-        guard pendingContentRevisionSyncs.contains(key),
-              contentRevisionSyncRow(for: key) != nil,
+    private func runContentRevisionSync(
+        _ key: ContentRevisionSyncKey,
+        jobJson: String,
+    ) async {
+        guard contentRevisionSyncRow(for: key) != nil,
               let cache = conversationCache(for: key.sessionId)
         else {
-            pendingContentRevisionSyncs.remove(key)
+            finishContentRevisionJob(key, jobJson: jobJson, outcome: #"{"kind":"discard"}"#)
             return
         }
         guard let cached = await cache.load(sessionId: key.sessionId) else {
-            // The row is active but this phone has no body for it yet. Keep the
-            // token queued: a later catalog refresh re-stages it once the
-            // ordinary history pass has persisted a body.
+            finishContentRevisionJob(key, jobJson: jobJson, outcome: #"{"kind":"retry"}"#)
             return
         }
-        guard pendingContentRevisionSyncs.contains(key),
-              let currentRow = contentRevisionSyncRow(for: key)
-        else {
-            pendingContentRevisionSyncs.remove(key)
+        guard let currentRow = contentRevisionSyncRow(for: key) else {
+            finishContentRevisionJob(key, jobJson: jobJson, outcome: #"{"kind":"discard"}"#)
             return
         }
-        guard !cached.items.isEmpty || cached.throughSeq != nil else { return }
+        guard !cached.items.isEmpty || cached.throughSeq != nil else {
+            finishContentRevisionJob(key, jobJson: jobJson, outcome: #"{"kind":"retry"}"#)
+            return
+        }
         guard cached.contentRevision != key.revision else {
-            // An earlier pass already proved this exact revision into the body;
-            // there is nothing to fetch, and the visible page can draw it from
-            // the local copy alone.
-            pendingContentRevisionSyncs.remove(key)
-            publishContentRevisionCompletion(for: key)
+            let rowValid = contentRevisionSyncRow(for: key) != nil
+            finishContentRevisionJob(
+                key,
+                jobJson: jobJson,
+                outcome: rowValid
+                    ? #"{"kind":"proven","rowValid":true}"#
+                    : #"{"kind":"proven","rowValid":false}"#,
+            )
             return
         }
         _ = await replaceConversationStaged(
@@ -11073,18 +10883,50 @@ final class AppModel {
             in: nil,
             validity: { [weak self] in self?.contentRevisionSyncRow(for: key) != nil },
         )
-        // Only the body itself can prove the step: reload what the checked
-        // commit left on disk and believe its revision, not the outcome value.
-        guard pendingContentRevisionSyncs.contains(key),
-              let persisted = await cache.load(sessionId: key.sessionId),
+        guard let persisted = await cache.load(sessionId: key.sessionId),
               persisted.contentRevision == key.revision
-        else { return }
-        pendingContentRevisionSyncs.remove(key)
-        publishContentRevisionCompletion(for: key)
-        log.add(
-            .sync,
-            "history revision: session \(key.sessionId) verified at its catalog revision",
+        else {
+            finishContentRevisionJob(key, jobJson: jobJson, outcome: #"{"kind":"retry"}"#)
+            return
+        }
+        let rowValid = contentRevisionSyncRow(for: key) != nil
+        let result = finishContentRevisionJob(
+            key,
+            jobJson: jobJson,
+            outcome: rowValid
+                ? #"{"kind":"proven","rowValid":true}"#
+                : #"{"kind":"proven","rowValid":false}"#,
         )
+        if result?.action == "completed" {
+            log.add(
+                .sync,
+                "history revision: session \(key.sessionId) verified at its catalog revision",
+            )
+        }
+    }
+
+    @discardableResult
+    private func finishContentRevisionJob(
+        _ key: ContentRevisionSyncKey,
+        jobJson: String,
+        outcome: String,
+    ) -> ContentRevisionFinishResult? {
+        guard let output = try? contentRevisionCore.finish(
+            jobJson: jobJson,
+            outcomeJson: outcome,
+        ),
+              let result = Self.decodeContentRevision(
+                  ContentRevisionFinishResult.self,
+                  from: output,
+              )
+        else { return nil }
+        if let completion = result.completion {
+            contentRevisionCompletions[key.sessionId] = ContentRevisionCompletion(
+                revision: completion.revision,
+                sequence: completion.sequence,
+            )
+        }
+        return result
     }
 
     /// The active row for this key, when the catalog still says exactly what
@@ -11105,72 +10947,27 @@ final class AppModel {
 
     /// A durable proof that one session's stored body carries one exact
     /// catalog revision.
-    ///
-    /// `sequence` makes two proofs of the same revision distinct: a body that
-    /// was corrected to a token the page already drew still has to be read
-    /// back, and the page watches this value rather than the revision string.
     struct ContentRevisionCompletion: Equatable, Sendable {
         let revision: String
         let sequence: UInt64
     }
 
-    /// The exact directory and session a completion belongs to.
-    private struct ContentRevisionCompletionKey: Hashable, Sendable {
-        let directory: SessionDirectoryIdentity
-        let sessionId: String
-    }
-
-    /// Proofs read back from the durable body cache, for the directory whose
-    /// catalog was last adopted.
-    ///
-    /// Observable on purpose: this is the only thing a visible page watches to
-    /// learn that a corrected body can be drawn without a request. It is
-    /// cleared with the scope in ``scheduleContentRevisionSyncs(directory:activeRows:)``,
-    /// and a lookup is answered only for the adopted directory, so a proof from
-    /// another host, account or agent cannot refresh the wrong page.
-    private var contentRevisionCompletions: [ContentRevisionCompletionKey: ContentRevisionCompletion] = [:]
-    /// Monotonic order of published proofs. Never reset: a proof left over from
-    /// another directory must not compare equal to a later one.
-    @ObservationIgnored private var contentRevisionCompletionSequence: UInt64 = 0
+    /// Observable mirror of the proofs in the adopted directory. The core owns
+    /// the dictionary and monotonic sequence; SwiftUI watches this mirror.
+    private var contentRevisionCompletions: [String: ContentRevisionCompletion] = [:]
 
     /// The durable correction proven for one session in the adopted directory.
-    ///
-    /// Reading this from a view registers the observation; a session from
-    /// another directory simply has no completion to return.
-    ///
-    /// - Parameter sessionId: the session whose page is asking.
-    /// - Returns: the proven revision and its sequence, or `nil`.
     func contentRevisionCompletion(for sessionId: String) -> ContentRevisionCompletion? {
-        // Read once even before a directory or a proof exists. A page that
-        // asked during launch must observe the later catalog commit and the
-        // first proof, or it would never be told when the durable correction
-        // finally lands.
         let completions = contentRevisionCompletions
-        guard let directory = contentRevisionSyncDirectory,
+        let directoryJson = contentRevisionCore.directoryJson()
+        guard directoryJson != "null",
+              let directory = Self.decodeContentRevision(
+                  SessionDirectoryIdentity.self,
+                  from: directoryJson,
+              ),
               sessionDirectoryIdentity(for: directory.hostId) == directory
         else { return nil }
-        return completions[
-            ContentRevisionCompletionKey(directory: directory, sessionId: sessionId)
-        ]
-    }
-
-    /// Publish a completion only for the exact directory and row still adopted.
-    ///
-    /// The checks repeat after the staging awaits because a catalog answer may
-    /// have replaced either one while the body was being read or written.
-    ///
-    /// - Parameter key: the exact revision whose marker was read back.
-    private func publishContentRevisionCompletion(for key: ContentRevisionSyncKey) {
-        guard key.directory == contentRevisionSyncDirectory,
-              contentRevisionSyncRow(for: key) != nil
-        else { return }
-        contentRevisionCompletionSequence &+= 1
-        contentRevisionCompletions[
-            ContentRevisionCompletionKey(directory: key.directory, sessionId: key.sessionId)
-        ] = ContentRevisionCompletion(
-            revision: key.revision,
-            sequence: contentRevisionCompletionSequence,
-        )
+        return completions[sessionId]
     }
 
     /// How many conversation pages a history sync may have in flight.
@@ -11283,22 +11080,33 @@ final class AppModel {
     /// - Returns: the pages that arrived, keyed by session id.
     private func fetchConversationPages(
         _ entries: [ConversationSyncCoordinator.Entry],
-        over connection: MizarConnection,
+        over connection: any HostLink,
         historyValidity: (@MainActor () -> Bool)? = nil,
     ) async -> [String: SessionMessagesResult] {
         guard historyValidity?() ?? true else { return [:] }
-        let requests = entries.map { entry in
-            (
-                id: entry.session.sessionId,
-                method: "session.messages",
-                payload: JSONValue.object(
-                    messagesFields(
-                        sessionId: entry.session.sessionId,
-                        afterSeq: entry.cursor,
-                        maxMessages: 200,
-                    ),
-                ),
-            )
+        var requests: [(id: String, method: String, payload: JSONValue?)] = []
+        requests.reserveCapacity(entries.count)
+        for entry in entries {
+            guard historyValidity?() ?? true else { return [:] }
+            do {
+                let fields = try messagesFields(
+                    sessionId: entry.session.sessionId,
+                    afterSeq: entry.cursor,
+                    maxMessages: 200,
+                )
+                requests.append((
+                    id: entry.session.sessionId,
+                    method: "session.messages",
+                    payload: .object(fields),
+                ))
+            } catch {
+                // Absent from the outcome map: the serial fold retries this
+                // page through the path that reports a diagnostic.
+                log.add(
+                    .sync,
+                    "history sync: \(entry.session.sessionId) payload failed: \(error)",
+                )
+            }
         }
         let outcomes = await connection.requestAll(
             requests,
@@ -11333,30 +11141,30 @@ final class AppModel {
         historyValidity: (@MainActor () -> Bool)? = nil,
     ) async -> ConversationSyncCoordinator.Batch {
         guard historyValidity?() ?? true else { return .failed("history pass expired") }
-        var items: [JSONValue] = []
+        var items: [SessionWirePayload.Page] = []
         items.reserveCapacity(entries.count)
         for entry in entries {
-            // The same payload the single read builds, plus the coverage
-            // instant the host's skip decision needs.
-            var fields = messagesFields(
+            // The same page the single read builds, plus the coverage instant
+            // the host's skip decision needs.
+            items.append(SessionWirePayload.Page(
                 sessionId: entry.session.sessionId,
+                parentSessionId: subagentParentId(for: entry.session.sessionId),
+                beforeSeq: nil,
                 afterSeq: entry.cursor,
                 maxMessages: 200,
-            )
-            fields["updatedAt"] = .number(entry.coveredAt)
-            items.append(.object(fields))
+                updatedAt: entry.coveredAt,
+            ))
         }
         do {
+            // Under the relay's 900 KiB frame cap; the host also clamps this,
+            // so a client that asks for more does not get a frame the phone drops.
             let result = try await call(
                 "session.sync",
-                payload: .object([
-                    "items": .array(items),
-                    // Under the relay's 900 KiB frame cap; the host also clamps
-                    // this, so a client that asks for more does not get a frame
-                    // the phone would drop.
-                    "maxBytes": .number(Double(ConversationSyncCoordinator.maxBytes)),
-                    "maxItems": .number(Double(ConversationSyncCoordinator.windowSize)),
-                ]),
+                payload: try SessionWirePayload.sync(
+                    items: items,
+                    maxBytes: ConversationSyncCoordinator.maxBytes,
+                    maxItems: ConversationSyncCoordinator.windowSize,
+                ),
                 as: SessionSyncResult.self,
                 historyValidity: historyValidity,
             )
@@ -11394,7 +11202,7 @@ final class AppModel {
         // keeps an observed dictionary from notifying the sidebar once per
         // session.
         if let title = entry.session.title, !title.isEmpty, titles[entry.session.sessionId] != title {
-            titles[entry.session.sessionId] = title
+            applyDirectorySnapshot(directoryCore.setTitle(sessionId: entry.session.sessionId, title: title))
         }
         if synced.succeeded {
             return await markConversationSynced(
@@ -11655,11 +11463,14 @@ final class AppModel {
                     deliveredSeq: repairing
                         ? result.newestDeliveredSeq
                         : [cached?.deliveredSeq, result.newestDeliveredSeq].compactMap { $0 }.max(),
+                    // Carried, not cleared: an ordinary page refresh must not
+                    // make the row look unsynced to the next launch's history pass.
+                    syncedUpdatedAt: cached?.syncedUpdatedAt,
                     // Carried, never written from this page: an ordinary or
                     // stale delta cannot prove a revision. Only the staged
                     // verified commit may advance it.
                     contentRevision: cached?.contentRevision,
-                    narratives: NarrativeFlow.union(cached?.narratives, result.narratives),
+                    narratives: NarrativeCore.union(cached?.narratives, result.narratives),
                     provenance: result.provenance ?? cached?.provenance,
                     seqPrecisionFixed: markFixed ? true : cached?.seqPrecisionFixed,
                 )
@@ -11973,8 +11784,10 @@ final class AppModel {
                 hasMore: known?.hasMore ?? false,
                 turns: settlingStaleRuns(in: known?.turns ?? []),
                 oldestSeq: known?.oldestSeq,
+                historyCursor: known?.historyCursor,
                 stats: known?.stats,
                 deliveredSeq: known?.deliveredSeq,
+                syncedUpdatedAt: known?.syncedUpdatedAt,
                 contentRevision: known?.contentRevision,
                 narratives: known?.narratives,
                 provenance: known?.provenance,
@@ -12125,8 +11938,10 @@ final class AppModel {
                 hasMore: existing?.hasMore ?? false,
                 turns: existing?.turns,
                 oldestSeq: existing?.oldestSeq,
+                historyCursor: existing?.historyCursor,
                 stats: frame,
                 deliveredSeq: existing?.deliveredSeq,
+                syncedUpdatedAt: existing?.syncedUpdatedAt,
                 contentRevision: existing?.contentRevision,
                 narratives: existing?.narratives,
                 provenance: existing?.provenance,
@@ -12198,7 +12013,7 @@ final class AppModel {
         var ask = maxMessages
         while true {
             guard historyValidity?() ?? true else { throw CancellationError() }
-            let fields = messagesFields(
+            let fields = try messagesFields(
                 sessionId: sessionId,
                 beforeSeq: beforeSeq,
                 afterSeq: afterSeq,
@@ -12235,31 +12050,29 @@ final class AppModel {
     ///   - afterSeq: what this phone already holds; only newer records travel.
     ///   - maxMessages: how many records to ask for.
     /// - Returns: the object to send as the frame's payload.
+    /// Only a delegated child has one. A fork carries a parent and is not a
+    /// subagent, so sending that parent would claim a log that is not a child's.
+    private func subagentParentId(for sessionId: String) -> String? {
+        sessions
+            .first { $0.sessionId == sessionId && $0.isSubagent }?
+            .parentSessionId
+    }
+
     private func messagesFields(
         sessionId: String,
         beforeSeq: Int? = nil,
         afterSeq: SessionMessagesCursor,
         maxMessages: Int,
-    ) -> [String: JSONValue] {
-        // Only a delegated child has one. A fork carries a parent and is not a
-        // subagent -- it is the operator's own conversation, addressable as a
-        // session like any other, and sending a parent for it would be a claim
-        // about a log that is not a child's.
-        let parentSessionId: String? = sessions
-            .first { $0.sessionId == sessionId && $0.isSubagent }?
-            .parentSessionId
-        var fields: [String: JSONValue] = [
-            "sessionId": .string(sessionId),
-            // The host trims the page to what the transport can carry; asking
-            // for more only costs a bigger request.
-            "maxMessages": .number(Double(maxMessages)),
-        ]
-        if let parentSessionId { fields["parentSessionId"] = .string(parentSessionId) }
-        if let beforeSeq { fields["beforeSeq"] = .integer(Int64(beforeSeq)) }
-        // `.unstated` leaves the key out on purpose: the host may then answer
-        // from what it has already delivered to this device.
-        if let cursor = afterSeq.fieldValue { fields["afterSeq"] = cursor }
-        return fields
+    ) throws -> [String: JSONValue] {
+        let page = SessionWirePayload.Page(
+            sessionId: sessionId,
+            parentSessionId: subagentParentId(for: sessionId),
+            beforeSeq: beforeSeq,
+            afterSeq: afterSeq,
+            maxMessages: maxMessages,
+            updatedAt: nil,
+        )
+        return try SessionWirePayload.messageFields(page)
     }
 
     /// Sessions whose context compaction is still in flight.
@@ -12294,7 +12107,7 @@ final class AppModel {
         defer { compactingSessions.remove(sessionId) }
         _ = try await call(
             "session.compact",
-            payload: JSONValue.object(["sessionId": .string(sessionId)]),
+            payload: try SessionWirePayload.sessionId(sessionId),
             as: CompactSessionResult.self,
         )
     }
@@ -12381,7 +12194,7 @@ final class AppModel {
             return nil
         }
         do {
-            let payload = JSONValue.object(["sessionId": .string(sessionId)])
+            let payload = try SessionWirePayload.sessionId(sessionId)
             let result = try await call(
                 "session.stats",
                 payload: payload,
@@ -12459,7 +12272,7 @@ final class AppModel {
             // asks again.
             let frame = try await loggedCall(
                 "session.goalPlan",
-                payload: .object(["sessionId": .string(sessionId)]),
+                payload: try SessionWirePayload.sessionId(sessionId),
                 on: connection,
                 as: SessionGoalPlanFrame.self,
             )
@@ -12490,7 +12303,7 @@ final class AppModel {
         do {
             let frame = try await loggedCall(
                 "session.backgroundTasks",
-                payload: .object(["sessionId": .string(sessionId)]),
+                payload: try SessionWirePayload.sessionId(sessionId),
                 on: connection,
                 as: SessionBackgroundTasksFrame.self,
             )
@@ -12737,25 +12550,15 @@ final class AppModel {
         let registrationHostId = host.hostId
         directPushRegistrations[registrationHostId, default: 0] += 1
         defer { finishDirectPushRegistration(hostId: registrationHostId) }
-        var fields: [String: JSONValue] = [
-            "token": .string(token),
-            "liveActivityVersion": .number(2),
-            "liveActivityTokenObservedAt": .number(LiveActivityPushTokenStore.observedAt),
-            "environment": .string(PushRegistration.environment),
-            "locale": .string(PushRegistration.locale),
-            "deviceClass": .string(PushRegistration.deviceClass),
-        ]
         // Read at the moment of sending rather than remembered from when the app
         // started: an activity's token can be issued or forgotten while this
         // process is running, and a copy taken at launch would be either missing
         // or already dead.
         let liveActivityToken = LiveActivityPushTokenStore.stored()
-        if let liveActivityToken { fields["liveActivityToken"] = .string(liveActivityToken) }
         // The address that can start a card rather than end one. Carried even
         // when no card is up: that is exactly the state it is for, and unlike
         // `liveActivityToken` its absence does not mean anything has ended.
         let liveActivityStartToken = LiveActivityStartTokenStore.stored()
-        if let liveActivityStartToken { fields["liveActivityStartToken"] = .string(liveActivityStartToken) }
         // The switches in the host's own names, so a type the operator turned
         // off is never sent in the first place. This is the half of the bug this
         // field fixes: while the app is on screen `willPresent` can drop a push
@@ -12771,12 +12574,19 @@ final class AppModel {
         // thing, and leaving the key out is what an older host -- which has no
         // such field -- already accepts, plus a smaller frame on the common
         // path where the operator has changed nothing.
+        // This registration omits `platform`. The multi-host monitor sends it.
         let activePushEngine = engineScope?.rawValue ?? host.engine ?? AgentEngine.dsh.rawValue
         let mutedKinds = settings.effectiveMutedKinds(for: activePushEngine)
-        if !mutedKinds.isEmpty {
-            fields["mutedKinds"] = .array(mutedKinds.map { JSONValue.string($0) })
-        }
-        let payload = JSONValue.object(fields)
+        guard let payload = PushRegistrationPayload.object(
+            token: token,
+            includePlatform: false,
+            environment: PushRegistration.environment,
+            locale: PushRegistration.locale,
+            deviceClass: PushRegistration.deviceClass,
+            liveActivityToken: liveActivityToken,
+            liveActivityStartToken: liveActivityStartToken,
+            mutedKinds: mutedKinds,
+        ) else { return }
         // Before registering: the widget's only way to know a light phone is
         // light is this record, and the register is what tells the relay to send
         // a push-to-start card. Writing it here means the very first card the
@@ -12841,7 +12651,17 @@ final class AppModel {
     private func sendPresence() async {
         guard let connection else { return }
         let payload = JSONValue.object(["foreground": .bool(foreground)])
-        _ = try? await loggedCall("push.presence", payload: payload, on: connection, as: AcceptanceResult.self)
+        let started = ContinuousClock.now
+        do {
+            _ = try await connection.reportPresence(foreground: foreground)
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("push.presence", payload: payload, since: started, error: nil)
+        } catch {
+            logRequest("push.presence", payload: payload, since: started, error: error)
+        }
     }
 
     /// Forget this phone's notification endpoint.
@@ -12850,8 +12670,22 @@ final class AppModel {
     /// being woken for a machine it no longer knows about.
     func forgetPushRegistration() async {
         guard let connection else { return }
-        _ = try? await loggedCall("push.unregister", on: connection, as: PushUnregisterResult.self)
+        await unregisterPush(on: connection)
         log.add(.push, "asked the host to forget this phone's notification endpoint")
+    }
+
+    private func unregisterPush(on connection: any HostLink) async {
+        let started = ContinuousClock.now
+        do {
+            _ = try await connection.unregisterPush()
+            if self.connection === connection {
+                lastHostContactAt = Date()
+                refreshHostLiveness()
+            }
+            logRequest("push.unregister", payload: nil, since: started, error: nil)
+        } catch {
+            logRequest("push.unregister", payload: nil, since: started, error: error)
+        }
     }
 
     /// Register for remote notifications if the operator has already agreed.
@@ -12876,11 +12710,7 @@ final class AppModel {
             // a registration left by an earlier build should be retired.
             PushRegistration.storedToken = nil
             if let connection {
-                _ = try? await loggedCall(
-                    "push.unregister",
-                    on: connection,
-                    as: PushUnregisterResult.self,
-                )
+                await unregisterPush(on: connection)
             }
             log.add(.push, "not a mobile install; no push registration kept")
             return
@@ -13572,7 +13402,7 @@ final class AppModel {
     private func makeConnection(
         host: PairedHost,
         endpoint: PairedHost.Endpoint,
-    ) -> MizarConnection {
+    ) -> any HostLink {
         // Developer mode is applied here and nowhere else in the dial path:
         // every foreground socket -- a launch, a reconnect, a pairing's first
         // connect -- is built by this function, after the pairing was read from
@@ -13644,90 +13474,81 @@ final class AppModel {
             signalHeaders = [:]
         }
 
-        let configuration: MizarConnection.Configuration
+        let accountId = isSelfHosted ? "" : (account.session?.profile.id ?? "")
+        let handshakeTimeoutMs = UInt64(timeout * 1_000)
+        let locale = MizarClientLocale.wireCode()
         switch endpoint {
         case .direct(let authority):
-            configuration = .init(
-                authority: authority,
-                token: host.deviceToken,
-                appVersion: Self.appVersion,
-                deviceModel: Self.deviceModel,
-                // The agent this pairing was opened for. The computer filters
-                // everything it sends by it, and a token the relay scoped wins
-                // over it on the computer's side, so this cannot widen anything.
-                engine: host.engine,
-                // Which account this phone is signed in to, when it is. A
-                // computer signed in to another one refuses the socket.
-                accountId: isSelfHosted ? nil : account.session?.profile.id,
-                // The handshake is given the same leash as the dial. A socket
-                // that opens and then says nothing is otherwise a screen stuck
-                // on "Connecting…" for as long as the process lives, and this
-                // route has already been given its chance by then.
-                handshakeTimeout: .seconds(timeout),
-                relayHeaders: relayHeaders,
+            return MizarCoreLink(
+                spec: MizarLinkOpen(
+                    authority: authority,
+                    token: host.deviceToken,
+                    appVersion: Self.appVersion,
+                    deviceModel: Self.deviceModel,
+                    engine: host.engine ?? "",
+                    accountId: accountId,
+                    locale: locale,
+                    handshakeTimeoutMs: handshakeTimeoutMs,
+                ),
+                timeout: timeout,
             )
-        case .relay(let baseURL):
-            configuration = .init(
-                authority: nil,
-                token: host.deviceToken,
-                appVersion: Self.appVersion,
-                deviceModel: Self.deviceModel,
-                engine: host.engine,
-                accountId: isSelfHosted ? nil : account.session?.profile.id,
-                baseURL: baseURL,
-                handshakeTimeout: .seconds(timeout),
-                relayHeaders: relayHeaders,
+        case .relay:
+            return MizarCoreLink(
+                spec: MizarLinkOpen(
+                    baseURL: baseURL(of: endpoint),
+                    token: host.deviceToken,
+                    appVersion: Self.appVersion,
+                    deviceModel: Self.deviceModel,
+                    engine: host.engine ?? "",
+                    accountId: accountId,
+                    locale: locale,
+                    handshakeTimeoutMs: handshakeTimeoutMs,
+                    headers: relayHeaders.keys.sorted().map { ($0, relayHeaders[$0] ?? "") },
+                ),
+                timeout: timeout,
             )
         case .p2p(let relayBaseURL, let endpointId):
-            configuration = .init(
-                authority: nil,
-                token: host.deviceToken,
-                appVersion: Self.appVersion,
-                deviceModel: Self.deviceModel,
-                engine: host.engine,
-                accountId: isSelfHosted ? nil : account.session?.profile.id,
-                handshakeTimeout: .seconds(timeout),
-                relayHeaders: relayHeaders,
-                p2p: P2PRoute(relayBaseURL: relayBaseURL, endpointId: endpointId),
+            // The punched route is the same pump over a transport that punches.
+            // The relay never sees the data socket, so the upgrade headers stay
+            // on the signal channel this transport opens.
+            let punch = P2PWebSocketTransport(
+                makeEngine: {
+                    try MizarNetQUICEngine(identity: .device(forDeviceToken: host.deviceToken))
+                },
+                makeSignaling: {
+                    guard let url = PairingURI.relaySignalWebSocketURL(baseURL: relayBaseURL) else {
+                        throw MizarNetError.signalingFailed(reason: "the room does not form a URL")
+                    }
+                    let channel = WebSocketSignalingTransport(
+                        socket: URLSessionWebSocketTransport(timeout: timeout),
+                    )
+                    try await channel.open(url: url, headers: signalHeaders)
+                    return channel
+                },
+                deviceToken: host.deviceToken,
+            )
+            return MizarCoreLink(
+                spec: MizarLinkOpen(
+                    baseURL: relayBaseURL,
+                    token: host.deviceToken,
+                    appVersion: Self.appVersion,
+                    deviceModel: Self.deviceModel,
+                    engine: host.engine ?? "",
+                    accountId: accountId,
+                    locale: locale,
+                    handshakeTimeoutMs: handshakeTimeoutMs,
+                    endpointId: endpointId,
+                ),
+                timeout: timeout,
+                transport: punch,
             )
         }
+    }
 
-        // Which wire the frames travel on. A punched route is the same Mizar
-        // protocol over a UDP stream the kernel negotiated, so the connection
-        // above is unchanged and only the transport differs — which is what the
-        // kernel's transport seam was for.
-        let makeTransport: @Sendable () -> any WebSocketTransport
-        switch endpoint {
-        case .direct, .relay:
-            makeTransport = { URLSessionWebSocketTransport(timeout: timeout) }
-        case .p2p(let relayBaseURL, _):
-            makeTransport = {
-                P2PWebSocketTransport(
-                    makeEngine: {
-                        // Derived from the device token, so the identity is
-                        // stable for the life of the pairing and needs no
-                        // storage of its own.
-                        MizarNetQUICEngine(identity: .device(forDeviceToken: host.deviceToken))
-                    },
-                    makeSignaling: {
-                        guard let url = PairingURI.relaySignalWebSocketURL(baseURL: relayBaseURL) else {
-                            throw MizarNetError.signalingFailed(reason: "the room does not form a URL")
-                        }
-                        let channel = WebSocketSignalingTransport(
-                            socket: URLSessionWebSocketTransport(timeout: timeout),
-                        )
-                        try await channel.open(url: url, headers: signalHeaders)
-                        return channel
-                    },
-                    // The desktop's signal endpoint says nothing until it
-                    // knows whose channel this is, so the same token that
-                    // authenticates the Mizar handshake goes first.
-                    deviceToken: host.deviceToken,
-                )
-            }
-        }
-
-        return MizarConnection(configuration: configuration, makeTransport: makeTransport)
+    /// The relay room a route names, or empty when the route is not a relay.
+    private func baseURL(of endpoint: PairedHost.Endpoint) -> String {
+        if case .relay(let baseURL) = endpoint { return baseURL }
+        return ""
     }
 
     /// Why the last usage read failed, when it did.
@@ -14451,8 +14272,18 @@ final class AppModel {
 
     // MARK: - Narrative
 
-    /// How far a server segment may have started before a local placeholder and still replace it.
-    private static let localPendingCoverSlackMs: Int64 = 1_500
+    private static let narrativeEncoder = JSONEncoder()
+    private static let narrativeDecoder = JSONDecoder()
+
+    private struct TaggedNarrativeEvent<Payload: Encodable>: Encodable {
+        let kind: String
+        let event: Payload
+    }
+
+    private struct CachedNarrativePayload: Encodable {
+        let narratives: [TurnNarrativeSegment]?
+        let provenance: DelegationProvenance?
+    }
 
     /// The process rows for one session. An unknown session is an empty state, not a crash.
     func narrativeState(for sessionId: String) -> NarrativeState {
@@ -14469,7 +14300,7 @@ final class AppModel {
 
     /// Whether narrative state is genuine in-flight work for this session.
     func narrativeIsLive(_ sessionId: String, latestTurn: ConversationTurn?) -> Bool {
-        NarrativeFlow.isSessionLive(
+        NarrativeCore.isSessionLive(
             narrativeState(for: sessionId),
             latestTurn: latestTurn,
             sessionRunning: sessions.first { $0.sessionId == sessionId }?.running,
@@ -14481,26 +14312,25 @@ final class AppModel {
         narrativeStates[sessionId]?.provenance
     }
 
-    /// Paint the cached rows immediately. A newer in-memory row wins on the same id.
+    /// Paint the cached rows immediately. Rust owns the state and returns the
+    /// updated mirror; the cache read stays here because it is platform I/O.
     func primeNarrative(sessionId: String) async {
         guard !sessionId.isEmpty else { return }
         let cached = await loadScopedConversation(sessionId)
-        var current = narrativeStates[sessionId] ?? NarrativeState(sessionId: sessionId)
-        let memoryEmpty = current.revision == 0 && current.segments.isEmpty && current.answers.isEmpty
-        if memoryEmpty {
-            current.segments = cached?.narratives ?? []
-            current.provenance = cached?.provenance
-            current.segments = current.orderedSegments
-            narrativeStates[sessionId] = current
-            return
+        let cachedJson: String
+        if let cached,
+           let data = try? Self.narrativeEncoder.encode(CachedNarrativePayload(
+               narratives: cached.narratives,
+               provenance: cached.provenance,
+           )),
+           let text = String(data: data, encoding: .utf8) {
+            cachedJson = text
+        } else {
+            cachedJson = "null"
         }
-        if let merged = NarrativeFlow.union(cached?.narratives, current.segments) {
-            current.segments = NarrativeState(sessionId: sessionId, segments: merged).orderedSegments
-        }
-        if current.provenance == nil {
-            current.provenance = cached?.provenance
-        }
-        narrativeStates[sessionId] = current
+        applyNarrativeMutation(
+            narrativeStore.prime(sessionId: sessionId, cachedJson: cachedJson),
+        )
     }
 
     /// Cache first, then one `session.narrative` snapshot. A historical page stops after the cache.
@@ -14523,68 +14353,60 @@ final class AppModel {
     /// The sentence under a bubble the moment the operator sends, before the host has answered.
     func beginOptimisticNarrative(sessionId: String) {
         guard !sessionId.isEmpty else { return }
-        var state = narrativeStates[sessionId] ?? NarrativeState(sessionId: sessionId)
         let started = Int64((Date().timeIntervalSince1970 * 1000).rounded())
-        let segment = TurnNarrativeSegment(
-            segmentId: "local-pending-\(String(format: "%016lld", started))-\(UUID().uuidString)",
-            phase: .starting,
-            focus: String(localized: "Understanding your request…"),
-            startedAt: started,
+        applyNarrativeMutation(
+            narrativeStore.beginOptimisticWithFocus(
+                sessionId: sessionId,
+                nowMs: started,
+                token: UUID().uuidString,
+                focus: String(localized: "Understanding your request…"),
+            ),
         )
-        state.segments.append(segment)
-        state.segments = state.orderedSegments
-        narrativeStates[sessionId] = state
-        publishNarrativeFocusIfChanged(sessionId: sessionId)
     }
 
     /// Fold one push or snapshot into the session it names.
-    ///
-    /// A brand-new segment replaces the oldest local placeholder. A snapshot
-    /// replaces the list, then puts a placeholder back when no server row has
-    /// started for that send yet. Answer fragments update the text only.
     func absorbNarrative(_ event: NarrativeEvent) {
-        let sessionId = Self.narrativeSessionId(event)
-        guard !sessionId.isEmpty else { return }
-        var state = narrativeStates[sessionId] ?? NarrativeState(sessionId: sessionId)
-        var refreshConversation = false
+        guard let encoded = Self.encodeNarrativeEvent(event) else { return }
+        applyNarrativeMutation(
+            narrativeStore.absorbEventJson(eventJson: encoded),
+        )
+    }
+
+    private func applyNarrativeMutation(_ info: NarrativeMutationInfo) {
+        guard info.recognized, !info.sessionId.isEmpty else { return }
+        if let data = info.stateJson.data(using: .utf8),
+           let state = try? Self.narrativeDecoder.decode(NarrativeState.self, from: data) {
+            narrativeStates[info.sessionId] = state
+        }
+        if info.conversationRefresh {
+            bumpSessionLiveRefresh(info.sessionId)
+        }
+        if let generation = info.persistGeneration {
+            scheduleNarrativePersist(info.sessionId, generation: generation)
+        }
+        if info.focusChanged {
+            publishNarrativeFocus()
+        }
+    }
+
+    private static func encodeNarrativeEvent(_ event: NarrativeEvent) -> String? {
+        let data: Data?
         switch event {
         case .update(let update):
-            let previous = state.segments.first { $0.segmentId == update.segment.segmentId }
-            let revisionOK = update.revision >= state.revision
-            let reduced = NarrativeReducer.reduce(state, event)
-            let applied = reduced.segments.contains { $0.segmentId == update.segment.segmentId }
-            state = reduced
-            if previous == nil, applied {
-                state.segments = Self.droppingOldestLocalPending(state.segments)
-            }
-            // A new segment is a desktop turn that just opened. A live row that
-            // settles is the turn that just finished. Either one should pull
-            // the message log now, not on the next 10 s poll.
-            if revisionOK, applied {
-                if previous == nil {
-                    refreshConversation = true
-                } else if previous?.isLive == true, !update.segment.isLive {
-                    refreshConversation = true
-                }
-            }
-        case .snapshot:
-            let locals = state.segments.filter(Self.isLocalPending)
-            state = NarrativeReducer.reduce(state, event)
-            state.segments = Self.restoringUncoveredLocals(locals, into: state.segments)
-            state.segments = state.orderedSegments
+            data = try? narrativeEncoder.encode(
+                TaggedNarrativeEvent(kind: "update", event: update),
+            )
         case .answer(let answer):
-            state = NarrativeReducer.reduce(state, event)
-            if answer.final { refreshConversation = true }
+            data = try? narrativeEncoder.encode(
+                TaggedNarrativeEvent(kind: "answer", event: answer),
+            )
+        case .snapshot(let snapshot):
+            data = try? narrativeEncoder.encode(
+                TaggedNarrativeEvent(kind: "snapshot", event: snapshot),
+            )
         }
-        narrativeStates[sessionId] = state
-        if refreshConversation { bumpSessionLiveRefresh(sessionId) }
-        switch event {
-        case .update, .snapshot:
-            scheduleNarrativePersist(sessionId)
-        case .answer:
-            break
-        }
-        publishNarrativeFocusIfChanged(sessionId: sessionId)
+        guard let data else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     /// Put the active segment's sentence on the Live Activity rows that name those sessions.
@@ -14594,7 +14416,7 @@ final class AppModel {
     private func applyingNarrativeFocus(_ state: LiveActivityState) -> LiveActivityState {
         var copy = state
         copy.rows = state.rows.map { row in
-            guard let focus = liveActivityNarrativeFocus(sessionId: row.id) else { return row }
+            guard let focus = narrativeStore.liveFocus(sessionId: row.id) else { return row }
             return LiveActivityRow(
                 id: row.id,
                 prompt: row.prompt,
@@ -14611,19 +14433,7 @@ final class AppModel {
         return copy
     }
 
-    private func liveActivityNarrativeFocus(sessionId: String) -> String? {
-        guard let state = narrativeStates[sessionId] else { return nil }
-        let ordered = state.orderedSegments
-        guard let segment = ordered.last(where: \.isLive) ?? ordered.last else { return nil }
-        let raw = segment.isLive ? segment.focus : (segment.summary ?? segment.focus)
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
-    }
-
-    private func publishNarrativeFocusIfChanged(sessionId: String) {
-        let focus = liveActivityNarrativeFocus(sessionId: sessionId) ?? ""
-        guard narrativeFocusPublished[sessionId] != focus else { return }
-        narrativeFocusPublished[sessionId] = focus
+    private func publishNarrativeFocus() {
         guard var aggregate = aggregateLiveActivityState else { return }
         aggregate = applyingNarrativeFocus(aggregate)
         aggregateLiveActivityState = aggregate
@@ -14632,15 +14442,16 @@ final class AppModel {
     }
 
     /// Write the rows beside an existing conversation. A session with no cache file is left alone.
-    private func scheduleNarrativePersist(_ sessionId: String) {
-        narrativePersistGeneration[sessionId, default: 0] &+= 1
-        let generation = narrativePersistGeneration[sessionId] ?? 0
+    private func scheduleNarrativePersist(_ sessionId: String, generation: UInt64) {
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard let existing = await self.loadScopedConversation(sessionId) else { return }
-            guard self.narrativePersistGeneration[sessionId] == generation else { return }
-            guard let state = self.narrativeStates[sessionId] else { return }
-            guard let cache = self.conversationCache(for: sessionId) else { return }
+            guard let stateJson = Self.nonEmpty(
+                self.narrativeStore.persistStateJson(sessionId: sessionId, generation: generation),
+            ),
+                let state = Self.decodeNarrativeState(stateJson),
+                let cache = self.conversationCache(for: sessionId)
+            else { return }
             let replacement = existing.replacingNarrative(
                 segments: state.segments,
                 provenance: state.provenance,
@@ -14650,9 +14461,12 @@ final class AppModel {
                 expected: existing,
                 replacement: replacement,
             )
-            guard self.narrativePersistGeneration[sessionId] == generation else { return }
             guard case .changed(let current?) = result,
-                  let latest = self.narrativeStates[sessionId] else { return }
+                  let latestJson = Self.nonEmpty(
+                      self.narrativeStore.persistStateJson(sessionId: sessionId, generation: generation),
+                  ),
+                  let latest = Self.decodeNarrativeState(latestJson)
+            else { return }
             _ = await cache.compareAndWrite(
                 sessionId: sessionId,
                 expected: current,
@@ -14664,55 +14478,21 @@ final class AppModel {
         }
     }
 
-    private static func narrativeSessionId(_ event: NarrativeEvent) -> String {
-        switch event {
-        case .update(let update): update.sessionId
-        case .answer(let answer): answer.sessionId
-        case .snapshot(let snapshot): snapshot.sessionId
-        }
+    private static func nonEmpty(_ value: String) -> String? {
+        value.isEmpty ? nil : value
     }
 
-    private static func isLocalPending(_ segment: TurnNarrativeSegment) -> Bool {
-        segment.segmentId.hasPrefix("local-pending-")
-    }
-
-    private static func droppingOldestLocalPending(
-        _ segments: [TurnNarrativeSegment],
-    ) -> [TurnNarrativeSegment] {
-        guard let oldest = segments.filter(isLocalPending).min(by: {
-            if $0.startedAt != $1.startedAt { return $0.startedAt < $1.startedAt }
-            return $0.segmentId < $1.segmentId
-        }) else { return segments }
-        return segments.filter { $0.segmentId != oldest.segmentId }
-    }
-
-    /// Keep a placeholder whose send has no server segment yet.
-    ///
-    /// A server row covers it when that row started no more than
-    /// ``localPendingCoverSlackMs`` before the placeholder, or any time after.
-    private static func restoringUncoveredLocals(
-        _ locals: [TurnNarrativeSegment],
-        into segments: [TurnNarrativeSegment],
-    ) -> [TurnNarrativeSegment] {
-        var next = segments
-        for local in locals {
-            let covered = segments.contains { segment in
-                !isLocalPending(segment)
-                    && segment.startedAt &+ localPendingCoverSlackMs >= local.startedAt
-            }
-            if !covered, !next.contains(where: { $0.segmentId == local.segmentId }) {
-                next.append(local)
-            }
-        }
-        return next
+    private static func decodeNarrativeState(_ json: String) -> NarrativeState? {
+        guard let data = json.data(using: .utf8) else { return nil }
+        return try? narrativeDecoder.decode(NarrativeState.self, from: data)
     }
 }
 
 @MainActor
 private final class ReconnectSocketCandidate: ReconnectCoordinator.Candidate {
-    let connection: MizarConnection
+    let connection: any HostLink
 
-    init(connection: MizarConnection) {
+    init(connection: any HostLink) {
         self.connection = connection
     }
 
@@ -14722,41 +14502,6 @@ private final class ReconnectSocketCandidate: ReconnectCoordinator.Candidate {
 
     func disconnect() async {
         await connection.disconnect()
-    }
-}
-
-extension MizarConnection: LinkWatchdogCoordinator.Connection {
-    /// One ping with a deadline of its own, not the request timeout.
-    ///
-    /// A dead TCP socket accepts a write and never answers. Racing the call
-    /// against a sleep is what turns that silence into a decision. The pending
-    /// continuation is cleaned up when the watchdog closes the socket.
-    func watchdogPing(within timeout: Duration) async -> Bool {
-        await withTaskGroup(of: Bool.self) { group in
-            group.addTask {
-                do {
-                    _ = try await self.call("ping", as: AppModel.PingResult.self)
-                    return true
-                } catch {
-                    return false
-                }
-            }
-            group.addTask {
-                try? await Task.sleep(for: timeout)
-                return false
-            }
-            let answered = await group.next() ?? false
-            group.cancelAll()
-            return answered
-        }
-    }
-
-    func watchdogDisconnect() async {
-        await disconnect()
-    }
-
-    func watchdogCloseReason() async -> String? {
-        closeReason()
     }
 }
 

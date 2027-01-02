@@ -895,6 +895,8 @@ struct ClassicSyncProgressSheet: View {
         // The window's own size: a column of figures, no taller than they are.
         .frame(width: 320, height: progress == nil ? 230 : 290)
         .animation(.mizarSmooth, value: progress?.total ?? -1)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sync.panel")
     }
 }
 

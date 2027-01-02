@@ -6,11 +6,11 @@ import MizarKit
 @MainActor
 @Observable
 final class ConnectionCoordinator {
-    private(set) var activeConnection: MizarConnection?
+    private(set) var activeConnection: (any HostLink)?
     private(set) var generation = 0
 
     @discardableResult
-    func install(_ connection: MizarConnection) -> Int {
+    func install(_ connection: (any HostLink)) -> Int {
         activeConnection = connection
         generation += 1
         return generation
@@ -142,7 +142,7 @@ final class ConnectionCoordinator {
     ///   or `CancellationError`.
     func launch(
         _ plan: LaunchPlan,
-        makeConnection: (PairedHost.Endpoint) -> MizarConnection,
+        makeConnection: (PairedHost.Endpoint) -> (any HostLink),
         onFailure: ((PairedHost.Endpoint, any Error) -> Void)? = nil,
     ) async throws -> Answered {
         try await firstAnswer(
@@ -159,7 +159,7 @@ final class ConnectionCoordinator {
 
     struct Answered: Sendable {
         let endpoint: PairedHost.Endpoint
-        let connection: MizarConnection
+        let connection: (any HostLink)
         let welcome: WelcomeFrame
     }
 
@@ -175,7 +175,7 @@ final class ConnectionCoordinator {
 
     /// Runs the launch race; a cancelled handoff closes a winner that raced with cancellation.
     func firstAnswer(
-        in dials: [(endpoint: PairedHost.Endpoint, connection: MizarConnection, delay: Duration)],
+        in dials: [(endpoint: PairedHost.Endpoint, connection: (any HostLink), delay: Duration)],
         onFailure: ((PairedHost.Endpoint, any Error) -> Void)? = nil,
     ) async throws -> Answered {
         var failures: [(route: PairedHost.Endpoint, error: any Error)] = []

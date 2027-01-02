@@ -110,8 +110,10 @@ public struct CachedConversation: Codable, Sendable, Equatable {
     /// The stored watermark was rounded through `Double` and must be re-read
     /// in full once. A flag of `true`, or any ordinary small `seq`, is left alone.
     public var needsSeqPrecisionRepair: Bool {
-        guard let deliveredSeq, deliveredSeq > Self.seqPrecisionLimit else { return false }
-        return seqPrecisionFixed != true
+        CoreHandle().historyNeedsPrecisionRepair(
+            deliveredSeq: deliveredSeq.map(Int64.init),
+            seqPrecisionFixed: seqPrecisionFixed,
+        )
     }
 
     public init(
@@ -217,13 +219,16 @@ public enum HistorySyncPolicy {
         updatedAt: Double,
         contentRevision: String? = nil,
     ) -> Bool {
-        guard let cached, let synced = cached.syncedUpdatedAt, synced >= updatedAt else {
+        guard let cached, let synced = cached.syncedUpdatedAt,
+              synced.isFinite, updatedAt.isFinite else {
             return false
         }
-        guard let contentRevision,
-              !contentRevision.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return true }
-        return cached.contentRevision == contentRevision
+        return CoreHandle().historyIsCurrentAt(
+            syncedUpdatedAt: Int64(synced),
+            contentRevision: cached.contentRevision,
+            updatedAt: Int64(updatedAt),
+            rowContentRevision: contentRevision,
+        )
     }
 }
 
@@ -506,6 +511,7 @@ extension ConversationItem: Codable {
 /// The real cache: one JSON file per session.
 public actor FileConversationCache: ConversationCache {
     private let directory: URL
+    private let core = CoreHandle()
 
     /// - Parameter directory: where to keep the files. Defaults to Application
     ///   Support, which is backed up and not visible to the Files app -- a
@@ -521,15 +527,10 @@ public actor FileConversationCache: ConversationCache {
     }
 
     private func url(for sessionId: String) -> URL {
-        // The session id is a UUID from the host, but it arrives over the wire
-        // and a path built from unvalidated input is how a cache becomes a
-        // directory traversal. Anything outside a conservative set is escaped.
-        let safe = sessionId.replacingOccurrences(
-            of: "[^A-Za-z0-9._-]",
-            with: "_",
-            options: .regularExpression,
-        )
-        return directory.appendingPathComponent("\(safe).json")
+        URL(fileURLWithPath: core.conversationPath(
+            directory: directory.path,
+            sessionId: sessionId,
+        ))
     }
 
     public func load(sessionId: String) async -> CachedConversation? {
@@ -584,7 +585,11 @@ public actor FileConversationCache: ConversationCache {
     /// - Parameter sessionId: the session.
     /// - Returns: what is stored, or `nil`.
     private func read(sessionId: String) -> CachedConversation? {
-        guard let data = try? Data(contentsOf: url(for: sessionId)) else { return nil }
+        let json = core.conversationLoadJson(
+            directory: directory.path,
+            sessionId: sessionId,
+        )
+        guard json != "null", let data = json.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(CachedConversation.self, from: data)
     }
 
@@ -594,13 +599,14 @@ public actor FileConversationCache: ConversationCache {
     ///   best-effort behaviour and ignore this; a checked write reports it.
     @discardableResult
     private func write(_ conversation: CachedConversation) -> Bool {
+        guard let data = try? JSONEncoder().encode(conversation),
+              let json = String(data: data, encoding: .utf8) else { return false }
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let data = try JSONEncoder().encode(conversation)
-            // Written atomically: a cache that is half-written reads as absent,
-            // and absent means the conversation looks lost, which is the thing
-            // this file exists to prevent.
-            try data.write(to: url(for: conversation.sessionId), options: .atomic)
+            try core.conversationStoreJson(
+                directory: directory.path,
+                sessionId: conversation.sessionId,
+                conversationJson: json,
+            )
             return true
         } catch {
             // A cache that cannot be written is a cache that does not exist, not
@@ -636,20 +642,19 @@ public actor FileConversationCache: ConversationCache {
 ///   - cached: what the phone already had.
 ///   - fresh: what the host just sent.
 /// - Returns: the union, oldest first.
+/// Merge items where the cached value wins for every id it already holds.
+public func mergeUnknownEcho(
+    cached: [ConversationItem],
+    fresh: [ConversationItem],
+) -> [ConversationItem] {
+    ConversationCoreBridge.mergeUnknownEcho(cached: cached, fresh: fresh)
+}
+
 public func mergeConversations(
     cached: [ConversationItem],
     fresh: [ConversationItem],
 ) -> [ConversationItem] {
-    var byId: [String: ConversationItem] = [:]
-    for item in cached { byId[item.id] = item }
-    // Fresh wins on a collision: it is the host's current answer.
-    for item in fresh { byId[item.id] = item }
-    // Ordered by time and then by log position, which is a total order. The
-    // values come back from a dictionary in no particular order, so a comparison
-    // that leaves ties -- and sorting on the timestamp alone left one for every
-    // run of records written in the same millisecond -- let unrelated messages
-    // swap places between one load and the next.
-    return byId.values.sorted(by: ConversationItem.precedes)
+    ConversationCoreBridge.mergeConversations(cached: cached, fresh: fresh)
 }
 
 /// Fold a fresh page of turns into what is already stored.
@@ -694,45 +699,11 @@ public func mergeTurns(
     fresh: [ConversationTurn],
     preservingKnownItems: Bool = false,
 ) -> [ConversationTurn] {
-    var byId: [String: ConversationTurn] = [:]
-    for turn in cached { byId[turn.id] = turn }
-    for turn in fresh {
-        if let known = byId[turn.id] {
-            byId[turn.id] = preservingKnownItems
-                ? known.merging(turn)
-                : turn.merging(known)
-            continue
-        }
-        // A page-edge record for a turn this phone does not hold *under that
-        // number*. There is one place it can still belong: a chain of
-        // continuations keeps its first number as identity, so a record that
-        // names the chain's last continuation arrives under a number no entry
-        // has. ``ConversationTurn/lastTurn`` is the other end of that chain.
-        //
-        // It is not only an ending: a later page can bring the turn's prompt
-        // or a step after the cache has already folded it in. Treating that copy
-        // as a new turn would draw the same request twice, so every copy that
-        // names the chain's last number joins the chain -- not only a sign-off.
-        if let number = turn.turn,
-           let id = byId.first(where: { $0.value.lastTurn == number })?.key,
-           let known = byId[id] {
-            // `known` first: the record is what the other copy brings, but the
-            // identity and the prompt are the chain's and must stay so.
-            byId[id] = known.merging(turn)
-            continue
-        }
-        // Nothing to end, and drawing it would be a row with no prompt and no
-        // answer: see ``ConversationTurn/isEndOnly``.
-        if !turn.isEndOnly { byId[turn.id] = turn }
-    }
-    // Ordered by where each turn sits in the log, not by its number. A turn can
-    // arrive without one -- see `reclaimStrandedPrompts` -- and ordering by
-    // number put those at the end of the conversation regardless of when they
-    // happened.
-    let collapsed = collapseContinuations(
-        in: reclaimStrandedPrompts(in: byId.values.sorted(by: ConversationTurn.precedes)),
+    ConversationCoreBridge.mergeTurns(
+        cached: cached,
+        fresh: fresh,
+        preservingKnownItems: preservingKnownItems,
     )
-    return repairingOverfoldedChains(in: collapsed)
 }
 
 /// A turn this phone still holds as running, though a later turn exists.
@@ -783,15 +754,7 @@ public struct StaleRunningTurn: Sendable, Equatable {
 /// - Parameter turns: merged turns, oldest first.
 /// - Returns: the first stale run, or `nil` when the turns are serial.
 public func staleRunningTurn(in turns: [ConversationTurn]) -> StaleRunningTurn? {
-    for turn in turns where turn.isRunning {
-        guard staleTurnIsSuperseded(turn, in: turns) else { continue }
-        let beforeSeq = turns
-            .filter { ($0.turn ?? .min) > (turn.turn ?? .max) }
-            .compactMap(\.orderSeq)
-            .min()
-        return StaleRunningTurn(turn: turn, beforeSeq: beforeSeq)
-    }
-    return nil
+    ConversationCoreBridge.staleRunningTurn(in: turns)
 }
 
 /// Settle every turn a later turn proves has ended.
@@ -810,48 +773,7 @@ public func staleRunningTurn(in turns: [ConversationTurn]) -> StaleRunningTurn? 
 /// - Parameter turns: merged turns, oldest first.
 /// - Returns: the same turns, with every stale run settled.
 public func settlingStaleRuns(in turns: [ConversationTurn]) -> [ConversationTurn] {
-    var out = turns
-    var settled = false
-    for index in turns.indices where turns[index].isRunning {
-        guard let next = nextTurn(after: turns[index], in: turns) else { continue }
-        // The next turn by *number* bounds the ending. Only when it has no start
-        // to give does the turn's own last known instant stand in -- never an
-        // unrelated neighbour's, which array order can put on either side of a
-        // turn whose position was not stored.
-        let end = next.beganAt
-            ?? turns[index].items.map(\.at).max()
-            ?? turns[index].beganAt
-            ?? Date(timeIntervalSince1970: 0)
-        out[index] = turns[index].settling(at: end)
-        settled = true
-    }
-    return settled ? out : turns
-}
-
-/// Whether a turn with a greater number is among these turns.
-///
-/// - Parameters:
-///   - turn: the running turn.
-///   - turns: merged turns, oldest first.
-/// - Returns: whether a recorded turn came after it.
-private func staleTurnIsSuperseded(_ turn: ConversationTurn, in turns: [ConversationTurn]) -> Bool {
-    nextTurn(after: turn, in: turns) != nil
-}
-
-/// The next recorded turn after this one, by turn number.
-///
-/// - Parameters:
-///   - turn: the turn to look past.
-///   - turns: merged turns, oldest first.
-/// - Returns: the lowest-numbered turn with a greater number, or `nil`.
-private func nextTurn(
-    after turn: ConversationTurn,
-    in turns: [ConversationTurn],
-) -> ConversationTurn? {
-    guard let number = turn.turn else { return nil }
-    return turns
-        .filter { ($0.turn ?? .min) > number }
-        .min { ($0.turn ?? .max) < ($1.turn ?? .max) }
+    ConversationCoreBridge.settlingStaleRuns(in: turns)
 }
 
 /// Fold the turns an agent continued on its own back into the turn they continued.
@@ -871,40 +793,7 @@ private func nextTurn(
 /// - Parameter turns: merged turns, oldest first.
 /// - Returns: the same turns, with continuations folded in.
 public func collapseContinuations(in turns: [ConversationTurn]) -> [ConversationTurn] {
-    var out: [ConversationTurn] = []
-    for turn in turns {
-        if turn.prompts.isEmpty,
-           let previous = out.last,
-           !previous.prompts.isEmpty,
-           continuationFollows(previous, turn) {
-            out[out.count - 1] = previous.absorbing(turn)
-            continue
-        }
-        out.append(turn)
-    }
-    return out
-}
-
-/// Whether a promptless turn is the next link of the chain above it.
-///
-/// DSH numbers its turns in order; a real continuation is therefore the very
-/// next number. A promptless turn with a different number is not a continuation:
-/// it is a page that started inside a turn whose prompt the cache has not seen
-/// yet. Folding it would put that turn's steps and ending on the wrong row and
-/// leave the real turn -- when its prompt comes back from an older page -- as a
-/// second, still-running entry.
-///
-/// An unnumbered group keeps the old behaviour: it has no number to compare and
-/// is the page-edge notice of the open turn above it. A zero turn number is the
-/// wire's placeholder for "the host did not number it", so it is treated the
-/// same way.
-private func continuationFollows(
-    _ previous: ConversationTurn,
-    _ next: ConversationTurn,
-) -> Bool {
-    guard let number = next.turn, number > 0 else { return true }
-    guard let previousNumber = previous.lastTurn ?? previous.turn else { return false }
-    return number == previousNumber + 1
+    ConversationCoreBridge.collapseContinuations(in: turns)
 }
 
 /// Fold back a chain that absorbed a turn which is also present on its own.
@@ -928,57 +817,7 @@ private func continuationFollows(
 /// - Parameter turns: merged turns, oldest first.
 /// - Returns: the same turns with over-folded chains given their own steps back.
 public func repairingOverfoldedChains(in turns: [ConversationTurn]) -> [ConversationTurn] {
-    let numbers = turns.compactMap(\.turn)
-    guard !numbers.isEmpty else { return turns }
-    let hasOverfold = turns.contains { turn in
-        guard let first = turn.turn, let last = turn.lastTurn, last > first else { return false }
-        return numbers.contains { number in number > first && number <= last }
-    }
-    guard hasOverfold else { return turns }
-
-    var out: [ConversationTurn] = []
-    for (index, turn) in turns.enumerated() {
-        guard let first = turn.turn, let last = turn.lastTurn, last > first else {
-            out.append(turn)
-            continue
-        }
-        let absorbed = turns.dropFirst(index + 1).filter { candidate in
-            guard let number = candidate.turn else { return false }
-            return number > first && number <= last
-        }
-        guard let next = absorbed.min(by: { ($0.orderSeq ?? .max) < ($1.orderSeq ?? .max) }) else {
-            out.append(turn)
-            continue
-        }
-        let boundary = next.orderSeq
-        let borrowedSteps = Set(absorbed.flatMap(\.steps).map(\.id))
-        let borrowedPrompts = Set(absorbed.flatMap(\.prompts).map(\.id))
-        let keptSteps = turn.steps.filter { step in
-            if borrowedSteps.contains(step.id) { return false }
-            if let boundary, let seq = step.seq { return seq < boundary }
-            return true
-        }
-        out.append(
-            ConversationTurn(
-                turn: first,
-                prompts: turn.prompts.filter { !borrowedPrompts.contains($0.id) },
-                steps: keptSteps,
-                // The absorbed count is not a count of this turn's own work.
-                stepCount: nil,
-                startedAt: turn.startedAt,
-                endedAt: next.beganAt ?? turn.endedAt ?? turn.startedAt ?? Date(timeIntervalSince1970: 0),
-                endedReason: nil,
-                firstSeq: turn.firstSeq,
-                endInferred: true,
-                lastTurn: first,
-                endSeq: nil,
-                tokenUsage: nil,
-                branchUnavailable: nil,
-                deliverables: nil,
-            ),
-        )
-    }
-    return out
+    ConversationCoreBridge.repairingOverfoldedChains(in: turns)
 }
 
 /// End every turn the host itself has said is no longer running.
@@ -998,13 +837,7 @@ public func settlingConfirmedRuns(
     in turns: [ConversationTurn],
     at end: Date,
 ) -> [ConversationTurn] {
-    var out = turns
-    var changed = false
-    for index in out.indices where out[index].isRunning {
-        out[index] = out[index].settling(at: end)
-        changed = true
-    }
-    return changed ? out : turns
+    ConversationCoreBridge.settlingConfirmedRuns(in: turns, at: end)
 }
 
 /// Give a page-edge prompt back to the turn it started.
@@ -1040,77 +873,7 @@ public func settlingConfirmedRuns(
 /// - Parameter turns: merged turns, oldest first.
 /// - Returns: the same turns, with page-edge prompts reattached.
 public func reclaimStrandedPrompts(in turns: [ConversationTurn]) -> [ConversationTurn] {
-    // Prompts a numbered turn already carries.
-    let carried = Set(turns.filter { $0.turn != nil }.flatMap { $0.prompts.map(\.id) })
-    // Every group that still holds something no turn has.
-    let groups = turns.compactMap { turn -> ConversationTurn? in
-        guard turn.turn == nil, !turn.prompts.isEmpty else { return turn }
-        let unclaimed = turn.prompts.filter { !carried.contains($0.id) }
-        guard !unclaimed.isEmpty else { return nil }
-        return ConversationTurn(
-            turn: nil,
-            prompts: unclaimed,
-            steps: turn.steps,
-            stepCount: turn.stepCount,
-            startedAt: turn.startedAt,
-            endedAt: turn.endedAt,
-            endedReason: turn.endedReason,
-            firstSeq: turn.firstSeq,
-            endInferred: turn.endInferred,
-            lastTurn: turn.lastTurn,
-        )
-    }
-
-    var out: [ConversationTurn] = []
-    var held: ConversationTurn?
-    for turn in groups {
-        if turn.turn == nil, !turn.prompts.isEmpty {
-            // The turn above it, still open: the prompt was written inside it.
-            if let open = out.last, open.turn != nil, open.endedAt == nil,
-               positioned(turn, atOrAfter: open) {
-                out[out.count - 1] = open.prepending(prompts: turn.prompts)
-                continue
-            }
-            // Two unnumbered prompt groups in a row: the first is genuinely on
-            // its own, so it is released rather than held indefinitely.
-            if let previous = held { out.append(previous) }
-            held = turn
-            continue
-        }
-        guard let previous = held else {
-            out.append(turn)
-            continue
-        }
-        held = nil
-        let followsIt = previous.orderSeq.flatMap { before in
-            turn.orderSeq.map { before < $0 }
-        } ?? false
-        if turn.prompts.isEmpty, followsIt {
-            out.append(turn.prepending(prompts: previous.prompts))
-        } else {
-            out.append(previous)
-            out.append(turn)
-        }
-    }
-    if let held { out.append(held) }
-    return out
-}
-
-/// Whether a group's known log position is at or after a turn's.
-///
-/// Unknown positions do not block it. A turn and the prompt that began it
-/// frequently arrive one from the cache and one from the page, so one of the two
-/// is often a copy written before positions were kept at all -- and a turn that
-/// has not ended is the best evidence there is about where a prompt written
-/// after it belongs.
-///
-/// - Parameters:
-///   - group: the prompt group.
-///   - turn: the turn being considered for it.
-/// - Returns: whether the group can belong to that turn.
-private func positioned(_ group: ConversationTurn, atOrAfter turn: ConversationTurn) -> Bool {
-    guard let groupSeq = group.orderSeq, let turnSeq = turn.orderSeq else { return true }
-    return turnSeq <= groupSeq
+    ConversationCoreBridge.reclaimStrandedPrompts(in: turns)
 }
 
 /// A cache that keeps nothing.

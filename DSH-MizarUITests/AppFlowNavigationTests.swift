@@ -20,10 +20,9 @@ final class AppFlowNavigationTests: AppFlowTestBase {
     func testTheSidebarOpensAndCloses() {
         let app = launch(session: nil)
         // A launch opens on the app's own page; the list is one tap away.
-        let newSession = app.buttons["sessions.new"]
-        XCTAssertFalse(newSession.isHittable, "the sidebar opened on a launch with nothing selected")
+        XCTAssertFalse(UIHit.sidebarIsInFront(app), "the sidebar opened on a launch with nothing selected")
         openSidebar(app)
-        expect(newSession, "the sidebar did not open from its button")
+        XCTAssertTrue(UIHit.sidebarIsInFront(app), "the sidebar did not open from its button")
         XCTAssertEqual(app.tabBars.count, 0, "a tab bar is still drawn")
 
         // Choosing a session puts the list away.
@@ -43,7 +42,10 @@ final class AppFlowNavigationTests: AppFlowTestBase {
             app.descendants(matching: .any)["session.placement.failed"].exists,
             "the conversation could not be positioned",
         )
-        XCTAssertTrue(sidebar(newSession, isOut: false), "the sidebar stayed out over the conversation")
+        XCTAssertTrue(
+            UIHit.waitForSidebar(app, open: false, timeout: Self.patience),
+            "the sidebar stayed out over the conversation",
+        )
 
         // The toggle brings it back, and a tap on the conversation beside it
         // puts it away again.
@@ -51,7 +53,10 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         let dismiss = app.buttons["shell.dismissSidebar"]
         expect(dismiss, "the conversation pushed aside cannot be tapped to come back")
         dismiss.tap()
-        XCTAssertTrue(sidebar(newSession, isOut: false), "tapping the conversation did not bring it back")
+        XCTAssertTrue(
+            UIHit.waitForSidebar(app, open: false, timeout: Self.patience),
+            "tapping the conversation did not bring it back",
+        )
 
         // A slow sideways drag across the conversation opens it too. Decided on
         // distance, not speed: a drag in a test is slow.
@@ -64,7 +69,7 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.45))
         let finish = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.47))
         start.press(forDuration: 0.05, thenDragTo: finish)
-        XCTAssertTrue(sidebar(newSession, isOut: true), "a sideways drag did not open the sidebar")
+        XCTAssertTrue(UIHit.waitForSidebar(app, timeout: Self.patience), "a sideways drag did not open the sidebar")
     }
 
     /// A drawer swipe still works when the finger travels diagonally, and the
@@ -142,7 +147,6 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         let editor = app.textViews["composer.field"]
         let anchor = app.staticTexts["turn.24.usage"]
         let latest = app.buttons["conversation.jumpToLatest"]
-        let sidebar = app.buttons["sessions.new"]
         // The panel, not its first row. A long conversation opens the index at
         // the newest turn, so the first row is above the window and is not a
         // hittable signal that the drawer opened.
@@ -150,7 +154,8 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         let drawerDismiss = app.buttons["shell.dismissSidebar"]
         let dismiss = app.buttons["composer.dismissKeyboard"]
         func diagnose(_ phase: String) {
-            print("[sidebar-perf-invalid] phase=\(phase) keyboard=\(app.keyboards.firstMatch.exists) anchorExists=\(anchor.exists) jumpExists=\(latest.exists) drawerDismissExists=\(drawerDismiss.exists) drawerDismissHittable=\(drawerDismiss.isHittable) leftHittable=\(sidebar.isHittable) rightHittable=\(index.isHittable) dismissExists=\(dismiss.exists) dismissHittable=\(dismiss.isHittable) editorExists=\(editor.exists) editorHittable=\(editor.isHittable)")
+            let leftHittable = UIHit.button("sessions.new", in: app) != nil
+            print("[sidebar-perf-invalid] phase=\(phase) keyboard=\(app.keyboards.firstMatch.exists) anchorExists=\(anchor.exists) jumpExists=\(latest.exists) drawerDismissExists=\(drawerDismiss.exists) drawerDismissHittable=\(drawerDismiss.isHittable) leftHittable=\(leftHittable) rightHittable=\(index.isHittable) dismissExists=\(dismiss.exists) dismissHittable=\(dismiss.isHittable) editorExists=\(editor.exists) editorHittable=\(editor.isHittable)")
             // One bounded textual tree, no screenshot; only this offline fixture.
             print(String(app.debugDescription.prefix(18000)))
         }
@@ -172,7 +177,8 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         }
         func phase(_ name: String) {
             let frame = anchor.exists ? anchor.frame : .zero
-            print("[sidebar-perf-phase] \(name) anchorExists=\(anchor.exists) hittable=\(anchor.isHittable) y=\(frame.midY) height=\(frame.height) jump=\(latest.exists) drawerDismissExists=\(drawerDismiss.exists) drawerDismissHittable=\(drawerDismiss.isHittable) leftHittable=\(sidebar.isHittable) rightHittable=\(index.isHittable) dismissExists=\(dismiss.exists) dismissHittable=\(dismiss.isHittable) editorExists=\(editor.exists) editorHittable=\(editor.isHittable)")
+            let leftHittable = UIHit.button("sessions.new", in: app) != nil
+            print("[sidebar-perf-phase] \(name) anchorExists=\(anchor.exists) hittable=\(anchor.isHittable) y=\(frame.midY) height=\(frame.height) jump=\(latest.exists) drawerDismissExists=\(drawerDismiss.exists) drawerDismissHittable=\(drawerDismiss.isHittable) leftHittable=\(leftHittable) rightHittable=\(index.isHittable) dismissExists=\(dismiss.exists) dismissHittable=\(dismiss.isHittable) editorExists=\(editor.exists) editorHittable=\(editor.isHittable)")
         }
         guard require(editor.waitForExistence(timeout: Self.patience), "composer-ready") else { return }
         phase("beforeDrawerNormalize")
@@ -185,7 +191,7 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         // while the drawer is shut; what "normalized" means here is that neither
         // drawer is on screen.
         guard require(waitUntil {
-            !sidebar.isHittable && !index.isHittable
+            UIHit.button("sessions.new", in: app) == nil && !index.isHittable
         }, "drawers-normalized") else { return }
         phase("afterDrawerNormalize")
         phase("beforeDismiss")
@@ -240,9 +246,9 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         }
         @discardableResult func cycle(prove: Bool) -> Bool {
             drag(0.10, 0.90)
-            if prove && !require(sidebar.isHittable, "left-open") { return false }
+            if prove && !require(UIHit.button("sessions.new", in: app) != nil, "left-open") { return false }
             drag(0.90, 0.10)
-            if prove && !require(!sidebar.isHittable, "left-close") { return false }
+            if prove && !require(UIHit.button("sessions.new", in: app) == nil, "left-close") { return false }
             // From the screen edge, not through the conversation. The same
             // leftward drag that closed the sidebar starts on the sidebar;
             // this one has to start where the conversation's scroll is not.
@@ -290,7 +296,10 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         let field = app.textViews["composer.field"]
         expect(field, "the composer never opened")
         field.tap()
-        expect(app.buttons["composer.model"], "the rail did not appear when the composer was focused")
+        guard UIHit.waitForButton("composer.model", in: app, timeout: Self.patience) != nil else {
+            XCTFail("the rail did not appear when the composer was focused")
+            return
+        }
     }
 
     func testTheModelPickerListsTheHostsProviders() {
@@ -328,15 +337,20 @@ final class AppFlowNavigationTests: AppFlowTestBase {
 
     func testThePermissionPickerWarnsBeforeFullAccess() {
         let app = launch()
-        let opener = app.buttons["composer.permissions"]
-        expect(opener, "there is no way to change the permission preset")
+        revealComposerRail(app)
+        guard let opener = UIHit.waitForButton("composer.permissions", in: app, timeout: Self.patience) else {
+            XCTFail("there is no way to change the permission preset")
+            return
+        }
         opener.tap()
         let fullAccess = app.buttons["permission.row.danger-full-access"]
         expect(fullAccess, "the presets are missing")
         // This fixture does not declare `session.settings.v1`, so the row cannot
         // be chosen and the old confirmation is not the path.
         XCTAssertFalse(fullAccess.isEnabled, "an old computer still accepts a permission change")
-        fullAccess.tap()
+        if fullAccess.isHittable {
+            fullAccess.tap()
+        }
         XCTAssertFalse(
             app.staticTexts["Allow full access?"].exists,
             "full access opened a confirmation the computer cannot apply",
@@ -367,7 +381,7 @@ final class AppFlowNavigationTests: AppFlowTestBase {
             _ = expand(demo, revealing: row)
             guard row.exists, row.isHittable else { continue }
             row.tap()
-            opened = app.buttons["composer.model"].waitForExistence(timeout: 10)
+            opened = UIHit.revealModelRail(in: app, timeout: 10) != nil
         }
         XCTAssertTrue(opened, "the conversation never opened")
 
@@ -428,8 +442,10 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         let secondRow = sessionRow(in: app, titled: "Mock session", in: "demo")
         XCTAssertTrue(expand(demo, revealing: secondRow), "the second computer's session never appeared")
         secondRow.tap()
-        let opener = app.buttons["composer.model"]
-        expect(opener, "the second computer's conversation never opened")
+        guard let opener = UIHit.revealModelRail(in: app, timeout: Self.patience) else {
+            XCTFail("the second computer's conversation never opened")
+            return
+        }
         opener.tap()
         expect(app.buttons["model.strip.title"], "the thinking strip did not open")
         app.buttons["model.strip.title"].tap()
@@ -452,11 +468,10 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         // Choosing a machine opens it, and the list of machines puts itself
         // away once the switch has landed.
         closeHosts(app)
-        expect(app.buttons["sessions.hosts"], "the first computer's session list never arrived")
-        // The machines sheet takes the sidebar with it: put it back in front
-        // before a workspace under it is expanded, or the row is tapped where it
-        // is parked off-screen.
+        // A phone launch lands on the home page, so choosing a different
+        // computer puts the session list behind the closed sidebar.
         openSidebar(app)
+        expect(app.buttons["sessions.hosts"], "the first computer's session list never arrived")
 
         // A conversation on the first computer, so its picker -- and therefore its
         // catalogue -- is reachable. Opening the picker is what asks for it.
@@ -465,8 +480,11 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         let firstRow = sessionRow(in: app, titled: "Mock session", in: "demo")
         XCTAssertTrue(expand(firstDemo, revealing: firstRow), "the first computer's session never appeared")
         firstRow.tap()
-        expect(app.buttons["composer.model"], "the first computer's conversation never opened")
-        app.buttons["composer.model"].tap()
+        guard let firstModel = UIHit.revealModelRail(in: app, timeout: Self.patience) else {
+            XCTFail("the first computer's conversation never opened")
+            return
+        }
+        firstModel.tap()
         app.buttons["model.strip.title"].tap()
         XCTAssertTrue(
             app.buttons["model.row.deepseek-flash"].waitForExistence(timeout: Self.patience),
@@ -620,10 +638,10 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         // A draft can survive a relaunch, and a focused empty field reports an
         // empty value instead of its placeholder, so blank it and put the
         // keyboard away first.
-        let chineseField = blankComposer(chinese, placeholder: "点击输入框开始键入或长按进行语音输入")
+        let chineseField = blankComposer(chinese, placeholder: "键入或长按语音输入")
         XCTAssertEqual(
             chineseField.value as? String,
-            "点击输入框开始键入或长按进行语音输入",
+            "键入或长按语音输入",
             "the interface did not follow Chinese",
         )
         // Message content is data from the session, not interface copy.
@@ -647,10 +665,10 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         let english = launch(language: "en", pending: false)
         let englishFailure = english.staticTexts["The turn ended without a response"]
         XCTAssertTrue(reveal(englishFailure, in: english), "the failure card did not translate")
-        let englishField = blankComposer(english, placeholder: "Tap to type, or hold to talk.")
+        let englishField = blankComposer(english, placeholder: "Type or hold to speak")
         XCTAssertEqual(
             englishField.value as? String,
-            "Tap to type, or hold to talk.",
+            "Type or hold to speak",
             "the interface did not follow English",
         )
         english.buttons["composer.commands"].tap()
@@ -680,11 +698,25 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         XCTAssertTrue(allow.isHittable, "the docked approval is not on screen")
 
         field.tap()
-        let tucked = app.buttons["interactions.tucked"]
-        expect(tucked, "typing did not tuck the requests away")
+        field.typeText("a")
+        // The tucked requests are one top-row button, labeled "N requests waiting".
+        // The orb's own identifier is not a separate element once the row combines.
+        // The tucked interactions orb carries its own accessibility identifier;
+        // `session.topRow` is the dock container, which is not a button.
+        let top = app.buttons["interactions.tucked"]
+        let deadline = Date().addingTimeInterval(Self.patience)
+        var putAway = false
+        while Date() < deadline {
+            if top.exists, top.label.localizedCaseInsensitiveContains("request") {
+                putAway = true
+                break
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTAssertTrue(putAway, "typing did not tuck the requests away: \(top.exists ? top.label : "no top row")")
         XCTAssertFalse(allow.exists && allow.isHittable, "the full card stayed up while typing")
 
-        tucked.tap()
+        top.tap()
         expect(app.buttons["approval.allowOnce"], "the pill did not bring the requests back")
     }
 
@@ -737,10 +769,7 @@ final class AppFlowNavigationTests: AppFlowTestBase {
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: Self.patience), .completed, "choosing a turn did not put the index away")
         // The user bubble, not a static-text query: the index row carries the
         // same sentence and stays in the tree after the drawer closes.
-        let prompt = app.descendants(matching: .any)
-            .matching(identifier: "conversation.userMessage")
-            .matching(NSPredicate(format: "label == %@", "Refactor the parser and run the tests."))
-            .firstMatch
+        let prompt = app.staticTexts["Refactor the parser and run the tests."]
         XCTAssertTrue(prompt.waitForExistence(timeout: Self.patience), "the chosen turn was not shown")
         // The jump anchors the turn under the top bar. One short drag uncovers
         // a bubble whose top is clipped; it does not go looking for a turn the

@@ -41,16 +41,11 @@ public enum RoutePolicy {
         localNetworkFirst: Bool,
         directConnection: Bool,
     ) -> Bool {
-        switch endpoint {
-        // Loopback is not the local network. The simulator reaches the test
-        // fixture there, and a phone never pairs to itself. Forbidding it when
-        // 局域网优先 is off tore that socket down and left the switch with
-        // nothing to report. A real LAN address still requires the switch.
-        case .direct(let authority):
-            localNetworkFirst || LocalNetwork.isLoopback(authority: authority)
-        case .p2p: directConnection
-        case .relay: true
-        }
+        RouteCoreBridge.core.routeAllows(
+            endpoint: RouteCoreBridge.endpoint(endpoint),
+            localNetworkFirst: localNetworkFirst,
+            directConnection: directConnection,
+        )
     }
 
     /// The routes that are allowed, keeping the caller's order.
@@ -66,8 +61,10 @@ public enum RoutePolicy {
         localNetworkFirst: Bool,
         directConnection: Bool,
     ) -> [PairedHost.Endpoint] {
-        endpoints.filter {
-            allows($0, localNetworkFirst: localNetworkFirst, directConnection: directConnection)
-        }
+        RouteCoreBridge.core.routeAllowed(
+            endpoints: endpoints.map(RouteCoreBridge.endpoint),
+            localNetworkFirst: localNetworkFirst,
+            directConnection: directConnection,
+        ).map(RouteCoreBridge.endpoint)
     }
 }

@@ -25,7 +25,6 @@
 //      to these files, and everything in here can be fetched again.
 //
 
-import CryptoKit
 import Foundation
 
 /// What one cached file is, and which file it is.
@@ -88,6 +87,7 @@ public enum PreviewStore {
 public actor FilePreviewCache {
     private let directory: URL
     private let limit: Int
+    private let core = CoreHandle()
 
     /// - Parameters:
     ///   - directory: where to keep the files. Defaults to Application Support,
@@ -199,9 +199,11 @@ public actor FilePreviewCache {
         let base = directory
         guard let hosts = try? FileManager.default.contentsOfDirectory(atPath: base.path) else { return }
         for host in hosts {
-            let session = base
-                .appendingPathComponent(host, isDirectory: true)
-                .appendingPathComponent(sanitized(sessionId), isDirectory: true)
+            let session = URL(fileURLWithPath: core.previewSessionDirectory(
+                directory: base.path,
+                hostId: host,
+                sessionId: sessionId,
+            ))
             try? FileManager.default.removeItem(at: session)
         }
     }
@@ -215,13 +217,12 @@ public actor FilePreviewCache {
     /// a cache becomes a directory traversal. The readable half is there so a
     /// person looking at the folder can tell what they are looking at.
     private func fileURL(for key: PreviewCacheKey) -> URL {
-        let digest = SHA256.hash(data: Data(key.path.utf8))
-        let stamp = digest.map { String(format: "%02x", $0) }.joined().prefix(16)
-        let name = sanitized((key.path as NSString).lastPathComponent)
-        return directory
-            .appendingPathComponent(sanitized(key.hostId), isDirectory: true)
-            .appendingPathComponent(sanitized(key.sessionId), isDirectory: true)
-            .appendingPathComponent("\(stamp)-\(name)")
+        URL(fileURLWithPath: core.previewFilePath(
+            directory: directory.path,
+            hostId: key.hostId,
+            sessionId: key.sessionId,
+            path: key.path,
+        ))
     }
 
     /// The metadata file beside one file.
@@ -230,15 +231,26 @@ public actor FilePreviewCache {
     }
 
     private func readEntry(for key: PreviewCacheKey) -> PreviewCacheEntry? {
-        let url = entryURL(for: fileURL(for: key))
-        guard let data = try? Data(contentsOf: url) else { return nil }
+        let json = core.previewLoadEntryJson(
+            directory: directory.path,
+            hostId: key.hostId,
+            sessionId: key.sessionId,
+            path: key.path,
+        )
+        guard json != "null", let data = json.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(PreviewCacheEntry.self, from: data)
     }
 
     private func writeEntry(_ entry: PreviewCacheEntry, for key: PreviewCacheKey) {
-        let url = entryURL(for: fileURL(for: key))
-        guard let data = try? JSONEncoder().encode(entry) else { return }
-        try? data.write(to: url, options: .atomic)
+        guard let data = try? JSONEncoder().encode(entry),
+              let json = String(data: data, encoding: .utf8) else { return }
+        try? core.previewStoreEntryJson(
+            directory: directory.path,
+            hostId: key.hostId,
+            sessionId: key.sessionId,
+            path: key.path,
+            entryJson: json,
+        )
     }
 
     /// One file the cache holds, with its size and when it was stored.
@@ -283,17 +295,5 @@ public actor FilePreviewCache {
         }
     }
 
-    /// A path component that cannot escape the cache directory.
-    private func sanitized(_ value: String) -> String {
-        let safe = value.replacingOccurrences(
-            of: "[^A-Za-z0-9._-]",
-            with: "_",
-            options: .regularExpression,
-        )
-        // A name of dots is not a name; and an empty component would collapse the
-        // path onto its parent.
-        let trimmed = safe.trimmingCharacters(in: CharacterSet(charactersIn: "."))
-        let bounded = String(trimmed.prefix(60))
-        return bounded.isEmpty ? "file" : bounded
-    }
+
 }

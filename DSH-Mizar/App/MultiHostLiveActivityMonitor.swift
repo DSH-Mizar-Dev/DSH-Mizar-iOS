@@ -478,22 +478,16 @@ final class MultiHostLiveActivityMonitor {
     private static func registrationPayload() -> JSONValue? {
         guard PushRegistration.isMobile else { return nil }
         guard let token = PushRegistration.storedToken, !token.isEmpty else { return nil }
-        var fields: [String: JSONValue] = [
-            "token": .string(token),
-            "platform": .string("ios"),
-            "environment": .string(PushRegistration.environment),
-            "locale": .string(PushRegistration.locale),
-            "deviceClass": .string(PushRegistration.deviceClass),
-            "liveActivityVersion": .number(2),
-            "liveActivityTokenObservedAt": .number(LiveActivityPushTokenStore.observedAt),
-        ]
-        if let token = LiveActivityPushTokenStore.stored() {
-            fields["liveActivityToken"] = .string(token)
-        }
-        if let token = LiveActivityStartTokenStore.stored() {
-            fields["liveActivityStartToken"] = .string(token)
-        }
-        return .object(fields)
+        return PushRegistrationPayload.object(
+            token: token,
+            includePlatform: true,
+            environment: PushRegistration.environment,
+            locale: PushRegistration.locale,
+            deviceClass: PushRegistration.deviceClass,
+            liveActivityToken: LiveActivityPushTokenStore.stored(),
+            liveActivityStartToken: LiveActivityStartTokenStore.stored(),
+            mutedKinds: [],
+        )
     }
 
     static func displayOrderedRows(_ rows: [LiveActivityRow]) -> [LiveActivityRow] {

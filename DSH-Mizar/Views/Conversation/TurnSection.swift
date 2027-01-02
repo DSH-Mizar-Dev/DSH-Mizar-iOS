@@ -128,6 +128,10 @@ struct TurnSection: View {
             toolbar
         }
         .padding(.bottom, design.isApple ? ConversationAppleMetrics.turnGapExtra : 0)
+        // A container of its own, so the turn identifier stays on the turn
+        // instead of overwriting the identifiers its rows expose (the user
+        // bubble names its words `conversation.userMessage` for the hold menu).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("turn.\(turn.id)")
         .environment(\.openDeliveredFile) { path in
             reveal(DeliveredFile(path: path), in: sessionId, preview: preview)

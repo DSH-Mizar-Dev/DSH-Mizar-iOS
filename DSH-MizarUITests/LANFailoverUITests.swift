@@ -105,8 +105,8 @@ final class LANFailoverUITests: XCTestCase {
         let app = launch()
         // Pairing finishes on the session list; the footer is the screen's own
         // answer to "how am I reaching the computer".
-        expect(app.buttons["sessions.new"], "the session list never arrived")
         openSidebar(app)
+        expect(app.buttons["sessions.new"], "the session list never arrived")
         let connection = app.buttons["sidebar.connection"]
         expect(connection, "there is no connection control")
 
@@ -270,16 +270,11 @@ final class LANFailoverUITests: XCTestCase {
     ///
     /// - Parameter app: the running app.
     private func openSidebar(_ app: XCUIApplication) {
-        let marker = app.buttons["sessions.new"]
-        if marker.exists, marker.isHittable { return }
-        let toggle = app.buttons["shell.sidebarToggle"]
+        if UIHit.sidebarIsInFront(app) { return }
+        let toggle = app.buttons["shell.sidebarToggle"].firstMatch
         expect(toggle, "there is no way to open the sidebar")
         toggle.tap()
-        let shown = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND hittable == true"),
-            object: marker,
-        )
-        XCTAssertEqual(XCTWaiter().wait(for: [shown], timeout: Self.patience), .completed, "the sidebar did not open")
+        XCTAssertTrue(UIHit.waitForSidebar(app, timeout: Self.patience), "the sidebar did not open")
     }
 
     // MARK: - Expectations

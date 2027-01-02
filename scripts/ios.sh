@@ -29,6 +29,31 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SIMULATOR="${2:-iPhone 18 Pro}"
 BUNDLE_ID="me.shirazu.dshmizar"
+# `xcodebuild test` does not resolve a custom simulator name (`Mizar Runs`)
+# even when simctl lists it. Snapshots already pass the UDID. Boot stays by name.
+resolve_sim_udid() {
+  local spec="$1"
+  if [[ "$spec" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]]; then
+    printf '%s' "$spec"
+    return 0
+  fi
+  xcrun simctl list devices available -j | node -e '
+    let raw = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk) => { raw += chunk; });
+    process.stdin.on("end", () => {
+      const name = process.argv[1];
+      const all = Object.values(JSON.parse(raw).devices || {}).flat();
+      const exact = all.find((d) => d && d.isAvailable && d.name === name);
+      if (!exact || !exact.udid) process.exit(1);
+      process.stdout.write(exact.udid);
+    });
+  ' "$spec"
+}
+SIM_UDID="$(resolve_sim_udid "$SIMULATOR")" || {
+  echo "ios.sh: no available simulator named '$SIMULATOR'" >&2
+  exit 1
+}
 DERIVED="$ROOT/.devcache/DerivedData"
 # `never` keeps a failed local test from spending ten minutes in simctl
 # diagnostics. Set MIZAR_TEST_DIAGNOSTICS=on-failure (or always) in CI.
@@ -77,7 +102,7 @@ sim_end() {
 xcb() {
   xcodebuild -project "$ROOT/DSH-Mizar.xcodeproj" \
     -scheme DSH-Mizar \
-    -destination "platform=iOS Simulator,name=$SIMULATOR" \
+    -destination "platform=iOS Simulator,id=$SIM_UDID" \
     -derivedDataPath "$DERIVED" \
     CODE_SIGN_IDENTITY="-" \
     CODE_SIGNING_REQUIRED=NO \

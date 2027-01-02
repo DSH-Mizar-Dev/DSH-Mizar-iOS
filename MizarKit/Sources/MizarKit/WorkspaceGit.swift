@@ -295,7 +295,7 @@ public struct SessionWorkspaceGitDiffResult: Decodable, Sendable, Equatable {
 
 // MARK: - The call
 
-public extension MizarConnection {
+public extension MizarCalling {
     /// Read one session's working-tree figures.
     ///
     /// - Parameter sessionId: the session whose directory the host should

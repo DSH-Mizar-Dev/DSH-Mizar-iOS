@@ -113,7 +113,12 @@ guard let secretHex = options["secret"], let secret = decodeHex(secretHex), secr
 /// The role a probe plays decides which purpose its key is derived under, so a
 /// test can exercise both derivations without a second binary.
 let purpose: MizarNetIdentity.Purpose = options["purpose"] == "device" ? .device : .host
-let identity = MizarNetIdentity.derived(from: secret, purpose: purpose)
+let identity: MizarNetIdentity
+do {
+    identity = try MizarNetIdentity.derived(from: secret, purpose: purpose)
+} catch {
+    die("could not derive identity: \(error)", code: 2)
+}
 
 /// The probe's own numbers. Short on purpose: a test that hangs is a test
 /// nobody runs.
@@ -121,7 +126,12 @@ let policy = MizarNetPathPolicy.standard
 
 /// No STUN: the test hands over a loopback address, and a STUN query would
 /// only add an external dependency to a hermetic test.
-let engine = MizarNetQUICEngine(identity: identity, policy: policy, stunServers: [])
+let engine: MizarNetQUICEngine
+do {
+    engine = try MizarNetQUICEngine(identity: identity, policy: policy, stunServers: [])
+} catch {
+    die("could not create engine: \(error)", code: 2)
+}
 
 do {
     switch mode {

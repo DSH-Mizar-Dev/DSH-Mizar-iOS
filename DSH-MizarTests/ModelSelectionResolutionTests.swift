@@ -82,9 +82,12 @@ struct ModelSelectionResolutionTests {
 
     @Test func theComposerPrefersTheLiveTurnsRunningState() throws {
         try AppSourceContract.expectFragments(
-            ["if let liveTurnRunning { return liveTurnRunning }"],
+            [
+                "if liveTurnRunning, row?.running == false { return false }",
+                "return liveTurnRunning",
+            ],
             in: "DSH-Mizar/Views/ComposerView.swift",
-            describing: "the stop button's running state",
+            describing: "the stop button's running state: the session list wins once it hears the host stop",
         )
         try AppSourceContract.expectFragments(
             ["liveTurnRunning: model.narrativeIsLive(sessionId, latestTurn: shownTurns.last) || shownTurns.last?.isRunning == true ? true : nil"],

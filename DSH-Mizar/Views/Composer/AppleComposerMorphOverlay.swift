@@ -801,6 +801,13 @@ private struct ApplePermissionCard: View {
     @State private var applying: String?
     @State private var failure: String?
 
+    /// Same gate as the classic picker: a computer that does not declare
+    /// `session.settings.v1` shows the row and does not accept a change.
+    private var canChoose: Bool {
+        if model.isLocalAgentMode { return model.isConnected }
+        return model.sessionSettingsCapability == .supported
+    }
+
     var body: some View {
         let catalog = model.permissionCatalog
         let current = model.permissionPreset(for: bridge.sessionId, reported: bridge.stats?.permissionPreset)
@@ -811,7 +818,7 @@ private struct ApplePermissionCard: View {
                     ForEach(catalog.options) { option in
                         VStack(spacing: 0) {
                             Button {
-                                guard applying == nil else { return }
+                                guard canChoose, applying == nil else { return }
                                 if option.isDangerous {
                                     withMizarAnimation(.mizarSmooth) {
                                         confirming = confirming == option ? nil : option
@@ -823,7 +830,7 @@ private struct ApplePermissionCard: View {
                                 row(option, current: current)
                             }
                             .buttonStyle(.pressable(scale: 0.98))
-                            .disabled(applying != nil && applying != option.value)
+                            .disabled(!canChoose || (applying != nil && applying != option.value))
                             .accessibilityIdentifier("permission.row.\(option.value)")
                             if confirming == option {
                                 confirm(option)

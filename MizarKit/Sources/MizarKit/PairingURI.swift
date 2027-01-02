@@ -70,20 +70,13 @@ public enum PairingURI {
         protocolVersion: Int,
         baseURL: String? = nil,
     ) -> String? {
-        // A URI with no address at all would scan successfully and then fail
-        // with nothing useful to say about why. Refusing to build one beats
-        // rendering a code that cannot work.
-        guard !authority.isEmpty || !(baseURL ?? "").isEmpty else { return nil }
-
-        var components = URLComponents()
-        var items: [URLQueryItem] = []
-        if !authority.isEmpty { items.append(URLQueryItem(name: "h", value: authority)) }
-        if let baseURL, !baseURL.isEmpty { items.append(URLQueryItem(name: "u", value: baseURL)) }
-        items.append(URLQueryItem(name: "c", value: code))
-        items.append(URLQueryItem(name: "n", value: hostName))
-        items.append(URLQueryItem(name: "v", value: String(protocolVersion)))
-        components.queryItems = items
-        return "\(prefix)?\(components.percentEncodedQuery ?? "")"
+        CoreHandle().pairingBuild(
+            authority: authority,
+            code: code,
+            hostName: hostName,
+            protocolVersion: Int64(protocolVersion),
+            baseUrl: baseURL,
+        )
     }
 
     /// Parse a pairing URI.
@@ -95,33 +88,13 @@ public enum PairingURI {
     /// - Parameter input: the scanned text.
     /// - Returns: the target, or `nil`.
     public static func parse(_ input: String) -> PairingTarget? {
-        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix("\(prefix)?") else { return nil }
-
-        let query = String(trimmed.dropFirst(prefix.count + 1))
-        guard let components = URLComponents(string: "?\(query)") else { return nil }
-
-        func value(_ name: String) -> String? {
-            components.queryItems?
-                .first { $0.name == name }?
-                .value?
-                .trimmingCharacters(in: .whitespaces)
-        }
-
-        let authority = value("h") ?? ""
-        let baseURL = value("u") ?? ""
-        guard let code = value("c"), !code.isEmpty else { return nil }
-        // The code is the one thing that must always be present; an address may
-        // arrive through either parameter, but one of them has to arrive.
-        guard !authority.isEmpty || !baseURL.isEmpty else { return nil }
-        if !baseURL.isEmpty, !isUsableBaseURL(baseURL) { return nil }
-
+        guard let info = CoreHandle().pairingParse(input: input) else { return nil }
         return PairingTarget(
-            authority: authority.isEmpty ? nil : authority,
-            code: code,
-            hostName: value("n"),
-            protocolVersion: value("v").flatMap(Int.init),
-            baseURL: baseURL.isEmpty ? nil : baseURL,
+            authority: info.authority,
+            code: info.code,
+            hostName: info.hostName,
+            protocolVersion: info.protocolVersion.map(Int.init),
+            baseURL: info.baseUrl,
         )
     }
 
@@ -146,31 +119,19 @@ public enum PairingURI {
         code: String,
         name: String?,
     ) -> PairingTarget? {
-        guard let origin = ServerSelection(mode: .selfHosted, origin: origin).normalizedOrigin else {
-            return nil
-        }
-        let room = room.trimmingCharacters(in: .whitespacesAndNewlines)
-        let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        // A room is a path segment, not a path: a slash here would move the
-        // relay's room somewhere else, and a query would become part of the
-        // base URL that the WebSocket path is appended to.
-        let roomCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~-")
-        guard !room.isEmpty,
-              room.unicodeScalars.allSatisfy(roomCharacters.contains),
-              !code.isEmpty
-        else { return nil }
-
-        var components = URLComponents()
-        var items = [
-            URLQueryItem(name: "u", value: "\(origin)/r/\(room)"),
-            URLQueryItem(name: "c", value: code),
-        ]
-        if let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            items.append(URLQueryItem(name: "n", value: name))
-        }
-        items.append(URLQueryItem(name: "v", value: "1"))
-        components.queryItems = items
-        return parse("\(prefix)?\(components.percentEncodedQuery ?? "")")
+        guard let info = CoreHandle().pairingSelfHosted(
+            origin: origin,
+            room: room,
+            code: code,
+            name: name,
+        ) else { return nil }
+        return PairingTarget(
+            authority: info.authority,
+            code: info.code,
+            hostName: info.hostName,
+            protocolVersion: info.protocolVersion.map(Int.init),
+            baseURL: info.baseUrl,
+        )
     }
 
     /// Whether a base URL is one this client can dial.
@@ -183,12 +144,7 @@ public enum PairingURI {
     /// - Parameter value: the candidate.
     /// - Returns: whether it is usable.
     public static func isUsableBaseURL(_ value: String) -> Bool {
-        guard let url = URL(string: value),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let host = url.host(), !host.isEmpty
-        else { return false }
-        return true
+        CoreHandle().pairingIsUsableBaseUrl(value: value)
     }
 
     /// The WebSocket URL for a relay base URL.
@@ -220,17 +176,10 @@ public enum PairingURI {
     ///   - path: the path to append, beginning with a slash.
     /// - Returns: the URL, or `nil` when the base is unusable.
     public static func relayWebSocketURL(baseURL: String, path: String) -> URL? {
-        guard var components = URLComponents(string: baseURL) else { return nil }
-        switch components.scheme?.lowercased() {
-        case "https": components.scheme = "wss"
-        case "http": components.scheme = "ws"
-        default: return nil
+        guard let text = CoreHandle().pairingRelayWebSocketUrl(baseUrl: baseURL, path: path) else {
+            return nil
         }
-        components.path = components.path.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
-            + path
-        components.query = nil
-        components.fragment = nil
-        return components.url
+        return URL(string: text)
     }
 
     /// The pairing HTTP URL for a relay base URL.
@@ -240,10 +189,10 @@ public enum PairingURI {
     ///   - path: the path to append, beginning with a slash.
     /// - Returns: the URL, or `nil`.
     public static func relayHTTPURL(baseURL: String, path: String) -> URL? {
-        guard let url = URL(string: baseURL + path), let host = url.host(), !host.isEmpty else {
+        guard let text = CoreHandle().pairingRelayHttpUrl(baseUrl: baseURL, path: path) else {
             return nil
         }
-        return url
+        return URL(string: text)
     }
 
     /// Build a URL for one authority.
@@ -259,12 +208,12 @@ public enum PairingURI {
     ///   - scheme: the scheme to use.
     /// - Returns: the URL, or `nil` when the authority is unusable.
     public static func url(authority: String, path: String, scheme: String) -> URL? {
-        let trimmed = authority.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty,
-              let url = URL(string: "\(scheme)://\(trimmed)\(path)"),
-              let host = url.host(), !host.isEmpty
-        else { return nil }
-        return url
+        guard let text = CoreHandle().pairingUrl(
+            authority: authority,
+            path: path,
+            scheme: scheme,
+        ) else { return nil }
+        return URL(string: text)
     }
 
     /// Build the WebSocket URL for a target.

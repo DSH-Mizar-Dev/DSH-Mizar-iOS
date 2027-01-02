@@ -6,7 +6,6 @@
 //  yet. Kept beside the replay cache, not in SessionIndex.
 //
 
-import CryptoKit
 import Foundation
 
 /// One inferred list row, keyed by `(hostId, scopeKey, sessionId)` in storage.
@@ -38,14 +37,7 @@ public enum StashSessionOverlay {
 
     /// First non-empty line of the answer body, truncated for the sidebar.
     public static func title(fromAnswerBody body: String) -> String {
-        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        let firstLine = trimmed
-            .split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first(where: { !$0.isEmpty })
-            ?? trimmed
-        guard firstLine.count > titleCharacterLimit else { return firstLine }
-        return String(firstLine.prefix(titleCharacterLimit))
+        CoreHandle().stashOverlayTitle(body: body)
     }
 
     /// Build a list row from one overlay entry.
@@ -63,36 +55,58 @@ public enum StashSessionOverlay {
 
     /// Host rows plus overlay rows the host does not already show, newest first.
     public static func mergedList(host: [SessionRow], overlay: [SessionRow]) -> [SessionRow] {
-        let hostIds = Set(host.map(\.sessionId))
-        let extra = overlay.filter { !hostIds.contains($0.sessionId) }
-        return (host + extra).sorted { $0.updatedAt > $1.updatedAt }
+        let encoder = JSONEncoder()
+        guard let hostData = try? encoder.encode(host),
+              let hostJson = String(data: hostData, encoding: .utf8),
+              let overlayData = try? encoder.encode(overlay),
+              let overlayJson = String(data: overlayData, encoding: .utf8),
+              let mergedJson = try? CoreHandle().stashOverlayMergedListJson(
+                  hostJson: hostJson,
+                  overlayJson: overlayJson,
+              ),
+              let data = mergedJson.data(using: .utf8),
+              let rows = try? JSONDecoder().decode([SessionRow].self, from: data) else {
+            return host
+        }
+        return rows
     }
 
     /// Overlay candidates from one decrypted bundle.
     ///
     /// Only ended turns with answer text count, and only for sessions the host
     /// list does not already name.
+    private struct EntryJSON: Decodable {
+        let sessionId: String
+        let updatedAt: Double
+        let title: String
+        let storedAtMs: Int64
+    }
+
     public static func entries(
         from bundle: StashBundle,
         excludingHostSessionIds hostSessionIds: Set<String>,
         storedAt: Date = Date(),
     ) -> [StashSessionOverlayEntry] {
-        var latest: [String: (updatedAt: Double, title: String)] = [:]
-        for turn in bundle.turns {
-            guard turn.endedAt > 0, !turn.sessionId.isEmpty else { continue }
-            guard !hostSessionIds.contains(turn.sessionId) else { continue }
-            guard let body = turn.bodyText else { continue }
-            let title = title(fromAnswerBody: body)
-            let updatedAt = Double(turn.endedAt)
-            if let existing = latest[turn.sessionId], existing.updatedAt >= updatedAt { continue }
-            latest[turn.sessionId] = (updatedAt, title)
+        let encoder = JSONEncoder()
+        guard let turnsData = try? encoder.encode(bundle.turns),
+              let turnsJson = String(data: turnsData, encoding: .utf8),
+              let idsData = try? encoder.encode(Array(hostSessionIds)),
+              let idsJson = String(data: idsData, encoding: .utf8),
+              let entriesJson = try? CoreHandle().stashOverlayEntriesJson(
+                  turnsJson: turnsJson,
+                  excludedSessionIdsJson: idsJson,
+                  storedAtMs: Int64((storedAt.timeIntervalSince1970 * 1000).rounded()),
+              ),
+              let data = entriesJson.data(using: .utf8),
+              let rows = try? JSONDecoder().decode([EntryJSON].self, from: data) else {
+            return []
         }
-        return latest.map { sessionId, value in
+        return rows.map { row in
             StashSessionOverlayEntry(
-                sessionId: sessionId,
-                updatedAt: value.updatedAt,
-                title: value.title,
-                storedAt: storedAt,
+                sessionId: row.sessionId,
+                updatedAt: row.updatedAt,
+                title: row.title,
+                storedAt: Date(timeIntervalSince1970: Double(row.storedAtMs) / 1000),
             )
         }
     }
@@ -124,26 +138,20 @@ public actor StashSessionOverlayStore {
     /// injective: different same-length scope keys can collapse onto one
     /// filename when punctuation becomes `_`.
     private func url(hostId: String, scopeKey: String) -> URL {
-        directory
-            .appendingPathComponent(Self.digest(hostId), isDirectory: true)
-            .appendingPathComponent("\(Self.digest(scopeKey)).json")
+        URL(fileURLWithPath: CoreHandle().stashOverlayPath(
+            directory: directory.path,
+            hostId: hostId,
+            scopeKey: scopeKey,
+        ))
     }
 
     /// The pre-scope filename. It remains readable as candidate-id evidence,
     /// but its title and timestamps are not attributed to any scope.
     private func legacyURL(hostId: String) -> URL {
-        let safe = hostId.replacingOccurrences(
-            of: "[^A-Za-z0-9._-]",
-            with: "_",
-            options: .regularExpression,
-        )
-        return directory.appendingPathComponent("\(safe.isEmpty ? "unnamed" : safe).json")
-    }
-
-    private static func digest(_ value: String) -> String {
-        SHA256.hash(data: Data(value.utf8))
-            .map { String(format: "%02x", $0) }
-            .joined()
+        URL(fileURLWithPath: CoreHandle().stashOverlayLegacyPath(
+            directory: directory.path,
+            hostId: hostId,
+        ))
     }
 
     public func load(hostId: String, scopeKey: String) async -> [StashSessionOverlayEntry] {

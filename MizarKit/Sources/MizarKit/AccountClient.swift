@@ -56,15 +56,10 @@ public struct AccountClient: Sendable {
         _ baseURL: String,
         developerRelay: URL? = DeveloperRelay.current(),
     ) -> Bool {
-        guard let host = URL(string: baseURL)?.host?.lowercased(),
-              let accountHost = productionBaseURL.host?.lowercased()
-        else { return false }
-        if host == accountHost { return true }
-        guard let developerRelay,
-              let developerOrigin = RelayTier.canonicalOrigin(developerRelay.absoluteString),
-              let origin = RelayTier.canonicalOrigin(baseURL)
-        else { return false }
-        return origin == developerOrigin
+        CoreHandle().accountIsHost(
+            baseUrl: baseURL,
+            developerRelay: developerRelay?.absoluteString,
+        )
     }
 
     /// A network failure.
@@ -121,8 +116,14 @@ public struct AccountClient: Sendable {
         password: String,
         device: AccountDevicePayload,
     ) async throws -> RegistrationChallenge {
-        let body = RegisterBody(username: username, email: email, password: password, code: nil, device: device)
-        return try await post("register/start", body: body, as: RegistrationChallenge.self)
+        let body = CoreHandle().accountRegisterBodyJson(
+            username: username,
+            email: email,
+            password: password,
+            code: nil,
+            device: deviceInfo(device),
+        )
+        return try await post("register/start", bodyJSON: body, as: RegistrationChallenge.self)
     }
 
     /// Create an account with the code from `registerStart`.
@@ -143,8 +144,14 @@ public struct AccountClient: Sendable {
         code: String,
         device: AccountDevicePayload,
     ) async throws -> AccountAuth {
-        let body = RegisterBody(username: username, email: email, password: password, code: code, device: device)
-        return try await post("register", body: body, as: AccountAuth.self)
+        let body = CoreHandle().accountRegisterBodyJson(
+            username: username,
+            email: email,
+            password: password,
+            code: code,
+            device: deviceInfo(device),
+        )
+        return try await post("register", bodyJSON: body, as: AccountAuth.self)
     }
 
     /// Ask for a password-reset code.
@@ -155,8 +162,12 @@ public struct AccountClient: Sendable {
     /// - Parameter email: the account's address.
     /// - Returns: the lifetime of the code.
     public func resetPasswordStart(email: String) async throws -> RegistrationChallenge {
-        let body = EmailBody(email: email)
-        let envelope = try await post("password/reset/start", body: body, as: ResetStartEnvelope.self)
+        let body = CoreHandle().accountEmailBodyJson(email: email)
+        let envelope = try await post(
+            "password/reset/start",
+            bodyJSON: body,
+            as: ResetStartEnvelope.self,
+        )
         return RegistrationChallenge(
             email: email,
             expiresAt: envelope.expiresAt,
@@ -178,8 +189,13 @@ public struct AccountClient: Sendable {
         password: String,
         device: AccountDevicePayload,
     ) async throws -> AccountAuth {
-        let body = ResetBody(email: email, code: code, password: password, device: device)
-        return try await post("password/reset/complete", body: body, as: AccountAuth.self)
+        let body = CoreHandle().accountResetCompleteBodyJson(
+            email: email,
+            code: code,
+            password: password,
+            device: deviceInfo(device),
+        )
+        return try await post("password/reset/complete", bodyJSON: body, as: AccountAuth.self)
     }
 
     /// Sign in with a username or an email.
@@ -195,8 +211,12 @@ public struct AccountClient: Sendable {
         password: String,
         device: AccountDevicePayload,
     ) async throws -> AccountAuth {
-        let body = LoginBody(identifier: identifier, password: password, device: device)
-        return try await post("login", body: body, as: AccountAuth.self)
+        let body = CoreHandle().accountLoginBodyJson(
+            identifier: identifier,
+            password: password,
+            device: deviceInfo(device),
+        )
+        return try await post("login", bodyJSON: body, as: AccountAuth.self)
     }
 
     /// Sign in with a Sign in with Apple identity token.
@@ -216,8 +236,13 @@ public struct AccountClient: Sendable {
         device: AccountDevicePayload,
         fullName: String? = nil,
     ) async throws -> AccountAuth {
-        let body = AppleBody(identityToken: identityToken, nonce: nonce, device: device, fullName: fullName)
-        return try await post("apple", body: body, as: AccountAuth.self)
+        let body = CoreHandle().accountAppleBodyJson(
+            identityToken: identityToken,
+            nonce: nonce,
+            device: deviceInfo(device),
+            fullName: fullName,
+        )
+        return try await post("apple", bodyJSON: body, as: AccountAuth.self)
     }
 
     // MARK: - Session
@@ -250,15 +275,13 @@ public struct AccountClient: Sendable {
     /// - Parameter token: the bearer token.
     /// - Returns: the complete directory, including offline and revoked rows.
     public func desktopDirectory(token: String) async throws -> AccountDesktopDirectory {
-        let directory = try await get("desktops", token: token, as: AccountDesktopDirectory.self)
-        guard directory.complete else {
-            throw AccountError(
-                code: AccountErrorCode.malformedResponse,
-                status: 200,
-                message: "The account server did not confirm a complete desktop directory.",
-            )
+        let data = try await getData("desktops", token: token)
+        if let info = CoreHandle().accountDesktopDirectoryValidation(
+            resultJson: String(decoding: data, as: UTF8.self)
+        ) {
+            throw accountError(info)
         }
-        return directory
+        return try decode(data, as: AccountDesktopDirectory.self)
     }
 
     /// Ask a connected computer for a token this phone may use.
@@ -275,14 +298,11 @@ public struct AccountClient: Sendable {
         deviceId: String,
         engine: String? = nil,
     ) async throws -> DesktopConnection {
-        struct Body: Encodable, Sendable {
-            let deviceId: String
-            let engine: String?
-        }
+        let body = CoreHandle().accountConnectBodyJson(deviceId: deviceId, engine: engine)
         return try await post(
             "connect",
             token: token,
-            body: Body(deviceId: deviceId, engine: engine),
+            bodyJSON: body,
             as: DesktopConnection.self,
         )
     }
@@ -325,27 +345,17 @@ public struct AccountClient: Sendable {
         deviceId: String,
         engine: String,
     ) async throws -> BootstrapReadConnection {
-        struct Body: Encodable, Sendable {
-            let deviceId: String
-            let engine: String
-        }
-        let answer = try await post(
-            "bootstrap-read",
-            token: token,
-            body: Body(deviceId: deviceId, engine: engine),
-            as: BootstrapReadConnection.self,
+        let body = CoreHandle().accountBootstrapReadBodyJson(
+            deviceId: deviceId,
+            engine: engine,
         )
-        guard answer.mode == "bootstrap-read",
-              answer.expiresInMs > 0,
-              answer.expiresInMs <= 300_000
-        else {
-            throw AccountError(
-                code: AccountErrorCode.malformedResponse,
-                status: 200,
-                message: "The relay did not confirm a short-lived read-only bootstrap credential.",
-            )
+        let data = try await post("bootstrap-read", token: token, bodyJSON: body)
+        if let info = CoreHandle().accountBootstrapReadValidation(
+            answerJson: String(decoding: data, as: UTF8.self)
+        ) {
+            throw accountError(info)
         }
-        return answer
+        return try decode(data, as: BootstrapReadConnection.self)
     }
 
     /// Sign this session out.
@@ -373,7 +383,11 @@ public struct AccountClient: Sendable {
         // The route answers `{ok:true}` rather than a profile; the cached one is
         // returned by the caller. The return type exists so a future server that
         // includes the profile does not need a client change here.
-        _ = try await post("delete", token: token, body: DeleteBody(confirmation: "DELETE"))
+        _ = try await post(
+            "delete",
+            token: token,
+            bodyJSON: CoreHandle().accountDeleteBodyJson(),
+        )
         return nil
     }
 
@@ -393,16 +407,15 @@ public struct AccountClient: Sendable {
     ///   `NO_SUCH_DEVICE` (404).
     public func removeDevice(token: String, deviceId: String) async throws {
         let request = try makeRequest(path: "devices/\(deviceId)", method: "DELETE", token: token)
-        // Decode the documented `{ok:true}` instead of trusting the status: a
+        // Validate the documented `{ok:true}` instead of trusting the status: a
         // 200 from some other route must not read as a deletion.
-        let answer = try decode(try await send(request), as: DeviceRemovalEnvelope.self)
-        guard answer.ok else {
-            throw AccountError(
-                code: AccountErrorCode.malformedResponse,
-                status: 200,
-                message: "The account server did not confirm the device removal.",
-            )
+        let data = try await send(request)
+        if let info = CoreHandle().accountDeviceRemovalValidation(
+            resultJson: String(decoding: data, as: UTF8.self)
+        ) {
+            throw accountError(info)
         }
+        _ = try decode(data, as: DeviceRemovalEnvelope.self)
     }
 
     /// Redeem an invite code.
@@ -412,7 +425,12 @@ public struct AccountClient: Sendable {
     ///   - code: 4–64 `[A-Z0-9_-]` characters; case is normalised by the server.
     /// - Returns: the updated profile, paid until the grant runs out.
     public func redeem(token: String, code: String) async throws -> AccountUser {
-        try await post("invite/redeem", token: token, body: RedeemBody(code: code), as: UserEnvelope.self).user
+        try await post(
+            "invite/redeem",
+            token: token,
+            bodyJSON: CoreHandle().accountRedeemBodyJson(code: code),
+            as: UserEnvelope.self,
+        ).user
     }
 
     // MARK: - App Store
@@ -428,7 +446,9 @@ public struct AccountClient: Sendable {
         try await post(
             "appstore/transaction",
             token: token,
-            body: AppStoreTransactionBody(signedTransaction: signedTransaction),
+            bodyJSON: CoreHandle().accountAppStoreTransactionBodyJson(
+                signedTransaction: signedTransaction,
+            ),
             as: UserEnvelope.self,
         ).user
     }
@@ -445,22 +465,17 @@ public struct AccountClient: Sendable {
     /// - Throws: `INVALID_INPUT` when handed more than the API accepts, or for an
     ///   empty list — there is nothing for the server to do with either.
     public func appStoreSync(token: String, signedTransactions: [String]) async throws -> AccountUser {
-        guard !signedTransactions.isEmpty else {
-            throw AccountError(
-                code: AccountErrorCode.invalidInput,
-                message: "There is no transaction to sync.",
-            )
-        }
-        guard signedTransactions.count <= 100 else {
-            throw AccountError(
-                code: AccountErrorCode.invalidInput,
-                message: "At most 100 transactions can be synced at once.",
-            )
+        if let info = CoreHandle().accountAppStoreSyncValidation(
+            transactionCount: UInt32(clamping: signedTransactions.count)
+        ) {
+            throw accountError(info)
         }
         return try await post(
             "appstore/sync",
             token: token,
-            body: AppStoreSyncBody(signedTransactions: signedTransactions),
+            bodyJSON: CoreHandle().accountAppStoreSyncBodyJson(
+                signedTransactions: signedTransactions,
+            ),
             as: UserEnvelope.self,
         ).user
     }
@@ -489,10 +504,16 @@ public struct AccountClient: Sendable {
         surveyID: String,
         answers: [SurveyAnswer],
     ) async throws -> SurveySubmission {
-        try await post(
+        let answersData = try AccountCoding.encoder().encode(answers)
+        let answersJSON = String(decoding: answersData, as: UTF8.self)
+        let body = try CoreHandle().accountSurveySubmitBodyJson(
+            surveyId: surveyID,
+            answersJson: answersJSON,
+        )
+        return try await post(
             "surveys/submit",
             token: token,
-            body: SurveySubmitBody(surveyId: surveyID, answers: answers),
+            bodyJSON: body,
             as: SurveySubmission.self,
         )
     }
@@ -512,59 +533,10 @@ public struct AccountClient: Sendable {
 
     // MARK: - Internals
 
-    /// A JSON body to send.
-    struct RegisterBody: Codable, Sendable {
-        let username: String
-        let email: String
-        let password: String
-        /// The code from `/register/start`; omitted on the start call.
-        let code: String?
-        let device: AccountDevicePayload
-    }
-
-    struct EmailBody: Codable, Sendable {
-        let email: String
-    }
-
-    struct ResetBody: Codable, Sendable {
-        let email: String
-        let code: String
-        let password: String
-        let device: AccountDevicePayload
-    }
-
+    /// The password-reset start answer.
     struct ResetStartEnvelope: Codable, Sendable {
         let expiresAt: Date
         let resendAfterSeconds: Int
-    }
-
-    struct LoginBody: Codable, Sendable {
-        let identifier: String
-        let password: String
-        let device: AccountDevicePayload
-    }
-
-    struct AppleBody: Codable, Sendable {
-        let identityToken: String
-        let nonce: String
-        let device: AccountDevicePayload
-        let fullName: String?
-    }
-
-    struct RedeemBody: Codable, Sendable {
-        let code: String
-    }
-
-    struct DeleteBody: Codable, Sendable {
-        let confirmation: String
-    }
-
-    struct AppStoreTransactionBody: Codable, Sendable {
-        let signedTransaction: String
-    }
-
-    struct AppStoreSyncBody: Codable, Sendable {
-        let signedTransactions: [String]
     }
 
     /// The `{ok}` envelope the deletion routes answer with.
@@ -587,11 +559,6 @@ public struct AccountClient: Sendable {
         let announcements: [Announcement]
     }
 
-    struct SurveySubmitBody: Codable, Sendable {
-        let surveyId: String
-        let answers: [SurveyAnswer]
-    }
-
     /// The error body the account API documents.
     struct ErrorBody: Codable, Sendable {
         let error: String
@@ -600,19 +567,41 @@ public struct AccountClient: Sendable {
         let contact: String?
     }
 
-    /// A POST with a JSON body.
+    /// The account error the core classified.
+    private func accountError(_ info: AccountErrorInfo) -> AccountError {
+        AccountError(
+            code: info.code,
+            status: Int(info.status),
+            message: info.message,
+            retryable: info.retryable,
+            contact: info.contact,
+        )
+    }
+
+    /// The device descriptor in the FFI record the Rust rules take.
+    private func deviceInfo(_ device: AccountDevicePayload) -> AccountDevicePayloadInfo {
+        AccountDevicePayloadInfo(
+            id: device.id,
+            name: device.name,
+            model: device.model,
+            platform: device.platform,
+            appVersion: device.appVersion,
+        )
+    }
+
+    /// A POST with a JSON body the core encoded.
     /// - Parameters:
     ///   - path: the route below the API root.
     ///   - token: the bearer token, when the route needs one.
-    ///   - body: the body, or `nil` for none.
+    ///   - bodyJSON: the body JSON text.
     /// - Returns: the response data.
     private func post(
         _ path: String,
         token: String? = nil,
-        body: some Encodable,
+        bodyJSON: String,
     ) async throws -> Data {
         var request = try makeRequest(path: path, method: "POST", token: token)
-        request.httpBody = try AccountCoding.encoder().encode(body)
+        request.httpBody = Data(bodyJSON.utf8)
         return try await send(request)
     }
 
@@ -620,21 +609,25 @@ public struct AccountClient: Sendable {
     private func post<Result: Decodable>(
         _ path: String,
         token: String? = nil,
-        body: some Encodable,
+        bodyJSON: String,
         as type: Result.Type,
     ) async throws -> Result {
-        let data = try await post(path, token: token, body: body)
+        let data = try await post(path, token: token, bodyJSON: bodyJSON)
         return try decode(data, as: type)
     }
 
     /// A GET with an optional bearer token.
+    private func getData(_ path: String, token: String?) async throws -> Data {
+        let request = try makeRequest(path: path, method: "GET", token: token)
+        return try await send(request)
+    }
+
     private func get<Result: Decodable>(
         _ path: String,
         token: String?,
         as type: Result.Type,
     ) async throws -> Result {
-        let request = try makeRequest(path: path, method: "GET", token: token)
-        return try decode(try await send(request), as: type)
+        try decode(try await getData(path, token: token), as: type)
     }
 
     /// Build a request against one route.
@@ -681,16 +674,12 @@ public struct AccountClient: Sendable {
         path: String,
         developerRelay: URL?,
     ) -> URL {
-        let liveDesktopPaths = ["desktops", "connect", "bootstrap-read"]
-        guard baseURL == productionBaseURL,
-              liveDesktopPaths.contains(path),
-              let developerRelay,
-              DeveloperRelay.normalized(developerRelay.absoluteString)
-                == DeveloperRelay.defaultBaseURL
-        else { return baseURL }
-        return DeveloperRelay.defaultBaseURL
-            .appendingPathComponent("account")
-            .appendingPathComponent("v1")
+        let text = CoreHandle().accountRequestBaseUrl(
+            baseUrl: baseURL.absoluteString,
+            path: path,
+            developerRelay: developerRelay?.absoluteString,
+        )
+        return URL(string: text) ?? baseURL
     }
 
     /// Send a request and turn every non-success into an ``AccountError``.
@@ -730,78 +719,16 @@ public struct AccountClient: Sendable {
     ///   - body: the response body, which normally names the code.
     /// - Returns: the error.
     static func error(status: Int, body: Data) -> AccountError {
-        let reported = try? AccountCoding.decoder().decode(ErrorBody.self, from: body)
-        let code = reported?.error ?? defaultCode(for: status)
-        // The server's message is written for a person, so it is kept; a body
-        // that carried none gets a sentence built from the code instead of an
-        // empty string on screen.
-        let message = reported?.message.flatMap { $0.isEmpty ? nil : $0 } ?? defaultMessage(for: code, status: status)
-        return AccountError(
-            code: code,
-            status: status,
-            message: message,
-            retryable: isRetryable(code: code, status: status),
-            contact: reported?.contact,
+        let info = CoreHandle().accountErrorInfo(
+            status: Int64(status),
+            body: String(decoding: body, as: UTF8.self),
         )
-    }
-
-    /// The code to use when the server did not name one.
-    private static func defaultCode(for status: Int) -> String {
-        switch status {
-        case 400: AccountErrorCode.invalidInput
-        case 401: AccountErrorCode.unauthenticated
-        case 403: AccountErrorCode.accountDisabled
-        case 404: AccountErrorCode.malformedResponse
-        case 429: AccountErrorCode.rateLimited
-        default: status >= 500 ? AccountErrorCode.internalError : AccountErrorCode.invalidInput
-        }
-    }
-
-    /// Whether retrying a refusal could ever succeed.
-    ///
-    /// A taken username stays taken; a rate limit and a server outage clear up.
-    private static func isRetryable(code: String, status: Int) -> Bool {
-        switch code {
-        case AccountErrorCode.rateLimited,
-             AccountErrorCode.internalError,
-             AccountErrorCode.appleUnavailable,
-             AccountErrorCode.appStoreUnavailable:
-            true
-        default:
-            status >= 500
-        }
-    }
-
-    /// A message for a code that arrived without one.
-    private static func defaultMessage(for code: String, status: Int) -> String {
-        switch code {
-        case AccountErrorCode.invalidInput: "The account server could not accept those details."
-        case AccountErrorCode.unauthenticated: "Sign in again to continue."
-        case AccountErrorCode.sessionRevoked: "This device was signed out. Sign in again."
-        case AccountErrorCode.accountDisabled: "This account has been disabled."
-        case AccountErrorCode.usernameTaken: "That username is already taken."
-        case AccountErrorCode.emailTaken: "That email already has an account."
-        case AccountErrorCode.rateLimited: "Too many attempts. Wait a moment and try again."
-        case AccountErrorCode.emailVerificationRequired: "Enter the code that was emailed to you."
-        case AccountErrorCode.verificationInvalid: "That code is not right."
-        case AccountErrorCode.verificationExpired: "That code has expired. Send a new one."
-        case AccountErrorCode.verificationAttempts: "Too many attempts. Send a new code."
-        case AccountErrorCode.mailUnavailable: "The mail service is unavailable right now."
-        case AccountErrorCode.appleTokenInvalid: "Apple could not verify this sign-in. Try again."
-        case AccountErrorCode.appleUnavailable: "Sign in with Apple is unavailable right now."
-        case AccountErrorCode.inviteInvalid: "That invite code is not valid."
-        case AccountErrorCode.inviteExpired: "That invite code has expired."
-        case AccountErrorCode.inviteUsedUp: "That invite code has been used up."
-        case AccountErrorCode.selfDevice: "This device cannot be removed."
-        case AccountErrorCode.noSuchDevice: "That device is no longer on the account."
-        case AccountErrorCode.appStoreTokenInvalid: "The App Store receipt could not be verified."
-        case AccountErrorCode.appStoreProductMismatch: "That subscription is not the one this app offers."
-        case AccountErrorCode.appStoreAccountMismatch: "This subscription is linked to another account."
-        case AccountErrorCode.appStoreTransactionRevoked: "That App Store transaction was revoked or refunded."
-        case AccountErrorCode.appStoreUnavailable: "App Store verification is unavailable right now."
-        case AccountErrorCode.internalError: "The account server had a problem. Try again shortly."
-        case AccountErrorCode.network: "The account server could not be reached."
-        default: "The account server answered with status \(status)."
-        }
+        return AccountError(
+            code: info.code,
+            status: Int(info.status),
+            message: info.message,
+            retryable: info.retryable,
+            contact: info.contact,
+        )
     }
 }

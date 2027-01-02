@@ -33,7 +33,10 @@ struct MizarNetQUICEngineTests {
         downgradeAfter: 3,
         punchBackoff: [.seconds(1)],
         maxPunchRounds: 3,
-        punchRounds: 6,
+        // More rounds than the dial budgets below can cover: a busy runner or
+        // an older core that settles when the round count runs out must not
+        // end a 2s attempt early. The timeout/deadline still owns the budget.
+        punchRounds: 64,
         punchInterval: .milliseconds(60),
         streamChunkBytes: 512,
         // Leave headroom for heavily loaded shared CI runners; dial timeouts
@@ -45,8 +48,8 @@ struct MizarNetQUICEngineTests {
 
     /// A started engine, plus the loopback address its peers can dial.
     private static func startedEngine() async throws -> (engine: MizarNetQUICEngine, identity: MizarNetIdentity, loopbackPort: UInt16) {
-        let identity = MizarNetIdentity.generate()
-        let engine = MizarNetQUICEngine(identity: identity, policy: policy, stunServers: [])
+        let identity = try MizarNetIdentity.generate()
+        let engine = try MizarNetQUICEngine(identity: identity, policy: policy, stunServers: [])
         try await engine.start()
         let candidates = await engine.localCandidates()
         guard let loopback = candidates.first(where: { $0.address == "127.0.0.1" }) else {
@@ -108,7 +111,7 @@ struct MizarNetQUICEngineTests {
     @Test("a dial nobody answers times out at the budget")
     func unansweredDialTimesOut() async throws {
         let phone = try await Self.startedEngine()
-        let listener = MizarNetIdentity.generate()
+        let listener = try MizarNetIdentity.generate()
         // A port nothing is bound to: the punch goes out, nothing comes
         // back, and the budget decides.
         let ticket = MizarNetTicket(endpointId: listener.endpointId, direct: ["127.0.0.1:1"])
@@ -124,7 +127,7 @@ struct MizarNetQUICEngineTests {
     @Test("a second dial while one is in flight is refused, not queued")
     func concurrentDialsAreRefused() async throws {
         let phone = try await Self.startedEngine()
-        let listener = MizarNetIdentity.generate()
+        let listener = try MizarNetIdentity.generate()
         // Nobody answers the first dial, so it stays in flight for its
         // whole budget — which is the state the second dial must notice.
         let ticket = MizarNetTicket(endpointId: listener.endpointId, direct: ["127.0.0.1:1"])
@@ -147,6 +150,59 @@ struct MizarNetQUICEngineTests {
         await phone.engine.shutdown()
     }
 
+    @Test("a timed-out dial releases the engine for the next attempt")
+    func retryAfterTimeout() async throws {
+        let desktop = try await Self.startedEngine()
+        let phone = try await Self.startedEngine()
+        let listener = try MizarNetIdentity.generate()
+        let miss = MizarNetTicket(endpointId: listener.endpointId, direct: ["127.0.0.1:1"])
+        do {
+            _ = try await phone.engine.dial(ticket: miss, timeout: .milliseconds(300))
+            Issue.record("a dial with nobody home must not connect")
+        } catch let error as MizarNetError {
+            #expect(error == .dialTimeout(path: .p2p))
+        }
+
+        let stream = try await phone.engine.dial(
+            ticket: Self.ticket(to: desktop.identity, port: desktop.loopbackPort),
+            timeout: .seconds(2),
+        )
+        #expect(await stream.pathKind == .p2p)
+        await stream.close()
+        await phone.engine.shutdown()
+        await desktop.engine.shutdown()
+    }
+
+    @Test("a cancelled dial releases the engine for the next attempt")
+    func retryAfterCancellation() async throws {
+        let desktop = try await Self.startedEngine()
+        let phone = try await Self.startedEngine()
+        let listener = try MizarNetIdentity.generate()
+        let miss = MizarNetTicket(endpointId: listener.endpointId, direct: ["127.0.0.1:1"])
+        let task = Task { () -> any MizarNetStream in
+            try await phone.engine.dial(ticket: miss, timeout: .seconds(3))
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        task.cancel()
+        do {
+            _ = try await task.value
+            Issue.record("a cancelled dial must not connect")
+        } catch let error as MizarNetError {
+            #expect(error == .dialTimeout(path: .p2p))
+        }
+
+        // The core slot must be free immediately, not when the cancelled
+        // attempt's own deadline arrives.
+        let stream = try await phone.engine.dial(
+            ticket: Self.ticket(to: desktop.identity, port: desktop.loopbackPort),
+            timeout: .seconds(2),
+        )
+        #expect(await stream.pathKind == .p2p)
+        await stream.close()
+        await phone.engine.shutdown()
+        await desktop.engine.shutdown()
+    }
+
     // MARK: - STUN
 
     @Test("STUN discovery records the observed address as a candidate")
@@ -159,8 +215,8 @@ struct MizarNetQUICEngineTests {
         await server.start()
         defer { Task { await server.stop() } }
 
-        let identity = MizarNetIdentity.generate()
-        let engine = MizarNetQUICEngine(
+        let identity = try MizarNetIdentity.generate()
+        let engine = try MizarNetQUICEngine(
             identity: identity,
             policy: Self.policy,
             stunServers: ["127.0.0.1:\(await server.address.port)"],
@@ -218,9 +274,9 @@ struct MizarNetQUICEngineTests {
         let desktop = try await Self.startedEngine()
         let desktopIdentity = desktop.identity
 
-        let phoneIdentity = MizarNetIdentity.generate()
+        let phoneIdentity = try MizarNetIdentity.generate()
         let transport = P2PWebSocketTransport(
-            makeEngine: { MizarNetQUICEngine(identity: phoneIdentity, policy: Self.policy, stunServers: []) },
+            makeEngine: { try MizarNetQUICEngine(identity: phoneIdentity, policy: Self.policy, stunServers: []) },
         )
         try await transport.connect(
             url: try MizarNetDialURL.make(ticket: Self.ticket(to: desktopIdentity, port: desktop.loopbackPort)),

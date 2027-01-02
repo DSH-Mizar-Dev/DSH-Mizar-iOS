@@ -96,6 +96,7 @@ public actor StashReplayStore {
     /// How long a record survives. The relay's own expiry, so a record cannot
     /// outlive the letter it describes by much.
     private let lifetime: TimeInterval
+    private let core = CoreHandle()
 
     /// - Parameters:
     ///   - directory: where to keep the files; Application Support by default.
@@ -117,22 +118,11 @@ public actor StashReplayStore {
     /// path -- the same rule the conversation cache follows: a path built from
     /// unvalidated input is how a cache becomes a directory traversal.
     private func url(hostId: String, sessionId: String) -> URL {
-        let safeHost = Self.escaped(hostId)
-        let safeSession = Self.escaped(sessionId)
-        return directory
-            .appendingPathComponent(safeHost, isDirectory: true)
-            .appendingPathComponent("\(safeSession).json")
-    }
-
-    private static func escaped(_ value: String) -> String {
-        let safe = value.replacingOccurrences(
-            of: "[^A-Za-z0-9._-]",
-            with: "_",
-            options: .regularExpression,
-        )
-        // An id of only illegal characters would become the empty string, and an
-        // empty path component is not a file name.
-        return safe.isEmpty ? "unnamed" : safe
+        URL(fileURLWithPath: core.stashPath(
+            directory: directory.path,
+            hostId: hostId,
+            sessionId: sessionId,
+        ))
     }
 
     /// Store one record, replacing any older record for the same turn.
@@ -186,33 +176,32 @@ public actor StashReplayStore {
     /// - Parameter hostId: the computer.
     public func remove(hostId: String) async {
         try? FileManager.default.removeItem(
-            at: directory.appendingPathComponent(Self.escaped(hostId), isDirectory: true),
+            at: URL(fileURLWithPath: core.stashHostDirectory(
+                directory: directory.path,
+                hostId: hostId,
+            )),
         )
     }
 
     private func read(hostId: String, sessionId: String) -> [StashedReplay] {
-        guard let data = try? Data(contentsOf: url(hostId: hostId, sessionId: sessionId)) else {
-            return []
-        }
+        let json = core.stashLoadJson(
+            directory: directory.path,
+            hostId: hostId,
+            sessionId: sessionId,
+        )
+        guard json != "[]", let data = json.data(using: .utf8) else { return [] }
         return (try? JSONDecoder().decode([StashedReplay].self, from: data)) ?? []
     }
 
     private func write(_ records: [StashedReplay], hostId: String, sessionId: String) {
-        do {
-            let file = url(hostId: hostId, sessionId: sessionId)
-            try FileManager.default.createDirectory(
-                at: file.deletingLastPathComponent(),
-                withIntermediateDirectories: true,
-            )
-            let data = try JSONEncoder().encode(records)
-            // Atomic, for the same reason the conversation cache writes that
-            // way: a half-written file reads as absent, and absent is the one
-            // thing this store exists to prevent.
-            try data.write(to: file, options: .atomic)
-        } catch {
-            // Not being able to cache process text is not a failure the operator
-            // should see; the turn itself is still on screen.
-        }
+        guard let data = try? JSONEncoder().encode(records),
+              let json = String(data: data, encoding: .utf8) else { return }
+        try? core.stashStoreJson(
+            directory: directory.path,
+            hostId: hostId,
+            sessionId: sessionId,
+            recordsJson: json,
+        )
     }
 }
 

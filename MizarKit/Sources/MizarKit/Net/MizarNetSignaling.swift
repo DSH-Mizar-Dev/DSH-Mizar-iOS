@@ -62,72 +62,75 @@ public enum MizarNetSignal: Sendable, Equatable {
 
     /// The signaling format version.
     public static let version = 1
-
-    private enum CodingKeys: String, CodingKey {
-        case v, type, endpointId, candidates, reason, token
-    }
 }
 
-extension MizarNetSignal: Codable {
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(Self.version, forKey: .v)
+extension MizarNetSignal {
+    fileprivate var wireValue: SignalMessageInfo {
         switch self {
         case .hello(let hello):
-            try container.encode("hello", forKey: .type)
-            try container.encode(hello.endpointId, forKey: .endpointId)
-            try container.encode(hello.candidates, forKey: .candidates)
-            // Absent, not `null`, when there is no token: an old desktop reads
-            // this frame too, and a key it does not know is the one shape it
-            // already tolerates.
-            try container.encodeIfPresent(hello.token, forKey: .token)
+            return .hello(
+                endpointId: hello.endpointId,
+                candidates: hello.candidates.map { candidate in
+                    CandidateInfo(
+                        kind: candidate.kind.ffiKind,
+                        address: candidate.address,
+                        port: candidate.port,
+                        priority: Int64(candidate.priority),
+                    )
+                },
+                token: hello.token,
+            )
         case .candidates(let candidates):
-            try container.encode("candidates", forKey: .type)
-            try container.encode(candidates, forKey: .candidates)
+            return .candidates(candidates: candidates.map { candidate in
+                CandidateInfo(
+                    kind: candidate.kind.ffiKind,
+                    address: candidate.address,
+                    port: candidate.port,
+                    priority: Int64(candidate.priority),
+                )
+            })
         case .bye(let reason):
-            try container.encode("bye", forKey: .type)
-            try container.encode(reason, forKey: .reason)
+            return .bye(reason: reason)
         }
     }
 
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let version = try container.decode(Int.self, forKey: .v)
-        guard version == Self.version else {
-            throw MizarNetError.signalingFailed(reason: "unsupported version \(version)")
-        }
-        switch try container.decode(String.self, forKey: .type) {
-        case "hello":
-            let hello = MizarNetHello(
-                endpointId: try container.decode(String.self, forKey: .endpointId),
-                candidates: try container.decodeIfPresent([MizarNetCandidate].self, forKey: .candidates) ?? [],
-                token: try container.decodeIfPresent(String.self, forKey: .token),
-            )
-            self = .hello(hello)
-        case "candidates":
-            self = .candidates(try container.decodeIfPresent([MizarNetCandidate].self, forKey: .candidates) ?? [])
-        case "bye":
-            self = .bye(reason: try container.decode(String.self, forKey: .reason))
-        default:
-            throw MizarNetError.signalingFailed(reason: "unknown signal type")
+    fileprivate init(wireValue: SignalMessageInfo) {
+        switch wireValue {
+        case let .hello(endpointId, candidates, token):
+            let decoded = candidates.compactMap(MizarNetCandidate.init(info:))
+            self = .hello(MizarNetHello(endpointId: endpointId, candidates: decoded, token: token))
+        case let .candidates(candidates):
+            self = .candidates(candidates.compactMap(MizarNetCandidate.init(info:)))
+        case let .bye(reason):
+            self = .bye(reason: reason)
         }
     }
 }
 
-/// The JSON text form used on the wire.
+extension MizarNetCandidate {
+    init?(info: CandidateInfo) {
+        guard let kind = Kind(ffiKind: info.kind) else { return nil }
+        self.init(
+            kind: kind,
+            address: info.address,
+            port: info.port,
+            wirePriority: Int(info.priority),
+        )
+    }
+}
+
+/// The JSON text form used on the wire, encoded and decoded by Mizar-Core.
 enum MizarNetSignalingJSON {
     static func encode(_ signal: MizarNetSignal) throws -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let data = try encoder.encode(signal)
-        return String(data: data, encoding: .utf8) ?? ""
+        CoreHandle().mizarNetSignalEncode(message: signal.wireValue)
     }
 
     static func decode(_ text: String) throws -> MizarNetSignal {
-        guard let data = text.data(using: .utf8) else {
-            throw MizarNetError.signalingFailed(reason: "not utf-8")
+        do {
+            return MizarNetSignal(wireValue: try CoreHandle().mizarNetSignalDecode(text: text))
+        } catch {
+            throw MizarNetError.signalingFailed(reason: "the signal frame could not be decoded")
         }
-        return try JSONDecoder().decode(MizarNetSignal.self, from: data)
     }
 }
 

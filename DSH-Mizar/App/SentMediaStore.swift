@@ -92,7 +92,8 @@ final class SentMediaStore {
 
     @ObservationIgnored private let rootDirectory: URL
     @ObservationIgnored private let maxStorageBytes: Int
-    @ObservationIgnored private var bundles: [SentMediaBundle]
+    @ObservationIgnored private let index: SentMediaIndex
+    @ObservationIgnored private let core = CoreHandle()
     @ObservationIgnored private let thumbnailCache = NSCache<NSString, UIImage>()
     @ObservationIgnored private let displayCache = NSCache<NSString, UIImage>()
 
@@ -113,7 +114,7 @@ final class SentMediaStore {
         let root = rootDirectory ?? Self.defaultRootDirectory
         self.rootDirectory = root
         self.maxStorageBytes = max(0, maxStorageBytes)
-        self.bundles = Self.readIndex(at: root.appendingPathComponent("index.json"))
+        self.index = SentMediaIndex.load(root: root.path)
     }
 
     // MARK: - Recording
@@ -156,19 +157,22 @@ final class SentMediaStore {
             items.append(item)
         }
 
-        let key = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = core.sentMediaPromptKey(text: promptText)
         let bundle = SentMediaBundle(
             id: UUID(),
             sessionId: sessionId,
             promptKey: key,
-            isMediaOnlyPlaceholder: rawUserText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            isMediaOnlyPlaceholder: core.sentMediaIsMediaOnly(rawUserText: rawUserText),
             createdAt: Date(),
             items: items,
         )
-        let previous = bundles
-        bundles.append(bundle)
+        guard let bundleJson = Self.encodeOne(bundle),
+              (try? index.appendJson(bundleJson: bundleJson)) != nil else {
+            for url in stagedURLs { try? FileManager.default.removeItem(at: url) }
+            return nil
+        }
         guard persistIndex() else {
-            bundles = previous
+            index.removeId(id: bundle.id.uuidString)
             for url in stagedURLs { try? FileManager.default.removeItem(at: url) }
             return nil
         }
@@ -181,9 +185,10 @@ final class SentMediaStore {
 
     /// All bundles recorded for a prompt text in one session, oldest first.
     func bundles(for text: String, sessionId: String) -> [SentMediaBundle] {
-        let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !sessionId.isEmpty else { return [] }
-        return bundles.filter { $0.sessionId == sessionId && $0.promptKey == key }
+        let json = index.bundlesMatchingJson(text: text, sessionId: sessionId)
+        guard json != "[]" else { return [] }
+        return Self.decodeBundles(json)
     }
 
     /// One bundle for a prompt text, counted from the newest matching send.
@@ -195,9 +200,14 @@ final class SentMediaStore {
         sessionId: String,
         occurrenceFromEnd: Int = 0,
     ) -> SentMediaBundle? {
-        let matches = bundles(for: text, sessionId: sessionId)
-        guard occurrenceFromEnd >= 0, occurrenceFromEnd < matches.count else { return nil }
-        return matches[matches.count - 1 - occurrenceFromEnd]
+        guard occurrenceFromEnd >= 0 else { return nil }
+        let json = index.bundleMatchingJson(
+            text: text,
+            sessionId: sessionId,
+            occurrenceFromEnd: Int64(occurrenceFromEnd),
+        )
+        guard json != "null" else { return nil }
+        return Self.decodeOne(json)
     }
 
     // MARK: - Images and files
@@ -234,7 +244,7 @@ final class SentMediaStore {
 
     /// Remove every stored bundle and asset file.
     func clearAll() {
-        bundles = []
+        index.clear()
         thumbnailCache.removeAllObjects()
         displayCache.removeAllObjects()
         try? FileManager.default.removeItem(at: rootDirectory)
@@ -402,12 +412,22 @@ final class SentMediaStore {
         rootDirectory.appendingPathComponent("index.json")
     }
 
-    private static func readIndex(at url: URL) -> [SentMediaBundle] {
-        guard let data = try? Data(contentsOf: url),
+    private static func decodeBundles(_ json: String) -> [SentMediaBundle] {
+        guard let data = json.data(using: .utf8),
               let decoded = try? JSONDecoder().decode([SentMediaBundle].self, from: data) else {
             return []
         }
         return decoded
+    }
+
+    private static func decodeOne(_ json: String) -> SentMediaBundle? {
+        guard let data = json.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(SentMediaBundle.self, from: data)
+    }
+
+    private static func encodeOne(_ bundle: SentMediaBundle) -> String? {
+        guard let data = try? JSONEncoder().encode(bundle) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     @discardableResult
@@ -418,10 +438,7 @@ final class SentMediaStore {
                 withIntermediateDirectories: true,
             )
             Self.excludeFromBackup(rootDirectory)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys]
-            let data = try encoder.encode(bundles)
-            try data.write(to: indexURL, options: .atomic)
+            try index.save(root: rootDirectory.path)
             return true
         } catch {
             return false
@@ -431,11 +448,11 @@ final class SentMediaStore {
     @discardableResult
     private func evictIfNeeded() -> [SentMediaBundle] {
         var removed: [SentMediaBundle] = []
-        while totalStorageBytes() > maxStorageBytes, !bundles.isEmpty {
-            let oldestIndex = bundles.indices.min {
-                bundles[$0].createdAt < bundles[$1].createdAt
-            } ?? 0
-            let oldest = bundles.remove(at: oldestIndex)
+        while totalStorageBytes() > maxStorageBytes {
+            let oldestPosition = index.oldestIndex()
+            guard oldestPosition >= 0,
+                  let json = try? index.removeAtJson(position: oldestPosition),
+                  let oldest = Self.decodeOne(json) else { break }
             deleteAssets(for: oldest)
             removed.append(oldest)
         }
@@ -471,12 +488,12 @@ final class SentMediaStore {
         for item in bundle.items {
             if let name = item.displayFileName {
                 try? FileManager.default.removeItem(
-                    at: sessionDirectory.appendingPathComponent((name as NSString).lastPathComponent),
+                    at: sessionDirectory.appendingPathComponent(core.sentMediaFileName(fileName: name)),
                 )
             }
             if let name = item.thumbnailFileName {
                 try? FileManager.default.removeItem(
-                    at: sessionDirectory.appendingPathComponent((name as NSString).lastPathComponent),
+                    at: sessionDirectory.appendingPathComponent(core.sentMediaFileName(fileName: name)),
                 )
             }
             thumbnailCache.removeObject(
@@ -495,27 +512,15 @@ final class SentMediaStore {
     // MARK: - Paths
 
     private func directory(for sessionId: String) -> URL {
-        rootDirectory.appendingPathComponent(Self.safeComponent(sessionId), isDirectory: true)
+        rootDirectory.appendingPathComponent(
+            core.sentMediaComponent(sessionId: sessionId),
+            isDirectory: true,
+        )
     }
 
     private func fileURL(sessionId: String, fileName: String) -> URL {
         directory(for: sessionId)
-            .appendingPathComponent((fileName as NSString).lastPathComponent)
-    }
-
-    /// A deterministic single path component with no separators or dots that
-    /// could escape the store's directory.
-    private static func safeComponent(_ raw: String) -> String {
-        var result = ""
-        for scalar in raw.unicodeScalars {
-            if scalar.isASCII,
-               CharacterSet.alphanumerics.contains(scalar) || scalar == "-" || scalar == "_" {
-                result.unicodeScalars.append(scalar)
-            } else {
-                result += String(format: "_%04X", scalar.value)
-            }
-        }
-        return result.isEmpty ? "session" : result
+            .appendingPathComponent(core.sentMediaFileName(fileName: fileName))
     }
 
     private static func excludeFromBackup(_ url: URL) {

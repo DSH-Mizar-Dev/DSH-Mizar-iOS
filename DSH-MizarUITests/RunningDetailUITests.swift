@@ -160,9 +160,7 @@ final class RunningDetailUITests: XCTestCase {
     ///
     /// - Parameter app: the running app.
     private func expectRunningRow(_ app: XCUIApplication) {
-        let running = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "DeepSeeking for "))
-            .firstMatch
+        let running = app.buttons["composer.stop"]
         expect(running, "the conversation has no running turn to watch")
     }
 

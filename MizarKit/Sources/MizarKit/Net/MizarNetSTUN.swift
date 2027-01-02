@@ -65,14 +65,12 @@ public enum MizarNetSTUN {
     /// Our packets start with the ASCII magic `MZP1`, which cannot collide
     /// with the cookie, so the first four bytes are a reliable discriminator.
     public static func looksLikeSTUN(_ data: Data) -> Bool {
-        guard data.count >= headerLength else { return false }
-        return bigEndianUInt32(data, at: 4) == magicCookie
+        CoreHandle().stunLooksLikeStun(data: data)
     }
 
     /// The transaction id of a datagram, if it is long enough to carry one.
     public static func transactionId(of data: Data) -> Data? {
-        guard data.count >= headerLength else { return nil }
-        return data.subdata(in: 8..<headerLength)
+        CoreHandle().stunTransactionId(data: data)
     }
 
     /// A random 12-byte transaction id.
@@ -89,12 +87,7 @@ public enum MizarNetSTUN {
     /// Zero attributes, so the length field is zero: the simplest request
     /// the RFC allows.
     public static func bindingRequest(transactionId: Data) -> Data {
-        var message = Data()
-        message.appendUInt16(bindingRequestType)
-        message.appendUInt16(0) // message length: no attributes
-        message.appendUInt32(magicCookie)
-        message.append(transactionId)
-        return message
+        CoreHandle().stunBindingRequest(transactionId: transactionId)
     }
 
     /// The outcome of a binding transaction.
@@ -115,85 +108,11 @@ public enum MizarNetSTUN {
         _ data: Data,
         expectedTransactionId: Data,
     ) -> MappedAddress? {
-        guard data.count >= headerLength else { return nil }
-        guard bigEndianUInt16(data, at: 0) == bindingSuccessResponseType else { return nil }
-        guard bigEndianUInt32(data, at: 4) == magicCookie else { return nil }
-        guard data.subdata(in: 8..<headerLength) == expectedTransactionId else { return nil }
-
-        let messageLength = Int(bigEndianUInt16(data, at: 2))
-        let end = min(data.count, headerLength + messageLength)
-        var offset = headerLength
-        var fallback: MappedAddress?
-        while offset + 4 <= end {
-            let type = bigEndianUInt16(data, at: offset)
-            let length = Int(bigEndianUInt16(data, at: offset + 2))
-            let valueStart = offset + 4
-            // A zero-length attribute carries no value; skipping it by its
-            // padded size is also how the RFC walks the list. (And an empty
-            // `subdata` range is a trap on current SDKs, not an empty Data.)
-            if length > 0, valueStart + length <= end {
-                let value = data.subdata(in: valueStart..<(valueStart + length))
-                switch type {
-                case xorMappedAddressAttribute:
-                    if let address = parseXORAddress(value) { return address }
-                case mappedAddressAttribute:
-                    fallback = parsePlainAddress(value)
-                default:
-                    break
-                }
-            }
-            // Attributes are padded to a four-byte boundary.
-            offset = valueStart + ((length + 3) / 4) * 4
-        }
-        return fallback
-    }
-
-    /// XOR-MAPPED-ADDRESS: one reserved byte, family, then port and address
-    /// XOR'd with the cookie. The XOR exists so a middlebox cannot rewrite
-    /// the address without breaking the packet; the client reverses it with
-    /// the same constant.
-    ///
-    /// Layout (RFC 5389 §15.2): 1 reserved byte, 1 family byte, 2 bytes
-    /// x-port, 4 bytes x-address.
-    private static func parseXORAddress(_ value: Data) -> MappedAddress? {
-        guard value.count >= 8, value[1] == 0x01 else { return nil } // IPv4 only
-        let xPort = bigEndianUInt16(value, at: 2)
-        let port = xPort ^ UInt16(magicCookie >> 16)
-        var cookieBytes = Data()
-        cookieBytes.appendUInt32(magicCookie)
-        let addressBytes = Data(value.subdata(in: 4..<8)).enumerated().map { index, byte in
-            byte ^ cookieBytes[index]
-        }
-        return MappedAddress(ip: dottedQuad(Data(addressBytes)), port: port)
-    }
-
-    /// MAPPED-ADDRESS, the pre-XOR form. Kept as a fallback for responders
-    /// that still answer the old way.
-    private static func parsePlainAddress(_ value: Data) -> MappedAddress? {
-        guard value.count >= 8, value[1] == 0x01 else { return nil }
-        let port = bigEndianUInt16(value, at: 2)
-        return MappedAddress(ip: dottedQuad(Data(value.subdata(in: 4..<8))), port: port)
-    }
-
-    /// Render four address bytes as dotted-quad text.
-    ///
-    /// The null-terminated buffer is trimmed before decoding rather than
-    /// handed to `String(cString:)`, which the current SDKs deprecate.
-    private static func dottedQuad(_ bytes: Data) -> String {
-        var text = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-        bytes.withUnsafeBytes { buffer in
-            _ = inet_ntop(AF_INET, buffer.baseAddress, &text, socklen_t(INET_ADDRSTRLEN))
-        }
-        return String(decoding: text.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }, as: UTF8.self)
-    }
-
-    private static func bigEndianUInt16(_ data: Data, at offset: Int) -> UInt16 {
-        (UInt16(data[offset]) << 8) | UInt16(data[offset + 1])
-    }
-
-    private static func bigEndianUInt32(_ data: Data, at offset: Int) -> UInt32 {
-        (UInt32(data[offset]) << 24) | (UInt32(data[offset + 1]) << 16)
-            | (UInt32(data[offset + 2]) << 8) | UInt32(data[offset + 3])
+        guard let mapped = CoreHandle().stunParseBindingResponse(
+            data: data,
+            expectedTransactionId: expectedTransactionId,
+        ) else { return nil }
+        return MappedAddress(ip: mapped.ip, port: mapped.port)
     }
 }
 

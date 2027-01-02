@@ -180,10 +180,16 @@ public enum SessionMessagesCursor: Sendable, Equatable {
     /// replaces it. Ordinary DSH / Claude / Codex / Grok positions are far
     /// below the limit and keep their delta.
     public static func resolving(_ known: CachedConversation?) -> SessionMessagesCursor {
-        if known?.needsSeqPrecisionRepair == true { return .empty }
-        if let held = known?.deliveredSeq { return .after(held) }
-        if known == nil { return .empty }
-        return .unstated
+        let kind = CoreHandle().sessionMessagesCursorResolving(
+            hasPage: known != nil,
+            deliveredSeq: known?.deliveredSeq.map(Int64.init),
+            seqPrecisionFixed: known?.seqPrecisionFixed,
+        )
+        switch kind {
+        case .unstated: return .unstated
+        case .empty: return .empty
+        case .after(let seq): return .after(Int(seq))
+        }
     }
 }
 
@@ -361,24 +367,7 @@ extension SessionMessagesResult {
     ///
     /// - Returns: the items, oldest first.
     public func conversationItems() -> [ConversationItem] {
-        var out: [ConversationItem] = []
-        // Ids already kept. A record's identity is its `seq`, and a host that
-        // numbers nothing gives every record of a kind the same fallback id
-        // (see ``SessionRecord/recordId``) -- two rows sharing one id in a
-        // `ForEach` is a crash rather than a drawing mistake, so the second of
-        // two colliding ids is dropped. With numbered records the set never
-        // fires: every id is `seq-<n>` and distinct.
-        var seen: Set<String> = []
-        for item in records.compactMap({ $0.conversationItems() }).flatMap({ $0 }) {
-            guard seen.insert(item.id).inserted else { continue }
-            if case .message(_, let role, let text, _) = item,
-               case .message(_, let priorRole, let priorText, _) = out.last,
-               role == priorRole, text == priorText {
-                continue
-            }
-            out.append(item)
-        }
-        return out
+        ConversationCoreBridge.items(from: records)
     }
 }
 
@@ -1175,260 +1164,7 @@ extension SessionMessagesResult {
     ///
     /// - Returns: the turns, oldest first.
     public func conversationTurns() -> [ConversationTurn] {
-        var order: [Int?] = []
-        var prompts: [Int?: [ConversationItem]] = [:]
-        var steps: [Int?: [ConversationItem]] = [:]
-        var stepCounts: [Int?: Int] = [:]
-        var started: [Int?: Date] = [:]
-        var ended: [Int?: Date] = [:]
-        var reason: [Int?: String] = [:]
-        var endSeqs: [Int?: Int] = [:]
-        var usages: [Int?: TurnTokenUsage] = [:]
-        var branchFlags: [Int?: Bool] = [:]
-        /// The earliest log position each turn is known to hold.
-        var firstSeq: [Int?: Int] = [:]
-        /// The earliest time a turn-naming record carried, for a turn whose
-        /// `turn/start` the page window cut away. Markers only: a `step/start`
-        /// stands in for the start it follows by one record, and a `turn/end`
-        /// does not stand in for anything.
-        var firstAt: [Int?: Date] = [:]
-        /// Prompts seen before the turn they started.
-        var pendingPrompts: [ConversationItem] = []
-        /// Notices seen before the turn they belong to. They are steps, never
-        /// prompts: a notice drawn as a user bubble is the wrong voice.
-        var pendingNotices: [ConversationItem] = []
-        /// The turn that is open: a `turn/start` has been read and no
-        /// `turn/end` for it has. This is the turn a prompt written now began.
-        var open: Int?
-        var openIsSet = false
-
-        /// Remember where a turn sits, and (for a marker) roughly when it began.
-        ///
-        /// - Parameters:
-        ///   - turn: the turn the record names.
-        ///   - seq: its log position.
-        ///   - at: when it happened, for the records that can stand in for a
-        ///     start.
-        func note(_ turn: Int?, seq: Int?, at: Date?) {
-            if let seq, seq < (firstSeq[turn] ?? .max) { firstSeq[turn] = seq }
-            if let at, at < (firstAt[turn] ?? .distantFuture) { firstAt[turn] = at }
-        }
-
-        /// Item ids each turn has already been given, prompts and steps apart.
-        ///
-        /// A record's identity is its `seq` (``SessionRecord/recordId``), and a
-        /// host that numbers nothing gives every record of a kind the same
-        /// fallback id -- one prompt can even arrive as two `user/message`
-        /// records, the RPC source and the inbox splice. Prompts and steps are
-        /// two separate `ForEach` lists on screen, so an id repeated *within*
-        /// one list is a crash while the same id on two different turns is not:
-        /// the scopes here are exactly the lists the screen keys on, which
-        /// drops the duplicate without ever dropping a second turn's prompt.
-        /// Numbered records are untouched -- every id is `seq-<n>` and
-        /// distinct, so neither set ever fires on a host that numbers its log.
-        /// Files each turn declared as deliverables, keyed by turn.
-        var deliverables: [Int?: [DeliveredFile]] = [:]
-        var placedIds: [Int?: Set<String>] = [:]
-        var placedStepIds: [Int?: Set<String>] = [:]
-
-        /// The turn whose seq range contains a record, when one has closed
-        /// around it. Used for notices whose wire `turn` is missing (DSH's
-        /// `user/message` has no turn field) and for a page cut mid-turn.
-        func containingTurn(seq: Int) -> Int? {
-            for candidate in order.reversed() {
-                guard let candidate else { continue }
-                guard let start = firstSeq[candidate], start <= seq else { continue }
-                if let end = endSeqs[candidate] {
-                    if seq <= end { return candidate }
-                } else if candidate == open {
-                    return candidate
-                }
-            }
-            return nil
-        }
-
-        /// Put a record's items on its turn, keeping the first of any repeated id.
-        ///
-        /// - Parameters:
-        ///   - items: what the record contributed.
-        ///   - turn: the turn it belongs to, or `nil` for the group a prompt
-        ///     with no turn after it keeps.
-        ///   - step: whether these are steps -- an answer or a failure card --
-        ///     rather than prompts.
-        func place(_ items: [ConversationItem], for turn: Int?, as step: Bool) {
-            var kept: [ConversationItem] = []
-            for item in items {
-                let isNew = step
-                    ? placedStepIds[turn, default: []].insert(item.id).inserted
-                    : placedIds[turn, default: []].insert(item.id).inserted
-                if isNew { kept.append(item) }
-            }
-            guard !kept.isEmpty else { return }
-            if step {
-                steps[turn, default: []].append(contentsOf: kept)
-            } else {
-                prompts[turn, default: []].append(contentsOf: kept)
-            }
-        }
-
-        for record in records {
-            let payload = record.payload
-            let name = payload["type"]?.stringValue ?? record.type
-            let turn = payload["data"]?["turn"]?.intValue
-            let seq = payload["seq"]?.intValue
-            let at = payload["time"]?.numberValue.map { Date(timeIntervalSince1970: $0 / 1000) }
-
-            switch name {
-            case "turn/start":
-                if !order.contains(turn) { order.append(turn) }
-                started[turn] = at
-                note(turn, seq: seq, at: at)
-                open = turn
-                openIsSet = true
-                if !pendingPrompts.isEmpty {
-                    place(pendingPrompts, for: turn, as: false)
-                    pendingPrompts.removeAll()
-                }
-                if !pendingNotices.isEmpty {
-                    place(pendingNotices, for: turn, as: true)
-                    pendingNotices.removeAll()
-                }
-            case "step/start":
-                // A marker, not content. It still names its turn -- unlike a
-                // prompt, which names none -- but a page can be cut mid-turn, so
-                // a marker for a turn no record has opened yet puts that turn in
-                // the order rather than dropping the step it counts.
-                if !order.contains(turn) { order.append(turn) }
-                note(turn, seq: seq, at: at)
-                stepCounts[turn, default: 0] += 1
-            case "turn/end":
-                // A page can begin between a turn's last record and this one --
-                // a window is cut at a log position, not at a turn boundary --
-                // and then the ending arrives on its own. It used to be skipped
-                // unless the turn's own `turn/start` happened to be in the same
-                // page, which is how a turn this phone held as running could
-                // finish without the phone ever hearing it: the next page held
-                // only the later turns. The group is a sign-off rather than a
-                // turn (see `ConversationTurn/isEndOnly`); ``mergeTurns`` joins
-                // it to the copy the phone holds, and drops it when there is no
-                // copy to join.
-                if let turn, !order.contains(turn) { order.append(turn) }
-                ended[turn] = at
-                endSeqs[turn] = seq
-                if let count = payload["data"]?["mizarTokenUsage"]?["totalTokens"]?.intValue {
-                    usages[turn] = TurnTokenUsage(totalTokens: count)
-                }
-                branchFlags[turn] = payload["data"]?["mizarBranchUnavailable"]?.boolValue
-                // The files the model declared with `present`. Read from the
-                // same record as the usage above and for the same reason: the
-                // host attaches both to `turn/end`, and an empty list is stored
-                // as `nil` so "nothing presented" and "the host said nothing"
-                // draw the same screen without a distinction nobody can act on.
-                let declared = DeliverablePayload.parse(payload["data"])
-                deliverables[turn] = declared.isEmpty ? nil : declared
-                note(turn, seq: seq, at: nil)
-                // Closed, so a prompt written after it belongs to a later turn
-                // rather than to this one.
-                if openIsSet, open == turn { openIsSet = false }
-                let kind = payload["data"]?["reason"]?["kind"]?.stringValue
-                reason[turn] = kind
-                // A turn that ended badly and produced **nothing**. The
-                // answer's absence is what makes the card the operator's
-                // business: a turn that failed after answering has said
-                // something, and a notice drawn over its answer would replace
-                // what the model managed to say with a notice that it did not
-                // finish. That turn keeps its row's own warning and its answer.
-                if let kind, kind != "completed", steps[turn]?.isEmpty ?? true {
-                    let detail = payload["data"]?["reason"]?["error"]?["message"]?.stringValue
-                    place(
-                        [.failure(id: record.recordId, message: detail ?? kind, at: at ?? .distantPast)],
-                        for: turn, as: true,
-                    )
-                }
-            case "notice":
-                let items = record.conversationItems()
-                guard !items.isEmpty else { continue }
-                if let turn, order.contains(turn) {
-                    place(items, for: turn, as: true)
-                } else if let seq, let containing = containingTurn(seq: seq) {
-                    place(items, for: containing, as: true)
-                } else if openIsSet {
-                    place(items, for: open, as: true)
-                } else {
-                    // A notice is not a prompt. Holding it separately keeps a
-                    // settlement notice from waking as a user bubble.
-                    pendingNotices.append(contentsOf: items)
-                }
-            case "user/message", "assistant/message":
-                let items = record.conversationItems()
-                guard !items.isEmpty else { continue }
-                if name == "user/message" {
-                    // A prompt belongs to the turn it opened, and the host
-                    // writes it *inside* that turn -- see the note above. Only
-                    // when nothing is open is it held for a turn that has not
-                    // been read yet.
-                    if let turn, order.contains(turn) {
-                        place(items, for: turn, as: false)
-                    } else if let seq, let containing = containingTurn(seq: seq) {
-                        place(items, for: containing, as: false)
-                    } else if openIsSet {
-                        place(items, for: open, as: false)
-                    } else {
-                        pendingPrompts.append(contentsOf: items)
-                    }
-                    continue
-                }
-                if !order.contains(turn) { order.append(turn) }
-                note(turn, seq: seq, at: nil)
-                // A prompt can also arrive before its `turn/start` -- a page
-                // whose oldest record is the prompt, with the turn's envelope in
-                // the page before it -- so it is claimed by whichever of the two
-                // is read first.
-                if !pendingPrompts.isEmpty {
-                    place(pendingPrompts, for: turn, as: false)
-                    pendingPrompts.removeAll()
-                }
-                if !pendingNotices.isEmpty {
-                    place(pendingNotices, for: turn, as: true)
-                    pendingNotices.removeAll()
-                }
-                place(items, for: turn, as: true)
-            default:
-                continue
-            }
-        }
-
-        // A record with nothing after it still has to be on screen. Prompts
-        // stay prompts; notices stay notices -- the trailing group is a
-        // transcript, not a user message.
-        if !pendingPrompts.isEmpty || !pendingNotices.isEmpty {
-            order.append(nil)
-            if !pendingPrompts.isEmpty { place(pendingPrompts, for: nil, as: false) }
-            if !pendingNotices.isEmpty { place(pendingNotices, for: nil, as: true) }
-        }
-
-        return order.map { turn in
-            ConversationTurn(
-                turn: turn,
-                prompts: prompts[turn] ?? [],
-                steps: steps[turn] ?? [],
-                stepCount: stepCounts[turn],
-                startedAt: started[turn] ?? firstAt[turn],
-                // Only a `turn/end` ends a turn. This used to fall back to the
-                // time of the last step, which made every unfinished turn look
-                // finished: the screen drew "已完成，用时 1 分 12 秒" for a turn
-                // that was still working, and the number was just the age of the
-                // newest message in it.
-                endedAt: ended[turn],
-                endedReason: reason[turn],
-                firstSeq: firstSeq[turn],
-                lastTurn: turn,
-                endSeq: endSeqs[turn],
-                tokenUsage: usages[turn],
-                branchUnavailable: branchFlags[turn],
-                deliverables: deliverables[turn],
-            )
-        }
+        ConversationCoreBridge.turns(from: self)
     }
 
     /// The oldest log position among these records, or `nil` when there are none.

@@ -28,12 +28,13 @@ public enum StashPullPolicy {
         relayBaseURL: String?,
         secondsSinceLastPull: TimeInterval?,
     ) -> Bool {
-        guard !localAgentMode else { return false }
-        guard !connected else { return false }
-        guard !readyPhase else { return false }
-        guard let relayBaseURL, !relayBaseURL.isEmpty else { return false }
-        if let elapsed = secondsSinceLastPull, elapsed < throttleInterval { return false }
-        return true
+        CoreHandle().stashShouldPull(
+            localAgentMode: localAgentMode,
+            connected: connected,
+            readyPhase: readyPhase,
+            relayBaseUrl: relayBaseURL,
+            secondsSinceLastPull: secondsSinceLastPull,
+        )
     }
 
     /// Seconds since `lastPull`, for the throttle guard.

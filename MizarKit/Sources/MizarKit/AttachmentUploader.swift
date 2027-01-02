@@ -71,23 +71,13 @@ public struct AttachmentRef: Codable, Sendable, Equatable, Identifiable {
 
 /// A chunked upload over the authenticated socket.
 ///
-/// The `call` closure is the bridge method dispatcher — in the app, a thin
-/// wrapper over `MizarConnection.request` — so this type has no socket of its own
-/// and the tests need no network at all.
+/// The wire sequence is owned by Mizar-Core (`UploadCore`); this type performs
+/// each returned bridge call and reports progress.
 public struct AttachmentUploader: Sendable {
     /// The chunk size the protocol documents.
-    ///
-    /// The host may choose a different one in its `upload.begin` answer; this is
-    /// the default and the number the app uses for its size arithmetic before the
-    /// host has said anything.
     public static let chunkBytes = 131_072
 
     /// Dispatch one bridge method.
-    ///
-    /// - Parameters:
-    ///   - method: the wire method name.
-    ///   - payload: the method's arguments.
-    /// - Returns: the `result` of the answer.
     public typealias Call = @Sendable (_ method: String, _ payload: JSONValue) async throws -> JSONValue?
 
     private let call: Call
@@ -98,23 +88,6 @@ public struct AttachmentUploader: Sendable {
     }
 
     /// Upload one file and return the host's record of it.
-    ///
-    /// - Parameters:
-    ///   - sessionId: the session the attachment belongs to. The host binds the
-    ///     upload to this device *and* this session.
-    ///   - kind: image or file.
-    ///   - name: the file name to store.
-    ///   - mediaType: the IANA media type.
-    ///   - data: the bytes.
-    ///   - progress: called on each chunk boundary with the fraction sent, from
-    ///     `0` to `1`. Called on whatever executor the upload runs on; the app
-    ///     hops to the main actor itself.
-    /// - Returns: the host's attachment record.
-    /// - Throws: ``MizarError`` from the host on any refused step, or
-    ///   `CancellationError` when the surrounding task is cancelled. Every path
-    ///   that fails after `upload.begin` attempts `upload.abort`, best effort, so
-    ///   the host's temp directory does not accumulate half-received files for
-    ///   the whole 30-minute TTL.
     public func upload(
         sessionId: String,
         kind: AttachmentKind,
@@ -123,144 +96,86 @@ public struct AttachmentUploader: Sendable {
         data: Data,
         progress: (@Sendable (Double) -> Void)? = nil,
     ) async throws -> AttachmentRef {
-        let begin = try await begin(
+        let core = UploadCore(
             sessionId: sessionId,
-            kind: kind,
+            kind: kind == .image ? .image : .file,
             name: name,
             mediaType: mediaType,
-            byteSize: data.count,
+            data: data,
         )
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
 
-        do {
-            try await send(
-                data: data,
-                uploadId: begin.uploadId,
-                chunkBytes: begin.chunkBytes > 0 ? begin.chunkBytes : Self.chunkBytes,
-                progress: progress,
-            )
-            let ref = try await finish(uploadId: begin.uploadId)
-            progress?(1)
-            return ref
-        } catch {
-            // An abort is not allowed to replace the reason the upload failed:
-            // the first error is the one worth showing, and the abort's failure
-            // is at best a note for a log nobody is reading here.
-            _ = try? await call(
-                "upload.abort",
-                .object(["uploadId": .string(begin.uploadId)]),
-            )
-            throw error
-        }
-    }
-
-    // MARK: - Steps
-
-    /// Start an upload and learn where to put the bytes.
-    private func begin(
-        sessionId: String,
-        kind: AttachmentKind,
-        name: String,
-        mediaType: String,
-        byteSize: Int,
-    ) async throws -> BeginResult {
-        let value = try await call(
-            "upload.begin",
-            .object([
-                "sessionId": .string(sessionId),
-                "kind": .string(kind.rawValue),
-                "name": .string(name),
-                "mediaType": .string(mediaType),
-                "byteSize": .number(Double(byteSize)),
-            ]),
-        )
-        guard let value, value != .null else {
-            throw MizarError(
-                code: "UPLOAD_FAILED",
-                message: "the host did not start the upload",
-            )
-        }
-        return try value.decoded(as: BeginResult.self)
-    }
-
-    /// Send the bytes, one chunk at a time.
-    private func send(
-        data: Data,
-        uploadId: String,
-        chunkBytes: Int,
-        progress: (@Sendable (Double) -> Void)?,
-    ) async throws {
-        guard !data.isEmpty else { return }
-        var offset = 0
-        var index = 0
-        while offset < data.count {
-            let end = min(offset + chunkBytes, data.count)
-            let piece = data.subdata(in: offset..<end)
-            let value = try await call(
-                "upload.chunk",
-                .object([
-                    "uploadId": .string(uploadId),
-                    "index": .number(Double(index)),
-                    "data": .string(piece.base64EncodedString()),
-                ]),
-            )
-            // The host reports which chunk it now holds. Checking it turns a
-            // silent off-by-one into a clear failure here rather than a corrupt
-            // file at the end of a long upload.
-            if let received = value?["received"]?.intValue, received != index + 1 {
+        while true {
+            try Task.checkCancellation()
+            guard let pending = core.pendingCall() else {
                 throw MizarError(
-                    code: "UPLOAD_BAD_CHUNK",
-                    message: "the host acknowledged chunk \(received) after chunk \(index)",
+                    code: "UPLOAD_FAILED",
+                    message: "the upload ended without a result",
                 )
             }
-            offset = end
-            index += 1
-            progress?(Double(offset) / Double(data.count))
+            let payload = (try? decoder.decode(
+                JSONValue.self,
+                from: Data(pending.payloadJson.utf8),
+            )) ?? .null
+            let step: UploadStepInfo
+            var callFailure: (any Error)?
+            do {
+                let result = try await call(pending.method, payload)
+                let resultJson: String?
+                if let result {
+                    let encoded = try encoder.encode(result)
+                    resultJson = String(decoding: encoded, as: UTF8.self)
+                } else {
+                    resultJson = nil
+                }
+                step = try core.handleResult(resultJson: resultJson)
+            } catch let error as MizarError {
+                callFailure = error
+                step = try core.handleFailure(
+                    method: pending.method,
+                    code: error.code,
+                    message: error.message,
+                    retryable: error.retryable,
+                )
+            } catch {
+                // A non-host failure (cancellation or transport) still aborts
+                // best-effort, but the original error is the one reported.
+                let failureStep = try? core.handleFailure(
+                    method: pending.method,
+                    code: "CANCELLED",
+                    message: "the upload was cancelled",
+                    retryable: false,
+                )
+                if let abort = failureStep?.call {
+                    let abortPayload = (try? decoder.decode(
+                        JSONValue.self,
+                        from: Data(abort.payloadJson.utf8),
+                    )) ?? .null
+                    _ = try? await call(abort.method, abortPayload)
+                }
+                throw error
+            }
+            for value in step.progress { progress?(value) }
+            if let attachment = step.attachment {
+                return Self.attachment(attachment)
+            }
+            if let error = step.error {
+                throw MizarError(code: error.code, message: error.message, retryable: error.retryable)
+            }
+            if step.call == nil {
+                if let error = callFailure { throw error }
+            }
         }
     }
 
-    /// Close the upload and take the host's record.
-    private func finish(uploadId: String) async throws -> AttachmentRef {
-        let value = try await call(
-            "upload.finish",
-            .object(["uploadId": .string(uploadId)]),
+    private static func attachment(_ info: AttachmentRefInfo) -> AttachmentRef {
+        AttachmentRef(
+            attachmentId: info.attachmentId,
+            kind: info.kind == .image ? .image : .file,
+            name: info.name,
+            mediaType: info.mediaType,
+            byteSize: Int(info.byteSize),
         )
-        guard let value, value != .null else {
-            throw MizarError(
-                code: "UPLOAD_INCOMPLETE",
-                message: "the host did not report the finished attachment",
-            )
-        }
-        do {
-            return try value.decoded(as: AttachmentRef.self)
-        } catch {
-            throw MizarError(
-                code: "UPLOAD_INCOMPLETE",
-                message: "the host's attachment record was not readable",
-            )
-        }
-    }
-
-    /// The `upload.begin` answer.
-    struct BeginResult: Decodable, Sendable, Equatable {
-        /// The id every later call addresses.
-        let uploadId: String
-        /// The host's preferred chunk size; `0` when it did not say.
-        let chunkBytes: Int
-
-        private enum CodingKeys: String, CodingKey {
-            case uploadId
-            case chunkBytes
-        }
-
-        init(uploadId: String, chunkBytes: Int) {
-            self.uploadId = uploadId
-            self.chunkBytes = chunkBytes
-        }
-
-        init(from decoder: any Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            uploadId = try container.decode(String.self, forKey: .uploadId)
-            chunkBytes = try container.decodeIfPresent(Int.self, forKey: .chunkBytes) ?? 0
-        }
     }
 }

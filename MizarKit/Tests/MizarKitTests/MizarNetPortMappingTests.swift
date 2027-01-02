@@ -335,8 +335,8 @@ struct MizarNetPortMappingTests {
         defer { Task { await stun.stop() } }
 
         let mapper = StubMapper()
-        let engine = MizarNetQUICEngine(
-            identity: MizarNetIdentity.generate(),
+        let engine = try MizarNetQUICEngine(
+            identity: try MizarNetIdentity.generate(),
             policy: .standard,
             stunServers: ["127.0.0.1:\(await stun.address.port)"],
             portMapper: mapper,
@@ -362,8 +362,8 @@ struct MizarNetPortMappingTests {
         // No STUN: the router granted a port, but there is no address to pair it
         // with, so advertising it would be advertising half an address.
         let mapper = StubMapper()
-        let engine = MizarNetQUICEngine(
-            identity: MizarNetIdentity.generate(),
+        let engine = try MizarNetQUICEngine(
+            identity: try MizarNetIdentity.generate(),
             policy: .standard,
             stunServers: [],
             portMapper: mapper,
@@ -381,8 +381,8 @@ struct MizarNetPortMappingTests {
         await stun.start()
         defer { Task { await stun.stop() } }
 
-        let engine = MizarNetQUICEngine(
-            identity: MizarNetIdentity.generate(),
+        let engine = try MizarNetQUICEngine(
+            identity: try MizarNetIdentity.generate(),
             policy: .standard,
             stunServers: ["127.0.0.1:\(await stun.address.port)"],
             portMapper: RefusingMapper(),

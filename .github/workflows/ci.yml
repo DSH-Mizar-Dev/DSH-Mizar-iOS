@@ -2,9 +2,11 @@ name: ci
 
 # Kernel + unit suite on every pull request, plus main. This runner image has
 # Xcode 26.6 and the project needs Xcode 27, so the app itself is compiled by
-# Xcode Cloud's `ios-build` workflow (PR -> main) instead. Pixel snapshots are
-# not comparable across machines -- they run in scripts/pre-merge.sh together
-# with the source contracts.
+# Xcode Cloud's `ios-build` workflow (PR -> main) instead. Pixel snapshots and
+# the DSH-MizarTests unit tests (including PollRecoveryTests / RunningPollTests)
+# need that Xcode 27 build too -- they run in scripts/pre-merge.sh locally and
+# on Xcode Cloud, not here. Source/symbol isolation checks are cheap and run
+# below.
 #
 # The UI suite is not on the default path: it takes 45-60 minutes and needs a
 # booted simulator, so it runs only when a PR carries the `ui` label. The normal
@@ -58,6 +60,9 @@ jobs:
         run: |
           npm ci
           npm run verify
+
+      - name: Live Activity Rust isolation and vendor stamp
+        run: scripts/check-mizar-core.sh
 
       - name: Unit suite (host, whole)
         run: scripts/swift.sh test

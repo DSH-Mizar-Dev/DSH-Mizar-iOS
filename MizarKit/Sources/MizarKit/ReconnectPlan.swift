@@ -61,41 +61,14 @@ public enum ReconnectPlan {
         allowingLocalNetwork: Bool = true,
         allowingDirectPath: Bool = true,
     ) -> [PairedHost.Endpoint] {
-        // One policy, from `RoutePolicy`, rather than two filters written here:
-        // the screen that drops a live link asks the same question, and the two
-        // must never answer differently.
-        let policy = { (endpoint: PairedHost.Endpoint) in
-            RoutePolicy.allows(
-                endpoint,
-                localNetworkFirst: allowingLocalNetwork,
-                directConnection: allowingDirectPath,
-            )
-        }
-        var endpoints = endpoints.filter(policy)
-        // An active route that the switches no longer allow is not a route that
-        // "worked last": it is a route that may not be dialled, so it stops
-        // being the head of the list.
-        var active = active
-        if let current = active, !policy(current) { active = nil }
-
-        var ordered: [PairedHost.Endpoint]
-        if tryingEveryRoute, !endpoints.isEmpty {
-            ordered = endpoints
-        } else if let active {
-            // Last working first, then the rest of the pairing. The rest is what
-            // turns a dead LAN into a relay connection instead of a retry loop.
-            ordered = [active] + endpoints.filter { $0 != active }
-        } else {
-            ordered = endpoints
-        }
-
-        var unique: [PairedHost.Endpoint] = []
-        for endpoint in ordered where !unique.contains(endpoint) {
-            unique.append(endpoint)
-        }
-
-        guard preferringRelay else { return unique }
-        return unique.filter(isRelay) + unique.filter { !isRelay($0) }
+        RouteCoreBridge.core.reconnectRoutes(
+            endpoints: endpoints.map(RouteCoreBridge.endpoint),
+            active: active.map(RouteCoreBridge.endpoint),
+            tryingEveryRoute: tryingEveryRoute,
+            preferringRelay: preferringRelay,
+            allowingLocalNetwork: allowingLocalNetwork,
+            allowingDirectPath: allowingDirectPath,
+        ).map(RouteCoreBridge.endpoint)
     }
 
     /// How many attempts one reconnect call gets.
@@ -111,9 +84,10 @@ public enum ReconnectPlan {
     ///   - patient: whether this is a reconnect a person is waiting on.
     /// - Returns: the number of attempts, at least one.
     public static func attempts(routeCount: Int, patient: Bool) -> Int {
-        if patient { return 8 }
-        if routeCount <= 1 { return 3 }
-        return routeCount
+        Int(RouteCoreBridge.core.reconnectAttempts(
+            routeCount: UInt32(max(0, routeCount)),
+            patient: patient,
+        ))
     }
 
     /// Whether a route goes through the relay.
@@ -121,8 +95,7 @@ public enum ReconnectPlan {
     /// - Parameter endpoint: the route.
     /// - Returns: whether it is relayed.
     public static func isRelay(_ endpoint: PairedHost.Endpoint) -> Bool {
-        if case .relay = endpoint { return true }
-        return false
+        RouteCoreBridge.core.reconnectIsRelay(endpoint: RouteCoreBridge.endpoint(endpoint))
     }
 
     /// Whether a route goes straight at the computer on the operator's own network.
@@ -135,7 +108,6 @@ public enum ReconnectPlan {
     /// - Parameter endpoint: the route.
     /// - Returns: whether it is a LAN (or tailnet) address.
     public static func isDirect(_ endpoint: PairedHost.Endpoint) -> Bool {
-        if case .direct = endpoint { return true }
-        return false
+        RouteCoreBridge.core.reconnectIsDirect(endpoint: RouteCoreBridge.endpoint(endpoint))
     }
 }

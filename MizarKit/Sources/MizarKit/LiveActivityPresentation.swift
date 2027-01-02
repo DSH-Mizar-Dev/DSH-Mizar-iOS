@@ -9,24 +9,6 @@ public struct LiveActivityApprovalFeedback: Codable, Sendable, Equatable {
         self.phase = phase; self.message = message; self.updatedAt = updatedAt
     }
 
-    public static func answerResult(
-        _ result: LiveActivityAnswers.Result,
-        outcome: ApprovalOutcome,
-    ) -> Self {
-        switch result {
-        case .accepted:
-            return .init(
-                phase: outcome == .allowedOnce ? .accepted : .rejected,
-                message: outcome == .allowedOnce ? String(localized: "Allowed once") : String(localized: "Rejected"),
-            )
-        case .unavailable:
-            return .init(phase: .failed, message: String(localized: "Could not connect. Try again."))
-        case .rejected:
-            return .init(phase: .failed, message: String(localized: "Request changed. Open details."))
-        case .unknown:
-            return .init(phase: .unknown, message: String(localized: "Result unknown. Open details to check."))
-        }
-    }
 }
 public struct LiveActivityPresentation: Codable, Sendable, Equatable {
     public var selectedApprovalId: String?

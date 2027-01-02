@@ -14,33 +14,36 @@
 //  invisible until a session fails to decrypt under load.
 //
 
-import CryptoKit
 import Foundation
 import Testing
 
 @testable import MizarKit
 
 struct MizarNetPunchPacketTests {
-    private let identity = MizarNetIdentity.generate()
     private let connectionId: UInt64 = 0x0123456789ABCDEF
+
+    private func identity() throws -> MizarNetIdentity {
+        try MizarNetIdentity.generate()
+    }
 
     private func signedHello(
         type: MizarNetPacketType,
         endpoint: MizarNetIdentity,
         connectionId: UInt64,
     ) throws -> Data {
-        let ephemeral = MizarNetCrypto.ephemeralKeyPair()
+        let ephemeralSecret = try MizarNetTestCrypto.randomSecret()
+        let ephemeralPublicKey = try MizarNetTestCrypto.publicKey(from: ephemeralSecret)
         let message = MizarNetPunchPacket.handshakeMessage(
             type: type,
             connectionId: connectionId,
-            ephemeralPublicKey: ephemeral.publicKey.rawRepresentation,
+            ephemeralPublicKey: ephemeralPublicKey,
             endpointId: endpoint.endpointId,
         )
         return MizarNetPunchPacket.hello(
             type: type,
             connectionId: connectionId,
             endpointId: endpoint.endpointId,
-            ephemeralPublicKey: ephemeral.publicKey.rawRepresentation,
+            ephemeralPublicKey: ephemeralPublicKey,
             signature: try endpoint.sign(message),
         )
     }
@@ -69,6 +72,7 @@ struct MizarNetPunchPacketTests {
 
     @Test("a hello survives the wire form, signature and all")
     func helloRoundTrip() throws {
+        let identity = try identity()
         for type in [MizarNetPacketType.clientHello, MizarNetPacketType.serverHello] {
             let packet = try signedHello(type: type, endpoint: identity, connectionId: connectionId)
             let parsed = MizarNetPunchPacket.parseHello(packet)
@@ -91,6 +95,7 @@ struct MizarNetPunchPacketTests {
 
     @Test("a hello signed for another connection does not verify")
     func helloIsBoundToItsConnection() throws {
+        let identity = try identity()
         let packet = try signedHello(type: .clientHello, endpoint: identity, connectionId: connectionId)
         let parsed = try #require(MizarNetPunchPacket.parseHello(packet))
         let message = MizarNetPunchPacket.handshakeMessage(
@@ -104,6 +109,7 @@ struct MizarNetPunchPacketTests {
 
     @Test("a hello truncated mid-signature is not a hello")
     func truncatedHelloIsRejected() throws {
+        let identity = try identity()
         let packet = try signedHello(type: .clientHello, endpoint: identity, connectionId: connectionId)
         #expect(MizarNetPunchPacket.parseHello(packet.subdata(in: 0..<(packet.count - 10))) == nil)
     }
@@ -112,7 +118,7 @@ struct MizarNetPunchPacketTests {
 
     @Test("a data packet carries its acks and its sealed chunk")
     func dataRoundTrip() throws {
-        let key = MizarNetCryptoTests.Agreement.make()
+        let key = try MizarNetCryptoTests.Agreement.make()
         let chunk = Data("the chunk".utf8)
         let acks: [UInt32] = [3, 4, 5]
         // The sealer's layout rule, mirrored here so the test builds a
@@ -123,7 +129,7 @@ struct MizarNetPunchPacketTests {
         var authenticated = header
         authenticated.appendUInt32(42)
         authenticated.appendUInt32(UInt32(chunk.count))
-        let sealed = try MizarNetCrypto.seal(chunk, key: key, packetNumber: 42, authenticatedData: authenticated)
+        let sealed = try MizarNetTestCrypto.seal(chunk, key: key, packetNumber: 42, authenticatedData: authenticated)
         let packet = MizarNetPunchPacket.data(connectionId: connectionId, packetNumber: 42, acks: acks, messageLength: chunk.count, sealed: sealed)
 
         let parsed = MizarNetPunchPacket.parseData(packet)
@@ -131,23 +137,23 @@ struct MizarNetPunchPacketTests {
         #expect(parsed?.packetNumber == 42)
         #expect(parsed?.acks == acks)
         #expect(parsed?.messageLength == chunk.count)
-        #expect(try MizarNetCrypto.open(parsed!.sealed, key: key, packetNumber: 42, authenticatedData: parsed!.authenticatedData) == chunk)
+        #expect(MizarNetTestCrypto.open(parsed!.sealed, key: key, packetNumber: 42, authenticatedData: parsed!.authenticatedData) == chunk)
     }
 
     @Test("a data packet with no acks parses")
     func dataWithoutAcks() throws {
-        let key = MizarNetCryptoTests.Agreement.make()
+        let key = try MizarNetCryptoTests.Agreement.make()
         let chunk = Data("x".utf8)
         let payloadLength = 4 + 1 + 0 + 4 + chunk.count + 16
         let header = MizarNetPunchPacket.header(type: .data, connectionId: connectionId, payloadLength: payloadLength)
         var authenticated = header
         authenticated.appendUInt32(0)
         authenticated.appendUInt32(1)
-        let sealed = try MizarNetCrypto.seal(chunk, key: key, packetNumber: 0, authenticatedData: authenticated)
+        let sealed = try MizarNetTestCrypto.seal(chunk, key: key, packetNumber: 0, authenticatedData: authenticated)
         let packet = MizarNetPunchPacket.data(connectionId: connectionId, packetNumber: 0, acks: [], messageLength: 1, sealed: sealed)
         let parsed = MizarNetPunchPacket.parseData(packet)
         #expect(parsed?.acks == [])
-        #expect(try MizarNetCrypto.open(parsed!.sealed, key: key, packetNumber: 0, authenticatedData: parsed!.authenticatedData) == chunk)
+        #expect(MizarNetTestCrypto.open(parsed!.sealed, key: key, packetNumber: 0, authenticatedData: parsed!.authenticatedData) == chunk)
     }
 
     // MARK: - Control
@@ -181,16 +187,23 @@ extension MizarNetCryptoTests {
     /// One direction's key, the way a session holds a pair: seal with it,
     /// open with it, in the tests below.
     enum Agreement {
-        static func make() -> SymmetricKey {
-            let dialer = MizarNetIdentity.derived(from: Data(repeating: 1, count: 32), purpose: .host)
-            let acceptor = MizarNetIdentity.derived(from: Data(repeating: 2, count: 32), purpose: .device)
-            let dialerEphemeral = MizarNetCrypto.ephemeralKeyPair()
-            let acceptorEphemeral = MizarNetCrypto.ephemeralKeyPair()
-            let salt = MizarNetCrypto.sessionSalt(localEndpointId: dialer.endpointId, remoteEndpointId: acceptor.endpointId)
-            let shared = try! dialerEphemeral.sharedSecretFromKeyAgreement(with: acceptorEphemeral.publicKey)
+        static func make() throws -> Data {
+            let dialer = try MizarNetIdentity.derived(from: Data(repeating: 1, count: 32), purpose: .host)
+            let acceptor = try MizarNetIdentity.derived(from: Data(repeating: 2, count: 32), purpose: .device)
+            let dialerSecret = try MizarNetTestCrypto.randomSecret()
+            let acceptorSecret = try MizarNetTestCrypto.randomSecret()
+            let salt = MizarNetTestCrypto.sessionSalt(localEndpointId: dialer.endpointId, remoteEndpointId: acceptor.endpointId)
+            let shared = try #require(try MizarNetTestCrypto.sharedSecret(
+                secret: dialerSecret,
+                remotePublicKey: try MizarNetTestCrypto.publicKey(from: acceptorSecret),
+            ))
             // The dialer-to-acceptor direction: one key, both sides of the
             // test's round trip.
-            return MizarNetCrypto.sessionKeys(sharedSecret: shared, salt: salt, localIsDialer: true).seal
+            return try MizarNetTestCrypto.sessionKeyBytes(
+                sharedSecret: shared,
+                salt: salt,
+                localIsDialer: true,
+            ).seal
         }
     }
 }

@@ -157,6 +157,49 @@ struct SessionQueueRunnerTests {
         #expect(!afterQuery.contains("session.prompt"))
     }
 
+    @Test("a completed operation is history and does not block the next run")
+    func completedOperationIsHistory() async throws {
+        let (_, runner, scope, directory) = try await setup()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fake = FakeRPC(
+            dispatchResponse: .object([
+                "operationId": .string("queue-1"),
+                "sessionId": .string("session-1"),
+                "status": .string("running"),
+            ]),
+            statusResponse: .object([
+                "operationId": .string("queue-1"),
+                "status": .string("completed"),
+                "turnId": .string("turn-1"),
+            ]),
+        )
+        _ = await runner.run(
+            scope: scope,
+            rpc: fake,
+            settingsCapability: .supported,
+            queueCapability: .supported,
+        )
+        let completed = await runner.run(
+            scope: scope,
+            rpc: fake,
+            settingsCapability: .supported,
+            queueCapability: .supported,
+        )
+        #expect(completed == .accepted(operationID: completed.operationID!, turnId: "turn-1"))
+        let calls = await fake.calls
+        #expect(calls == ["session.queue.dispatch", "session.operation.status"])
+
+        let idle = await runner.run(
+            scope: scope,
+            rpc: fake,
+            settingsCapability: .supported,
+            queueCapability: .supported,
+        )
+        #expect(idle == .noWork)
+        let callsAfter = await fake.calls
+        #expect(callsAfter == calls)
+    }
+
     @Test("an unknown result becomes query-only and is never dispatched twice")
     func unknownNeverRedispatches() async throws {
         let (_, runner, scope, directory) = try await setup()

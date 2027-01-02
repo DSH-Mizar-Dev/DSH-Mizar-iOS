@@ -70,7 +70,7 @@ public enum MizarNetDialURL {
 
 /// A direct MizarNet connection, wearing the transport protocol.
 public actor P2PWebSocketTransport: WebSocketTransport {
-    private let makeEngine: @Sendable () -> any MizarNetEngine
+    private let makeEngine: @Sendable () throws -> any MizarNetEngine
     private let signaling: (any MizarNetSignalingTransport)?
     private let makeSignaling: (@Sendable () async throws -> any MizarNetSignalingTransport)?
     /// The device token the connection presents on the signal channel.
@@ -102,7 +102,7 @@ public actor P2PWebSocketTransport: WebSocketTransport {
     /// while one opened here is closed by `close()` whether or not the dial
     /// ever got as far as a stream.
     public init(
-        makeEngine: @escaping @Sendable () -> any MizarNetEngine,
+        makeEngine: @escaping @Sendable () throws -> any MizarNetEngine,
         signaling: (any MizarNetSignalingTransport)? = nil,
         makeSignaling: (@Sendable () async throws -> any MizarNetSignalingTransport)? = nil,
         deviceToken: String? = nil,
@@ -147,7 +147,7 @@ public actor P2PWebSocketTransport: WebSocketTransport {
                 }
             }
             let connection = MizarNetConnection(
-                engine: makeEngine(),
+                engine: try makeEngine(),
                 ticket: ticket,
                 signaling: signaling ?? openedSignaling,
                 deviceToken: deviceToken,

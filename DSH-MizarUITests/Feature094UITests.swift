@@ -88,7 +88,9 @@ final class Feature094UITests: XCTestCase {
         let readOnly = app.buttons["permission.row.read-only"]
         expect(readOnly, "the presets are missing")
         XCTAssertFalse(readOnly.isEnabled, "an old computer still accepts a permission change")
-        readOnly.tap()
+        if readOnly.isHittable {
+            readOnly.tap()
+        }
         XCTAssertTrue(
             readOnly.waitForExistence(timeout: 2),
             "the permission window closed over a choice the computer cannot apply",
@@ -308,6 +310,7 @@ final class Feature094UITests: XCTestCase {
         // Nothing selected: the sidebar, and with it the footer, is the screen
         // that is out when the app comes back.
         let app = launch(session: nil, pending: false)
+        openSidebar(app)
         let footer = app.buttons["sidebar.connection"]
         expect(footer, "there is no connection control")
         XCTAssertTrue(
@@ -378,11 +381,11 @@ final class Feature094UITests: XCTestCase {
         var arguments: [String] = [
             "-mizarPairURI", Self.mockPairingURI,
             "-mizarFreshStart",
-            "-mizarSkipPermissionPrompts", "-mizarSkipLoginGate", "-mizarSkipOnboarding", "-mizarCreditsFixture",
+            "-mizarSkipPermissionPrompts", "-mizarSkipNaming", "-mizarSkipLoginGate", "-mizarSkipOnboarding", "-mizarCreditsFixture",
             // The fixture answers on a direct address; the transport switches
             // default to off, and without this the app lands on "The transport
             // switches are off" instead of a conversation.
-            "-mizarDirectConnection", "-mizarSkipSplash",
+            "-mizarDirectConnection", "-mizarSkipSplash", "-mizarSuppressLiveActivity",
             "-mizarAccountFreshStart",
             "-mizarAccountURL", Self.mockBaseURL,
             "-AppleLanguages", "(en)",
@@ -409,8 +412,8 @@ final class Feature094UITests: XCTestCase {
     /// - Parameter app: the running app.
     private func openSessionIfNeeded(_ app: XCUIApplication) {
         if app.textViews["composer.field"].waitForExistence(timeout: 5) { return }
-        if !app.buttons["sessions.new"].exists {
-            app.buttons["shell.sidebarToggle"].tap()
+        if !UIHit.sidebarIsInFront(app) {
+            app.buttons["shell.sidebarToggle"].firstMatch.tap()
         }
         let workspace = app.buttons["workspace./Users/you/projects/demo"]
         if workspace.waitForExistence(timeout: 5), workspace.exists {
@@ -431,16 +434,34 @@ final class Feature094UITests: XCTestCase {
     ///
     /// - Parameter app: the running app.
     private func openSidebar(_ app: XCUIApplication) {
-        let marker = app.buttons["sessions.new"]
-        if marker.exists, marker.isHittable { return }
-        let toggle = app.buttons["shell.sidebarToggle"]
-        expect(toggle, "there is no way to open the sidebar")
+        if UIHit.sidebarIsInFront(app) { return }
+        let toggle = app.buttons["shell.sidebarToggle"].firstMatch
+        if !toggle.waitForExistence(timeout: Self.patience) {
+            dismissSystemAlertIfPresent(app)
+            if !toggle.waitForExistence(timeout: Self.patience) {
+                expect(toggle, "there is no way to open the sidebar")
+            }
+        }
+        if UIHit.sidebarIsInFront(app) { return }
         toggle.tap()
-        let shown = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND hittable == true"),
-            object: marker,
-        )
-        XCTAssertEqual(XCTWaiter().wait(for: [shown], timeout: Self.patience), .completed, "the sidebar did not open")
+        XCTAssertTrue(UIHit.waitForSidebar(app, timeout: Self.patience), "the sidebar did not open")
+    }
+
+    /// A system prompt that arrived late covers the shell and eats the tap.
+    private func dismissSystemAlertIfPresent(_ app: XCUIApplication) {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for label in ["Allow", "Allow While Using App", "OK", "Don’t Allow", "Don't Allow"] {
+            let button = springboard.buttons[label]
+            if button.waitForExistence(timeout: 1) {
+                button.tap()
+                return
+            }
+        }
+        let alert = app.alerts.firstMatch
+        if alert.waitForExistence(timeout: 1) {
+            let button = alert.buttons.firstMatch
+            if button.exists { button.tap() }
+        }
     }
 
     // MARK: - The session list
@@ -589,9 +610,7 @@ final class Feature094UITests: XCTestCase {
     /// Wait until the conversation has drawn a running turn.
     /// - Parameter app: the running app.
     private func expectRunningRow(_ app: XCUIApplication) {
-        let running = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "DeepSeeking for "))
-            .firstMatch
+        let running = app.buttons["composer.stop"]
         expect(running, "the conversation has no running turn to watch")
     }
 

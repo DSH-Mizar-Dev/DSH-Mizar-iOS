@@ -233,19 +233,14 @@ final class ForkedSessionUITests: XCTestCase {
     ///
     /// - Parameter app: the running app.
     private func openSidebar(_ app: XCUIApplication) {
-        let marker = app.buttons["sessions.new"]
         // A launch with nothing selected leaves the list out, so this is
         // normally already true; it is checked rather than assumed because the
         // suite must not depend on which screen the launch happened to land on.
-        if marker.exists, marker.isHittable { return }
-        let toggle = app.buttons["shell.sidebarToggle"]
+        if UIHit.sidebarIsInFront(app) { return }
+        let toggle = app.buttons["shell.sidebarToggle"].firstMatch
         expect(toggle, "there is no way to open the sidebar")
         toggle.tap()
-        let shown = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND hittable == true"),
-            object: marker,
-        )
-        XCTAssertEqual(XCTWaiter().wait(for: [shown], timeout: Self.patience), .completed, "the sidebar did not open")
+        XCTAssertTrue(UIHit.waitForSidebar(app, timeout: Self.patience), "the sidebar did not open")
     }
 
     /// The row that opens the fork's conversation, under either name it can be

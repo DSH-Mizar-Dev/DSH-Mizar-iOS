@@ -155,13 +155,11 @@ public actor MizarNetNATPMPMapper: MizarNetPortMapper {
     /// to a busy router. Three attempts at 250ms survives one drop and stays
     /// inside a dial budget.
     private func request(internalPort: UInt16, suggested: UInt16, lifetime: UInt32) async throws -> MizarNetPortMapping {
-        var request = Data()
-        request.append(0) // version
-        request.append(0) // opcode 0: a UDP mapping
-        request.append(contentsOf: [0, 0]) // reserved
-        request.appendUInt16BE(internalPort)
-        request.appendUInt16BE(suggested)
-        request.appendUInt32BE(lifetime)
+        let request = CoreHandle().mizarNetNatpmpRequest(
+            internalPort: internalPort,
+            suggested: suggested,
+            lifetime: lifetime,
+        )
 
         for _ in 0..<natpmpAttempts {
             try await socket.send(request, to: gateway)
@@ -178,16 +176,21 @@ public actor MizarNetNATPMPMapper: MizarNetPortMapper {
     /// would look right on most routers and be wrong on every router that
     /// refuses to hand out the port it was asked for.
     static func parse(_ data: Data) throws -> MizarNetPortMapping {
-        guard data.count >= 16 else { throw MizarNetPortMappingError.malformed("short NAT-PMP response") }
-        guard data[0] == 0 else { throw MizarNetPortMappingError.malformed("not a NAT-PMP v0 response") }
-        guard data[1] & 0x7F == 0 else { throw MizarNetPortMappingError.malformed("unexpected NAT-PMP opcode") }
-        let result = UInt16(data[2]) << 8 | UInt16(data[3])
-        guard result == 0 else {
-            throw MizarNetPortMappingError.refused(code: result)
+        switch CoreHandle().mizarNetNatpmpDecode(data: data) {
+        case let .ok(externalPort, lifetimeSeconds):
+            return MizarNetPortMapping(
+                externalPort: externalPort,
+                lifetimeSeconds: lifetimeSeconds,
+            )
+        case .short:
+            throw MizarNetPortMappingError.malformed("short NAT-PMP response")
+        case .notVersion0:
+            throw MizarNetPortMappingError.malformed("not a NAT-PMP v0 response")
+        case .unexpectedOpcode:
+            throw MizarNetPortMappingError.malformed("unexpected NAT-PMP opcode")
+        case let .refused(code):
+            throw MizarNetPortMappingError.refused(code: code)
         }
-        let externalPort = UInt16(data[10]) << 8 | UInt16(data[11])
-        let lifetime = UInt32(data[12]) << 24 | UInt32(data[13]) << 16 | UInt32(data[14]) << 8 | UInt32(data[15])
-        return MizarNetPortMapping(externalPort: externalPort, lifetimeSeconds: lifetime)
     }
 }
 
@@ -209,11 +212,9 @@ public actor MizarNetUPnPMapper: MizarNetPortMapper {
     }
 
     /// The service types that can add a mapping, in preference order.
-    public static let serviceTypes = [
-        "urn:schemas-upnp-org:service:WANIPConnection:2",
-        "urn:schemas-upnp-org:service:WANIPConnection:1",
-        "urn:schemas-upnp-org:service:WANPPPConnection:1",
-    ]
+    public static var serviceTypes: [String] {
+        CoreHandle().mizarNetUpnpServiceTypes()
+    }
 
     private let device: Device
     private let localAddress: String
@@ -300,14 +301,12 @@ public actor MizarNetUPnPMapper: MizarNetPortMapper {
     /// code alone is not enough — the code inside is what says whether the port
     /// is taken (718) or UPnP is disabled (401).
     private func soap(action: String, arguments: [(String, String)]) async throws -> Data {
-        let body = """
-        <?xml version="1.0"?>\
-        <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" \
-        s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>\
-        <u:\(action) xmlns:u="\(device.serviceType)">\
-        \(arguments.map { "<\($0.0)>\(Self.escapeXML($0.1))</\($0.0)>" }.joined())\
-        </u:\(action)></s:Body></s:Envelope>
-        """
+        let body = (try? CoreHandle().mizarNetUpnpSoapEnvelope(
+            action: action,
+            serviceType: device.serviceType,
+            argumentNames: arguments.map(\.0),
+            argumentValues: arguments.map(\.1),
+        )) ?? ""
         var request = URLRequest(url: device.controlURL)
         request.httpMethod = "POST"
         request.setValue("text/xml; charset=\"utf-8\"", forHTTPHeaderField: "Content-Type")
@@ -325,21 +324,12 @@ public actor MizarNetUPnPMapper: MizarNetPortMapper {
 
     /// The `errorCode` inside a UPnP fault, when there is one.
     static func errorCode(in xml: String) -> String {
-        guard let start = xml.range(of: "<errorCode>")?.upperBound,
-              let end = xml.range(of: "</errorCode>", range: start..<xml.endIndex)?.lowerBound else {
-            return "unknown"
-        }
-        return String(xml[start..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
+        CoreHandle().mizarNetUpnpErrorCode(xml: xml)
     }
 
     /// Escape the five characters XML cares about.
     static func escapeXML(_ value: String) -> String {
-        value
-            .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-            .replacingOccurrences(of: "\"", with: "&quot;")
-            .replacingOccurrences(of: "'", with: "&apos;")
+        CoreHandle().mizarNetUpnpEscape(value: value)
     }
 
     /// Find the control endpoint in an IGD description document.
@@ -354,18 +344,13 @@ public actor MizarNetUPnPMapper: MizarNetPortMapper {
     ///     resolves the way the spec says and not relative to nothing.
     /// - Returns: the device, or `nil` when no usable service is declared.
     public static func parseDescription(_ xml: String, location: URL) -> Device? {
-        for serviceType in serviceTypes {
-            guard let typeRange = xml.range(of: "<serviceType>\(serviceType)</serviceType>") else { continue }
-            // The control URL belongs to the same <service> block, so search a
-            // window that starts at the type and ends at the block's close.
-            let searchEnd = xml.range(of: "</service>", range: typeRange.upperBound..<xml.endIndex)?.upperBound ?? xml.endIndex
-            guard let start = xml.range(of: "<controlURL>", range: typeRange.upperBound..<searchEnd)?.upperBound,
-                  let end = xml.range(of: "</controlURL>", range: start..<searchEnd)?.lowerBound else { continue }
-            let path = String(xml[start..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let url = URL(string: path, relativeTo: location)?.absoluteURL else { continue }
-            return Device(controlURL: url, serviceType: serviceType)
+        guard let info = CoreHandle().mizarNetUpnpParseDescription(
+            xml: xml,
+            location: location.absoluteString,
+        ), let url = URL(string: info.controlUrl) else {
+            return nil
         }
-        return nil
+        return Device(controlURL: url, serviceType: info.serviceType)
     }
 }
 
@@ -468,7 +453,7 @@ public enum MizarNetPortMappingService {
         guard let socket = try? await openSSDPSocket() else { return nil }
         defer { Task { await socket.close() } }
 
-        let search = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: \(MizarNetUPnPMapper.serviceTypes[1])\r\n\r\n"
+        let search = CoreHandle().mizarNetUpnpSsdpSearch()
         try? await socket.send(Data(search.utf8), to: MizarNetSocketAddress(ip: "239.255.255.250", port: 1900))
 
         var locations: [URL] = []
@@ -488,13 +473,7 @@ public enum MizarNetPortMappingService {
 
     /// The `LOCATION` header of an SSDP reply.
     static func ssdpLocation(in text: String) -> URL? {
-        for line in text.split(separator: "\r\n") {
-            let parts = line.split(separator: ":", maxSplits: 1)
-            guard parts.count == 2, parts[0].lowercased() == "location" else { continue }
-            let value = parts[1].trimmingCharacters(in: .whitespaces)
-            return URL(string: value)
-        }
-        return nil
+        CoreHandle().mizarNetUpnpSsdpLocation(text: text).flatMap(URL.init(string:))
     }
 
     private static func openSSDPSocket() async throws -> MizarNetUDPSocket {
@@ -504,21 +483,3 @@ public enum MizarNetPortMappingService {
     }
 }
 
-private extension Data {
-    mutating func append(_ byte: UInt8) {
-        append(contentsOf: [byte])
-    }
-
-    mutating func appendUInt16BE(_ value: UInt16) {
-        append(contentsOf: [UInt8(value >> 8), UInt8(value & 0xFF)])
-    }
-
-    mutating func appendUInt32BE(_ value: UInt32) {
-        append(contentsOf: [
-            UInt8((value >> 24) & 0xFF),
-            UInt8((value >> 16) & 0xFF),
-            UInt8((value >> 8) & 0xFF),
-            UInt8(value & 0xFF),
-        ])
-    }
-}

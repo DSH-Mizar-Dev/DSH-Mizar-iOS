@@ -18,6 +18,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 SNAP_DERIVED=".devcache/DerivedData-snap"
 
+scripts/check-mizar-core.sh
+
 # Print "<name>|<udid>" for the simulator to use. Preference order:
 # MIZAR_SIMULATOR, "Mizar Runs", then the first available iPhone. `simctl list -j`
 # is parsed with node (already a dependency of the kernel suite), so a renamed or
@@ -53,7 +55,7 @@ pick_simulator() {
 WITH_UI=0
 [ "${1:-}" = "--with-ui" ] && WITH_UI=1
 
-if pgrep -f "xcodebuild -project" >/dev/null 2>&1; then
+if pgrep -x xcodebuild >/dev/null 2>&1; then
   echo "pre-merge: another xcodebuild is running; wait for it (parallel runs wedge testmanagerd)" >&2
   exit 1
 fi
@@ -112,6 +114,9 @@ xcodebuild test \
   -derivedDataPath "$SNAP_DERIVED" \
   CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES \
   -collect-test-diagnostics never 2>&1 | tail -3
+# The snapshot build just refreshed DerivedData-snap; re-run the cheap checks
+# so the built Live Activity appex is verified for Rust symbols too.
+scripts/check-mizar-core.sh
 t3=$(date +%s)
 echo "pre-merge: snapshots $((t3-t2))s"
 
